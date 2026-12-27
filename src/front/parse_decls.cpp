@@ -4665,8 +4665,10 @@ void Parser::using_declaration() {
         note_overload_decl(sym);
         return;
     }
-    if (own && own != e && own->kind == copy.kind && own->p == copy.p && own->ns == cur_ns_ && own->depth == depth()
-        && depth() == 0 && class_body_depth_ == 0)
+    // A variable named as itself is already declared. Other kinds get a new entry, which outlasts the unit
+    // whose global module fragment declared the first one.
+    if (own && (own != e || copy.kind == EntryKind::Var) && own->kind == copy.kind && own->p == copy.p
+        && own->ns == cur_ns_ && own->depth == depth() && depth() == 0 && class_body_depth_ == 0)
         return unit_shared(copy.p, sym_loc);
     if (copy.kind == EntryKind::Func && !in_runtime() && !cur_class_ && !static_cast<Func*>(copy.p)->cls)
         used_decl_funcs_.insert(static_cast<Func*>(copy.p));

@@ -110,6 +110,18 @@ inline ModuleDecls scan_module_decls(StringView src) {
     return r;
 }
 
+// `import std;` and `import std.compat;` export no macros. A unit that imports one of them and has no #include of
+// its own sees none of the library's: not its macros, its constants or errno.
+inline bool sees_no_library_macros(StringView src) {
+    if (!any_of(scan_module_decls(src).imports, [](const String& m) { return is_std_module(m); })) return false;
+    String code = blank_non_code(src);
+    for (usize i = code.find('#'); i != String::npos; i = code.find('#', i + 1)) {
+        usize k = code.find_first_not_of(" \t", i + 1);
+        if (k != String::npos && StringView(code).substr(k).starts_with("include")) return false;
+    }
+    return true;
+}
+
 // -fmodule-mapper=FILE, as GCC reads it: `$root DIR` and `NAME PATH` lines. A module the file
 // does not name is DIR/NAME.gcm, with ':' written '-'.
 struct ModuleMapper {

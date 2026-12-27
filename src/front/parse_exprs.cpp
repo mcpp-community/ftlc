@@ -3902,6 +3902,8 @@ Expr* Parser::var_value(Var* v, SrcLoc loc, i64 entry_value) {
             fatal(loc, "'{}' is not captured", String(interner().name(v->name)));
     }
     if (in_contract()) [[unlikely]] return contract_var(v, loc);
+    if (v->name == sym_errno_ && v->global && macros_hidden()) [[unlikely]]
+        fatal(loc, "use of undeclared identifier 'errno'");
     Expr* r = use_var(v, loc);
     if (entry_value == ref_nttp_const && r->kind == ExprKind::Var) r->ty = Types::qual(r->ty, r->ty->cv | Type::cv_const);
     return r;
@@ -4912,6 +4914,12 @@ Expr* Parser::primary_full() {
     }
     next();
     if ((name == "__func__" || name == "__FUNCTION__") && fn_) return str_literal(func_name(), loc);
+    // npos is here for string::npos, not for a macro
+    if (unit_hides_ && !name.starts_with('_') && name != "this" && name != "npos" && macros_hidden()) {
+        // none of the names below that stand for a library macro
+        if (Expr* m = unevaluated_field(interner().intern(name), loc)) return m;
+        fatal(loc, "use of undeclared identifier '{}'", name);
+    }
     if ((name == "__null" || name == "NULL") && cxx()) return int_lit(0, long_type, loc);
     if (name == "__PRETTY_FUNCTION__") {
         if (!fn_ || func_name().empty()) return str_literal("top level", loc);

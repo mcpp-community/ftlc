@@ -9,7 +9,7 @@ A case is a directory module/<clause>/<name>/ with:
   expected    the output of the program, which must exit with 0; or
   error       the program must be rejected: the file the diagnostic must be in, and on a second line the message
 FTLC builds each case in one command with the units reversed (unless `one-command` alone applies, the file says
-why), and unit by unit with -c and a link. --mcpp builds the programs that run as mcpp projects with that
+why), unit by unit with -c and a link, and so with -fdefer-check, which must give the same program. --mcpp builds the programs that run as mcpp projects with that
 MCPP_TOOLCHAIN, for example llvm@23.1.6 or path:DIR (see tools/toolchain.py). --gxx and --clang check the
 expectations themselves; `skip-gxx` and `skip-clang` say why a case is not built with one.
 
@@ -70,6 +70,10 @@ def ftlc_separate(ftlc, case):
     return [*steps, [ftlc, *reversed(objects), "-o", "a.out"]]
 
 
+def ftlc_deferred(ftlc, case):
+    return [[step[0], "-fdefer-check", *step[1:]] if "-c" in step else step for step in ftlc_separate(ftlc, case)]
+
+
 def gxx_steps(gxx, case):
     gcc = re.sub(r"g\+\+(?=[^/]*$)", "gcc", gxx)
     steps, objects = [], []
@@ -113,8 +117,9 @@ def run(cmd, cwd, env=ENV, timeout=300):
                           timeout=timeout)
 
 
-def judge(case, steps):
-    """Build the case with `steps` in a fresh directory: None if it behaves as expected, else what happened."""
+def judge(case, steps, again=()):
+    """Build the case with `steps` in a fresh directory: None if it behaves as expected, else what happened. A program
+    built a second time with the steps `again` must come out the same."""
     with tempfile.TemporaryDirectory(prefix="ftlc-modules.") as tmp:
         work = pathlib.Path(tmp)
         for f in case.sources():
@@ -133,6 +138,13 @@ def judge(case, steps):
             if case.expected is None:
                 return "accepted, but must be rejected"
             p = run(["./a.out"], work)
+            if again:
+                first = (work / "a.out").read_bytes()
+                for step in again:
+                    if (other := run(step, work)).returncode:
+                        return "without -fdefer-check:\n" + other.stderr
+                if (work / "a.out").read_bytes() != first:
+                    return "the program differs from the one built without -fdefer-check"
         except subprocess.TimeoutExpired:
             return "timed out"
         if p.returncode or p.stdout != case.expected:
@@ -185,6 +197,7 @@ def main():
             jobs[c, "ftlc one command"] = pool.submit(judge, c, ftlc_one_command(ftlc, c))
             if not (c.dir / "one-command").exists():
                 jobs[c, "ftlc -c"] = pool.submit(judge, c, ftlc_separate(ftlc, c))
+                jobs[c, "ftlc -c deferred"] = pool.submit(judge, c, ftlc_deferred(ftlc, c), ftlc_separate(ftlc, c))
             if args.gxx and not c.skip("gxx") and not (c.dir / "one-command").exists():
                 jobs[c, "g++"] = pool.submit(judge, c, gxx_steps(args.gxx, c))
             if args.clang and not c.skip("clang") and not (c.dir / "one-command").exists():

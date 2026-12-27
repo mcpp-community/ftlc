@@ -137,7 +137,14 @@ inline constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZE
     {"__NR_sched_getaffinity", 204}, {"MINSIGSTKSZ", 2048}, {"SIGSTKSZ", 8192}, {"SYS_getcpu", 309},
     {"__NR_getcpu", 309}, {"SYS_waitid", 247}, {"__NR_waitid", 247}, {"SYS_pidfd_send_signal", 424},
     {"__NR_pidfd_send_signal", 424}, {"__NR_clone", 56}, {"__NR_futex", 202},
-    {"SYS_perf_event_open", 298}, {"__NR_perf_event_open", 298}, {"SYS_personality", 135}, {"__NR_personality", 135}};
+    {"SYS_perf_event_open", 298}, {"__NR_perf_event_open", 298}, {"SYS_personality", 135}, {"__NR_personality", 135},
+    {"SYS_mount", 165}, {"__NR_mount", 165}, {"SYS_umount2", 166}, {"__NR_umount2", 166}, {"SYS_reboot", 169},
+    {"__NR_reboot", 169}, {"SYS_mkdirat", 258}, {"__NR_mkdirat", 258}, {"SYS_mknodat", 259}, {"__NR_mknodat", 259},
+    {"SYS_unshare", 272}, {"__NR_unshare", 272}, {"SYS_sendmmsg", 307}, {"__NR_sendmmsg", 307}, {"SYS_setns", 308},
+    {"__NR_setns", 308}, {"SYS_process_vm_readv", 310}, {"__NR_process_vm_readv", 310},
+    {"SYS_process_vm_writev", 311}, {"__NR_process_vm_writev", 311}, {"SYS_renameat2", 316}, {"__NR_renameat2", 316},
+    {"SYS_seccomp", 317}, {"__NR_seccomp", 317}, {"SYS_execveat", 322}, {"__NR_execveat", 322},
+    {"SYS_pivot_root", 155}, {"__NR_pivot_root", 155}};
 #elif defined(FTL_ARCH_A64)
 inline constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 2}, {"FE_OVERFLOW", 4},
     {"FE_UNDERFLOW", 8}, {"FE_INEXACT", 16}, {"FE_ALL_EXCEPT", 31}, {"FE_TONEAREST", 0}, {"FE_DOWNWARD", 0x800000},
@@ -165,6 +172,13 @@ inline constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZE
     {"SYS_getcpu", 168}, {"__NR_getcpu", 168}, {"SYS_waitid", 95}, {"__NR_waitid", 95},
     {"SYS_pidfd_send_signal", 424}, {"__NR_pidfd_send_signal", 424}, {"__NR_clone", 220}, {"__NR_futex", 98},
     {"SYS_perf_event_open", 241}, {"__NR_perf_event_open", 241}, {"SYS_personality", 92}, {"__NR_personality", 92},
+    {"SYS_mount", 40}, {"__NR_mount", 40}, {"SYS_umount2", 39}, {"__NR_umount2", 39}, {"SYS_reboot", 142},
+    {"__NR_reboot", 142}, {"SYS_mkdirat", 34}, {"__NR_mkdirat", 34}, {"SYS_mknodat", 33}, {"__NR_mknodat", 33},
+    {"SYS_unshare", 97}, {"__NR_unshare", 97}, {"SYS_sendmmsg", 269}, {"__NR_sendmmsg", 269}, {"SYS_setns", 268},
+    {"__NR_setns", 268}, {"SYS_process_vm_readv", 270}, {"__NR_process_vm_readv", 270},
+    {"SYS_process_vm_writev", 271}, {"__NR_process_vm_writev", 271}, {"SYS_renameat2", 276}, {"__NR_renameat2", 276},
+    {"SYS_seccomp", 277}, {"__NR_seccomp", 277}, {"SYS_execveat", 281}, {"__NR_execveat", 281},
+    {"SYS_pivot_root", 41}, {"__NR_pivot_root", 41},
 #if defined(FTL_OS_MACOS)
     {"MINSIGSTKSZ", 32768}, {"SIGSTKSZ", 131072}};
 #else
@@ -546,6 +560,27 @@ const HeaderInt* find_header_int(StringView name) {
         {"WEXITED", 4}, {"WNOWAIT", 0x01000000}, {"CLD_EXITED", 1}, {"CLD_KILLED", 2}, {"CLD_DUMPED", 3},
         {"CLD_TRAPPED", 4}, {"CLD_STOPPED", 5}, {"CLD_CONTINUED", 6}, {"CLONE_VM", 0x100}, {"CLONE_PIDFD", 0x1000},
         {"CLONE_VFORK", 0x4000},
+        {"CLONE_FS", 0x200}, {"CLONE_FILES", 0x400}, {"CLONE_SIGHAND", 0x800}, {"CLONE_PTRACE", 0x2000},
+        {"CLONE_PARENT", 0x8000}, {"CLONE_THREAD", 0x10000}, {"CLONE_NEWNS", 0x20000}, {"CLONE_SYSVSEM", 0x40000},
+        {"CLONE_SETTLS", 0x80000}, {"CLONE_PARENT_SETTID", 0x100000}, {"CLONE_CHILD_CLEARTID", 0x200000},
+        {"CLONE_DETACHED", 0x400000}, {"CLONE_UNTRACED", 0x800000}, {"CLONE_CHILD_SETTID", 0x1000000},
+        {"CLONE_NEWCGROUP", 0x2000000}, {"CLONE_NEWUTS", 0x4000000}, {"CLONE_NEWIPC", 0x8000000},
+        {"CLONE_NEWUSER", 0x10000000}, {"CLONE_NEWPID", 0x20000000}, {"CLONE_NEWNET", 0x40000000},
+        {"CLONE_IO", 0x80000000, 'u'}, {"MS_RDONLY", 1}, {"MS_NOSUID", 2}, {"MS_NODEV", 4}, {"MS_NOEXEC", 8},
+        {"MS_SYNCHRONOUS", 0x10}, {"MS_REMOUNT", 0x20}, {"MS_MANDLOCK", 0x40}, {"MS_DIRSYNC", 0x80},
+        {"MS_NOSYMFOLLOW", 0x100}, {"MS_NOATIME", 0x400}, {"MS_NODIRATIME", 0x800}, {"MS_BIND", 0x1000},
+        {"MS_MOVE", 0x2000}, {"MS_REC", 0x4000}, {"MS_SILENT", 0x8000}, {"MS_POSIXACL", 0x10000},
+        {"MS_UNBINDABLE", 0x20000}, {"MS_PRIVATE", 0x40000}, {"MS_SLAVE", 0x80000}, {"MS_SHARED", 0x100000},
+        {"MS_RELATIME", 0x200000}, {"MS_STRICTATIME", 0x1000000}, {"MS_LAZYTIME", 0x2000000}, {"MNT_FORCE", 1},
+        {"MNT_DETACH", 2}, {"MNT_EXPIRE", 4}, {"UMOUNT_NOFOLLOW", 8}, {"IFF_UP", 1}, {"IFF_BROADCAST", 2},
+        {"IFF_DEBUG", 4}, {"IFF_LOOPBACK", 8}, {"IFF_POINTOPOINT", 0x10}, {"IFF_NOTRAILERS", 0x20},
+        {"IFF_RUNNING", 0x40}, {"IFF_NOARP", 0x80}, {"IFF_PROMISC", 0x100}, {"IFF_ALLMULTI", 0x200},
+        {"IFF_MASTER", 0x400}, {"IFF_SLAVE", 0x800}, {"IFF_MULTICAST", 0x1000}, {"SIOCGIFNAME", 0x8910},
+        {"SIOCGIFCONF", 0x8912}, {"SIOCGIFFLAGS", 0x8913}, {"SIOCSIFFLAGS", 0x8914}, {"SIOCGIFADDR", 0x8915},
+        {"SIOCSIFADDR", 0x8916}, {"SIOCGIFNETMASK", 0x891b}, {"SIOCSIFNETMASK", 0x891c}, {"SIOCGIFMTU", 0x8921},
+        {"SIOCSIFMTU", 0x8922}, {"SIOCGIFHWADDR", 0x8927}, {"SIOCGIFINDEX", 0x8933}, {"RB_AUTOBOOT", 0x1234567},
+        {"RB_HALT_SYSTEM", 0xcdef0123, 'u'}, {"RB_ENABLE_CAD", 0x89abcdef, 'u'}, {"RB_DISABLE_CAD", 0},
+        {"RB_POWER_OFF", 0x4321fedc}, {"RB_SW_SUSPEND", 0xd000fce2, 'u'}, {"RB_KEXEC", 0x45584543},
         {"PERF_TYPE_HARDWARE", 0}, {"PERF_TYPE_SOFTWARE", 1}, {"PERF_TYPE_TRACEPOINT", 2}, {"PERF_TYPE_HW_CACHE", 3},
         {"PERF_TYPE_RAW", 4}, {"PERF_TYPE_BREAKPOINT", 5}, {"PERF_TYPE_MAX", 6}, {"PERF_COUNT_HW_CPU_CYCLES", 0},
         {"PERF_COUNT_HW_INSTRUCTIONS", 1}, {"PERF_COUNT_HW_CACHE_REFERENCES", 2}, {"PERF_COUNT_HW_CACHE_MISSES", 3},
@@ -1143,7 +1178,7 @@ struct Preprocessor {
         static const u32 eval = interner().intern("FLT_EVAL_METHOD");
         if (sym == eval && !lex_options.cxx && !std::ranges::contains(lx.includes, "float.h")) return nullptr;
         const HeaderInt* c = pp_limit(sym);
-        if (!c) return c;
+        if (!c || (library_macros_hidden && !StringView(c->n).starts_with('_'))) return nullptr;
         auto any_included = [&](InitList<StringView> hs) {
             return any_of(hs, [&](StringView h) { return std::ranges::contains(lx.includes, h); });
         };
@@ -2276,7 +2311,8 @@ struct Preprocessor {
     bool is_defined(u32 sym) {
         if (sym == ~0u || macros.contains(sym)) return sym != ~0u;
         auto builtin = [&](bool any) {
-            return has_query(sym) || (any ? pp_limit(sym) : limit(sym)) || pp_header_name(interner().name(sym)) || dynamic_macro(sym);
+            return has_query(sym) || (any ? pp_limit(sym) : limit(sym))
+                || ((any || !library_macros_hidden) && pp_header_name(interner().name(sym))) || dynamic_macro(sym);
         };
         if (sym >= builtin_named.size()) builtin_named.resize(sym + 256);
         if (!builtin_named[sym]) builtin_named[sym] = builtin(true) ? 2 : 1;
@@ -3647,6 +3683,22 @@ struct Preprocessor {
     usize unit_at = 0;
     u32 cur_target = ~0u;
     bool saving_target = false;
+    const Vec<u8>* unit_hides_macros = nullptr;
+    bool library_macros_hidden = false;
+    // For a unit that sees none of the library's macros: the reserved names, the compiler's own and the command
+    // line's stay.
+    void hide_library_macros() {
+        library_macros_hidden = true;
+        Vec<u32> names;
+        macros.for_each_name([&](u32 sym) {
+            StringView n = interner().name(sym);
+            if (!n.starts_with('_') && !n.contains(' ') && n != "linux" && n != "unix" && !user_macros.contains(sym))
+                names.push_back(sym);
+        });
+        bool target = exchange(saving_target, false);  // these come back at the end of the unit
+        for (u32 sym : names) unit_change(sym), macros.erase(sym);
+        saving_target = target;
+    }
     void begin_unit() {
         const ProgramFiles::UnitFiles& u = program_files->units[unit_at];
         std::ranges::fill(once, 0);
@@ -3671,6 +3723,8 @@ struct Preprocessor {
             }
         }
         next_rank(in[0].line);
+        library_macros_hidden = false;
+        if (unit_hides_macros && (*unit_hides_macros)[unit_at]) hide_library_macros();
     }
     bool next_unit() {
         if (!program_files || program_files->units.empty()) return false;
@@ -3781,6 +3835,8 @@ struct Preprocessor {
         return true;
     }
     void run() {
+        if (unit_hides_macros && !(program_files && !program_files->units.empty()) && (*unit_hides_macros)[0])
+            hide_library_macros();
         do {
             do {
                 if (kw_macros || !run_tokens<false>()) run_tokens<true>();
