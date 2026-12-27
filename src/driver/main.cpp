@@ -2878,6 +2878,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     bool mixed = false;
     bool deferred = false;
     Vec<u8> unit_langs, unit_common, unit_contracts;
+    Vec<u8> unit_hides_macros;  // by sees_no_library_macros
     String main_text;
     bool hygiene = false;
     bool every_header = false;
@@ -2921,6 +2922,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 Ftl::fatal("'%s' and '%s' disagree on -fgnu89-inline: FTLC links all C units with one inline rule",
                            name(u), name(*first_c));
             unit_langs.push_back(u.cxx), unit_common.push_back(u.link.common), unit_contracts.push_back(u.contracts);
+            String predefs = u.predefs;
+            unit_hides_macros.push_back(u.modules && take_forced_includes(predefs).empty() && Ftl::sees_no_library_macros(u.src));
             cxx |= u.cxx;
             opt.opt_level = max(opt.opt_level, u.opt_level);
             opt.isa |= pragma_program_isa(u.src, u.isa);
@@ -2985,6 +2988,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         if (macros) opt.predefs = all_intrinsic_macros() + opt.predefs;
         deferred = macros;
         String forced = take_forced_includes(opt.predefs);
+        if (!front_units) unit_hides_macros.push_back(opt.modules && cxx && forced.empty() && Ftl::sees_no_library_macros(src));
         resolve_forced(forced, inc, cxx);
         if (!opt.predefs.empty() || !opt.include_dirs.empty() || has_quoted_include(src, offsets)
             || !forced.empty()) {
@@ -3101,6 +3105,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     lex_options.files = !plan.first_line.empty() ? &plan : nullptr;
     lex_options.defer_macros = deferred ? StringView(all_intrinsic_macros()) : StringView();
+    if (contains(unit_hides_macros, u8{1}))
+        lex_options.unit_hides_macros = parse_setup.unit_hides_macros = &unit_hides_macros;
     if ((opt.deps || object || !embed_dirs.empty()) && lex_options.files)
         plan_find = exchange(plan.find, &find_noting_embeds);
     if (lex_options.files) diag_set_end_lines(&plan.end_lines);

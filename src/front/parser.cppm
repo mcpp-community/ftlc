@@ -22,6 +22,7 @@ struct ParseSetup {
     const Vec<Vec<u32>>* unit_reads = nullptr;
     const Vec<Vec<u32>>* exact_reads = nullptr;
     const Vec<u8>* unit_langs = nullptr;
+    const Vec<u8>* unit_hides_macros = nullptr;  // by unit: see Parser::macros_hidden
     const UnorderedMap<String, String>* missing_interfaces = nullptr;  // modules -c found no BMI for, and where
     usize c_lib_begin = 0, c_lib_end = 0;
     bool main_optional = false;

@@ -829,6 +829,7 @@ void lex(StringView src, LexResult& out, bool lazy_bodies,
         auto lexed_strings = u32(out.strings.size());
         Preprocessor pp(in, out.tokens, out);
         if (lex_options.unit_langs && !lazy_bodies) pp.start_units(lex_options.unit_langs);
+        if (!lazy_bodies) pp.unit_hides_macros = lex_options.unit_hides_macros;
         pp.strict_directives = !lazy_bodies;
         if (lex_options.files && !lazy_bodies) pp.start_program_files(lex_options.files);
         pp.run();

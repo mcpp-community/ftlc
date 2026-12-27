@@ -1178,7 +1178,7 @@ struct Preprocessor {
         static const u32 eval = interner().intern("FLT_EVAL_METHOD");
         if (sym == eval && !lex_options.cxx && !std::ranges::contains(lx.includes, "float.h")) return nullptr;
         const HeaderInt* c = pp_limit(sym);
-        if (!c) return c;
+        if (!c || (library_macros_hidden && !StringView(c->n).starts_with('_'))) return nullptr;
         auto any_included = [&](InitList<StringView> hs) {
             return any_of(hs, [&](StringView h) { return std::ranges::contains(lx.includes, h); });
         };
@@ -2311,7 +2311,8 @@ struct Preprocessor {
     bool is_defined(u32 sym) {
         if (sym == ~0u || macros.contains(sym)) return sym != ~0u;
         auto builtin = [&](bool any) {
-            return has_query(sym) || (any ? pp_limit(sym) : limit(sym)) || pp_header_name(interner().name(sym)) || dynamic_macro(sym);
+            return has_query(sym) || (any ? pp_limit(sym) : limit(sym))
+                || ((any || !library_macros_hidden) && pp_header_name(interner().name(sym))) || dynamic_macro(sym);
         };
         if (sym >= builtin_named.size()) builtin_named.resize(sym + 256);
         if (!builtin_named[sym]) builtin_named[sym] = builtin(true) ? 2 : 1;
@@ -3682,6 +3683,22 @@ struct Preprocessor {
     usize unit_at = 0;
     u32 cur_target = ~0u;
     bool saving_target = false;
+    const Vec<u8>* unit_hides_macros = nullptr;
+    bool library_macros_hidden = false;
+    // For a unit that sees none of the library's macros: the reserved names, the compiler's own and the command
+    // line's stay.
+    void hide_library_macros() {
+        library_macros_hidden = true;
+        Vec<u32> names;
+        macros.for_each_name([&](u32 sym) {
+            StringView n = interner().name(sym);
+            if (!n.starts_with('_') && !n.contains(' ') && n != "linux" && n != "unix" && !user_macros.contains(sym))
+                names.push_back(sym);
+        });
+        bool target = exchange(saving_target, false);  // these come back at the end of the unit
+        for (u32 sym : names) unit_change(sym), macros.erase(sym);
+        saving_target = target;
+    }
     void begin_unit() {
         const ProgramFiles::UnitFiles& u = program_files->units[unit_at];
         std::ranges::fill(once, 0);
@@ -3706,6 +3723,8 @@ struct Preprocessor {
             }
         }
         next_rank(in[0].line);
+        library_macros_hidden = false;
+        if (unit_hides_macros && (*unit_hides_macros)[unit_at]) hide_library_macros();
     }
     bool next_unit() {
         if (!program_files || program_files->units.empty()) return false;
@@ -3816,6 +3835,8 @@ struct Preprocessor {
         return true;
     }
     void run() {
+        if (unit_hides_macros && !(program_files && !program_files->units.empty()) && (*unit_hides_macros)[0])
+            hide_library_macros();
         do {
             do {
                 if (kw_macros || !run_tokens<false>()) run_tokens<true>();

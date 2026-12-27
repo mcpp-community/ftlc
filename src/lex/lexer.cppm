@@ -313,6 +313,7 @@ struct LexOptions {
     bool spellings = false;
     bool plugin_trace = false;
     const Vec<u8>* unit_langs = nullptr;
+    const Vec<u8>* unit_hides_macros = nullptr;
     Vec<Pair<const char*, const char*>> c_ranges;
     const Vec<LineMapEntry>* line_map = nullptr;
     struct ProgramFiles* files = nullptr;

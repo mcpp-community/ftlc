@@ -15,6 +15,4 @@ module.interface/export-outside-module      # C1
 module.interface/unexported-function        # U4
 module.interface/unexported-type            # U4
 module.private.frag/not-reachable           # U4
-std.modules/compat-no-macros                # F3
 std.modules/no-global-names                 # C1
-std.modules/no-macros                       # F3

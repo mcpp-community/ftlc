@@ -1505,6 +1505,12 @@ bool Parser::lang_at(usize pos) const {
     return (*unit_langs_)[k - 1];
 }
 
+bool Parser::macros_hidden() const {
+    if (!unit_hides_ || pos_ < user_start_ || pos_ >= user_end_) return false;
+    auto it = std::upper_bound(unit_starts_.begin(), unit_starts_.end(), pos_);
+    return (*unit_hides_)[usize(it - unit_starts_.begin()) - 1];
+}
+
 void Parser::end_translation_unit() {
     auto constructed = [](Type* c) {
         bool any = false, used = false;
