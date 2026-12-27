@@ -6,15 +6,48 @@ module ftlc.front;
 
 import std.compat;
 import ftlc.sys;
+import ftlc.cppiso.modules;
 
 extern "C++" {
 
 namespace Ftl {
 
+// Whether `::sym` is not declared where the parser is: the unit says `import std;` and nothing brings the C name in.
+// A program that imports std.compat anywhere keeps them, since a module may pass it on. Unqualified C names are still
+// found, which is more than the standard requires of an implementation.
+bool Parser::global_c_names_hidden(u32 sym) const {
+    if (in_runtime() || !macros_hidden()) return false;
+    if (using_std_ || global_declared_.contains(sym) || global_lib_usings_.contains(sym)) return false;
+    if (contains(*unit_hides_, sees_no_macros)) return false;
+    auto it = std::upper_bound(unit_starts_.begin(), unit_starts_.end(), pos_);
+    return (*unit_hides_)[usize(it - unit_starts_.begin()) - 1] == sees_no_global_names;
+}
+
+// Remembers a function or variable that a header declares in a global module fragment, as this unit's alone.
+void Parser::note_fragment_decl(const void* p, SrcLoc loc) {
+    if (!module_state_.name.empty() || module_state_.fragment <= unit_begin() || !p || bringing_) return;
+    if (in_runtime() || depth() != 0 || class_body_depth_) return;
+    if (!loc.line) loc = peek().loc();
+    if (in_tu_main(loc)) return;
+    if (unit_starts_.empty()) record_unit_starts();
+    if (fragment_only_.try_emplace(p, FragmentDecl{loc.line, {{unit_begin()}}}).second) fragment_new_.push_back(p);
+}
+
+// Whether p is declared only by a header in another unit's global module fragment. A unit that includes that header
+// itself sees it: the units of a program share one reading of a header, so what it declares is not declared again.
+bool Parser::hidden_fragment(const void* p) const {
+    auto it = fragment_only_.find(p);
+    if (it == fragment_only_.end() || any_of(it->second.owners, [&](const OwnerSpan& s) { return s.holds(pos_); }))
+        return false;
+    if (!parse_setup.exact_reads || !parse_setup.line_reads) return true;
+    usize unit = usize(std::upper_bound(unit_starts_.begin(), unit_starts_.end(), pos_) - unit_starts_.begin()) - 1;
+    u32 read = read_of_line(it->second.line);
+    return !read || unit >= parse_setup.exact_reads->size() || !reads_have((*parse_setup.exact_reads)[unit], read);
+}
+
 // A module or import declaration, or `export`. Without -fmodules only `import std;` is taken.
-// With it, FTLC still parses a program's units together, in the order their imports need: what an
-// interface unit declares stays visible to the units after it. Export visibility and module
-// linkage are not enforced, so code GCC would reject for using an unexported name is accepted.
+// With it, FTLC parses a program's units together, in the order their imports need. Each unit's own names are removed
+// at its end, and an import replays what the interface exports.
 bool Parser::module_decl() {
     bool exp = is_ident(sym_export_);
     usize at = exp ? 1 : 0;
@@ -61,6 +94,7 @@ bool Parser::module_decl() {
         return true;
     }
     if (mod && is(Tok::Colon) && is_ident(S_private, 1)) {
+        private_fragments_.push_back({{unit_begin()}, pos_});
         pos_ += 2;
         expect(Tok::Semi);
         return true;
@@ -271,6 +305,10 @@ void Parser::check_exported_using(const Entry& e, u32 name, SrcLoc loc) {
             ok = f->runtime || (!(f->attrs & FnAttr::Internal) && external(f));
     if (!ok)
         fatal(loc, "cannot export '{}' by a using-declaration: it does not have external linkage", interner().name(name));
+    fragment_only_.erase(e.p);  // exporting it is what lets importers use it
+    if (e.kind == EntryKind::Func)
+        for (const Func* f = static_cast<const Func*>(e.p)->next_overload; f; f = f->next_overload)
+            fragment_only_.erase(f);
 }
 
 // The name goes into the table as if declared here, and on the lists that empty it again at the end of the unit.

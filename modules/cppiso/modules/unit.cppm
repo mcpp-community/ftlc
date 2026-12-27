@@ -109,15 +109,18 @@ inline ModuleDecls scan_module_decls(StringView src) {
 }
 
 // `import std;` and `import std.compat;` export no macros. A unit that imports one of them and has no #include of
-// its own sees none of the library's: not its macros, its constants or errno.
-inline bool sees_no_library_macros(StringView src) {
-    if (!any_of(scan_module_decls(src).imports, [](const String& m) { return is_std_module(m); })) return false;
+// its own sees none of the library's: not its macros, its constants or errno. With `import std;` alone it does not see
+// the C names in the global namespace either ([std.modules]).
+enum LibraryNames : u8 { sees_library = 0, sees_no_macros = 1, sees_no_global_names = 2 };
+inline u8 hidden_library_names(StringView src) {
+    Vec<String> imports = scan_module_decls(src).imports;
+    if (!any_of(imports, [](const String& m) { return is_std_module(m); })) return sees_library;
     String code = blank_non_code(src);
     for (usize i = code.find('#'); i != String::npos; i = code.find('#', i + 1)) {
         usize k = code.find_first_not_of(" \t", i + 1);
-        if (k != String::npos && StringView(code).substr(k).starts_with("include")) return false;
+        if (k != String::npos && StringView(code).substr(k).starts_with("include")) return sees_library;
     }
-    return true;
+    return contains(imports, String("std.compat")) ? sees_no_macros : sees_no_global_names;
 }
 
 // -fmodule-mapper=FILE, as GCC reads it: `$root DIR` and `NAME PATH` lines. A module the file

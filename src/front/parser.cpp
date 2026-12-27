@@ -1627,6 +1627,7 @@ void Parser::end_translation_unit() {
     imported_.clear();
     imported_names_.clear();
     end_unit_views();
+    end_fragments();
     imported_modules_.clear();
     exported_here_.clear();
     ++tu_count_;

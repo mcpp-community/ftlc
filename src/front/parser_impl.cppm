@@ -516,9 +516,7 @@ class Parser {
             user_end_ = toks_.size();
             c_lib_begin_ = parse_setup.c_lib_begin;
             c_lib_end_ = parse_setup.c_lib_end;
-            unit_starts_.push_back(user_start_);
-            for (usize i = user_start_; i < toks_.size(); ++i)
-                if (toks_[i].kind == Tok::Ident && toks_[i].sym == sym_tu_end_) unit_starts_.push_back(i + 1);
+            record_unit_starts();
         }
         if (!cxx || unit_langs_) c_names();
         for (i32& o : hook_off_) o = -1;
@@ -2844,6 +2842,11 @@ class Parser {
     // Whether the token being parsed belongs to a unit that sees none of the library's macros.
     bool macros_hidden() const;
     Vec<usize> unit_starts_;
+    void record_unit_starts() {
+        unit_starts_.push_back(user_start_);
+        for (usize i = user_start_; i < prog_end_; ++i)
+            if (toks_[i].kind == Tok::Ident && toks_[i].sym == sym_tu_end_) unit_starts_.push_back(i + 1);
+    }
     void c_names();
     usize user_end_ = 0;
     bool lib_cxx_ = false, units_started_ = false;
@@ -5021,6 +5024,8 @@ class Parser {
     };
     enum class MemberNext : u8 { Value, Call, StaticFn, Ends };
     Expr* finish_member(Expr* e, u32 name, const MemberSyntax& syntax, MemberNext& then);
+    bool out_of_unit(const Entry& e) const;
+    bool global_c_names_hidden(u32 sym) const;
     Expr* finish_member_call(Expr* e, u32 name, Vec<Expr*> args, const MemberSyntax& syntax);
     Expr* finish_member_qualifier(Expr* e, Type* q);
     Expr* finish_lambda_template_call(Expr* e, const Vec<TArg>& given, Vec<Expr*> args, SrcLoc loc);
@@ -5696,6 +5701,48 @@ class Parser {
             fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
     }
     void check_exported_using(const Entry& e, u32 name, SrcLoc loc);
+    // What other units cannot use although it is in the one program: functions and variables a header declares in a
+    // global module fragment ([module.global.frag]), and classes defined in a private module fragment
+    // ([module.private.frag]). Each carries the tokens of the unit that declared it, which may use it.
+    struct OwnerSpan {
+        usize begin, end = SIZE_MAX;
+        bool holds(usize at) const { return at >= begin && at < end; }
+    };
+    struct FragmentDecl {
+        u32 line;               // where the header declares it
+        Vec<OwnerSpan> owners;  // the units that declare it themselves
+    };
+    UnorderedMap<const void*, FragmentDecl> fragment_only_;
+    UnorderedSet<u32> global_declared_;  // names the program itself declares or brings into the global namespace
+    void note_global(u32 name) {
+        if (unit_hides_ && !depth() && !in_runtime()) global_declared_.insert(name);
+    }
+    Vec<const void*> fragment_new_;  // those the current unit declares, whose end is not yet known
+    struct PrivateFragment {
+        OwnerSpan unit;
+        usize from;
+    };
+    Vec<PrivateFragment> private_fragments_;
+    bool hidden_fragment(const void* p) const;
+    void note_fragment_decl(const void* p, SrcLoc loc);
+    // The current unit declares what another's global module fragment does, so it may name it too.
+    void declared_again(const void* p) {
+        if (!hidden_fragment(p) || in_runtime()) return;
+        fragment_only_[p].owners.push_back({unit_begin()});
+        fragment_new_.push_back(p);
+    }
+    bool defined_privately(const Type* t) const {  // and so incomplete where the parser is
+        for (const PrivateFragment& f : private_fragments_)
+            if (t->sd->def_pos >= f.from && t->sd->def_pos < f.unit.end) return !f.unit.holds(pos_);
+        return false;
+    }
+    void end_fragments() {
+        for (const void* p : fragment_new_)
+            if (auto it = fragment_only_.find(p); it != fragment_only_.end()) it->second.owners.back().end = pos_;
+        fragment_new_.clear();
+        if (!private_fragments_.empty() && private_fragments_.back().unit.end == SIZE_MAX)
+            private_fragments_.back().unit.end = pos_;
+    }
     u32 merge_key(u32 key, u32 owner) {  // under which a class of an earlier unit is looked for
         return owner ? interner().intern(std::to_string(owner) + "@" + String(interner().name(key))) : key;
     }

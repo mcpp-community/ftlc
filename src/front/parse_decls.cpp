@@ -4563,6 +4563,7 @@ void Parser::using_declaration() {
     }
     auto bring = [&](u32 sym, const Entry& copy, SrcLoc at) {
         if (module_state_.exporting) check_exported_using(copy, sym, at);
+        note_global(sym);
         Override b(bringing_, true);
         declare(sym, copy.kind, copy.p, copy.value, peek().loc());
         if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && (copy.kind == EntryKind::Func || copy.kind == EntryKind::Var))
@@ -4643,6 +4644,8 @@ void Parser::using_declaration() {
         fatal(sym_loc, "'{}{}' has not been declared", ns_prefix(u32(q)),
               interner().name(sym));
     Entry copy = *e;
+    if (module_state_.exporting) check_exported_using(copy, sym, sym_loc);  // the returns below do not reach bring
+    note_global(sym);
     const Entry* own = lookup(sym);
     if (copy.kind == EntryKind::Template && !static_cast<TemplateDef*>(copy.p)->is_class && own && own != e
         && own->kind == EntryKind::Template && !static_cast<TemplateDef*>(own->p)->is_class && own->ns == cur_ns_
@@ -7159,9 +7162,12 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
 
 void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
-    if (module_state_.exporting)
-        if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_)
+    note_global(name);
+    if (module_state_.exporting || !fragment_only_.empty())
+        if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_) {
             check_export_redeclaration(o->p, name, loc);
+            declared_again(o->p);
+        }
     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
             outer_var(label, 0, ty, ds.is_tls, false, loc);
