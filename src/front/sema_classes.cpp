@@ -3,9 +3,7 @@
 
 module;
 
-#include <climits>
 #include <csetjmp>
-#include <cstdint>
 #include <setjmp.h>
 
 module ftlc.front;

@@ -3,13 +3,13 @@
 
 module;
 
-#include <cstdint>
 #include "config.h"
 
 export module ftlc.base:targets;
 
 import std.compat;
 import :containers;
+import :limits;
 
 export extern "C++" {
 

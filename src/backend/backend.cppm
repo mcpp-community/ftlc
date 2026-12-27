@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 #include "config.h"
 
 export module ftlc.codegen:backend;

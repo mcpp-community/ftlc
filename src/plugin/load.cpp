@@ -5,7 +5,6 @@ module;
 
 #include <cerrno>
 #include <cstdarg>
-#include <cstdint>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>

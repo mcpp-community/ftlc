@@ -4,7 +4,6 @@
 module;
 
 #include <cerrno>
-#include <cstdint>
 #include <dirent.h>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>

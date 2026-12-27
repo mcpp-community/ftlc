@@ -10,6 +10,7 @@ export import :diag;
 export import :diag_state;
 export import :format;
 export import :hash;
+export import :limits;
 export import :parallel;
 export import :scan;
 export import :targets;

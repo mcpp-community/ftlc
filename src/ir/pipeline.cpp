@@ -4,7 +4,6 @@
 module;
 
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 
 module ftlc.ir;

@@ -4,7 +4,6 @@
 module;
 #include <cstdlib>
 
-#include <cstdint>
 
 export module ftlc.base:common;
 
@@ -12,6 +11,7 @@ import std.compat;
 import :containers;
 import :format;
 import :targets;
+import :limits;
 
 export extern "C++" {
 

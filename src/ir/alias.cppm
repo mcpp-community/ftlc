@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 
 export module ftlc.ir:alias;
 

@@ -4,7 +4,6 @@
 module;
 
 #include <csetjmp>
-#include <cstdint>
 #include <setjmp.h>
 #include "front/saved_state.h"
 

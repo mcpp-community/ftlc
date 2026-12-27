@@ -4,7 +4,6 @@
 module;
 #include <cstring>
 
-#include <cstdint>
 #include <dirent.h>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>

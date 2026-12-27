@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 #include "config.h"
 
 module ftlc.front;

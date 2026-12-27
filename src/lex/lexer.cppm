@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 #include "lex/keywords.h"
 
 export module ftlc.lex:lexer;

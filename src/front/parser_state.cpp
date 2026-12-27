@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 #include "front/saved_state.h"
 
 module ftlc.front;

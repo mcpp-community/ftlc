@@ -13,10 +13,8 @@
 2 "support/sha256.h"
 2 "version.h"
 11 <cerrno>
-1 <climits>
 5 <cstdarg>
 5 <cstddef>
-62 <cstdint>
 15 <cstdio>
 6 <cstdlib>
 2 <cstring>

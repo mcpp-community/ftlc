@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 
 export module ftlc.x64enc:x64_asm;
 

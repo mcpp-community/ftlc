@@ -4,7 +4,6 @@
 module;
 
 #include <cstdarg>
-#include <cstdint>
 
 module ftlc.front;
 

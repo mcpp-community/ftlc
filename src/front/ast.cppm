@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdint>
 
 export module ftlc.front:ast;
 
