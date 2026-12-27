@@ -3,7 +3,7 @@
 
 module;
 
-#include "front/saved_state.h"
+#include "front/saved_state.def"
 
 module ftlc.front;
 

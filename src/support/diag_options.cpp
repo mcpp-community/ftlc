@@ -3,7 +3,7 @@
 
 module;
 
-#include "support/diag_macros.h"
+#include "support/diag_macros.def"
 
 module ftlc.base;
 

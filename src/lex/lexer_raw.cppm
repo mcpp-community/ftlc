@@ -7,7 +7,7 @@ module;
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>
 #endif
-#include "lex/keywords.h"
+#include "lex/keywords.def"
 
 export module ftlc.lex:lexer_raw;
 

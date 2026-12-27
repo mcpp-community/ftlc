@@ -4,7 +4,7 @@
 module;
 
 #include <cstdio>
-#include "lex/keywords.h"
+#include "lex/keywords.def"
 
 module ftlc.lex;
 

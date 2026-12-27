@@ -3,7 +3,7 @@
 
 module;
 
-#include "ir/ops.h"
+#include "ir/ops.def"
 
 module ftlc.ir;
 

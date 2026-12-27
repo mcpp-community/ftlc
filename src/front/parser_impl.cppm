@@ -5,7 +5,7 @@ module;
 
 #include <csetjmp>
 #include <setjmp.h>
-#include "front/saved_state.h"
+#include "front/saved_state.def"
 
 export module ftlc.front:parser_impl;
 

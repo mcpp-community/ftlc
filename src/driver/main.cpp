@@ -21,7 +21,7 @@ module;
 #include <sys/wait.h>
 #include <unistd.h>
 #include "config.h"
-#include "support/diag_macros.h"
+#include "support/diag_macros.def"
 
 module ftlc.driver;
 

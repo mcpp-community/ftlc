@@ -3,7 +3,7 @@
 
 module;
 
-#include "lex/keywords.h"
+#include "lex/keywords.def"
 
 export module ftlc.lex:lexer;
 

@@ -6,7 +6,7 @@ module;
 #include <cstdio>
 #include <signal.h>
 #include <unistd.h>
-#include "support/diag_macros.h"
+#include "support/diag_macros.def"
 
 module ftlc.base;
 
