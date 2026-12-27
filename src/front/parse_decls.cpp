@@ -1566,7 +1566,7 @@ Type* Parser::struct_spec() {
             member_shadows_.push_back({name, slot});
         if (!anon && depth() == 0 && !cur_class_) {  // also for a lone unit, where no tag is merged
             if (u32 owner = module_owner()) attached_.emplace(slot, owner);
-            if (module_state_.exporting) exported_.insert(slot);
+            if (exporting()) exported_.insert(slot);
         }
         if ((!anon || td_anon) && depth() == 0 && in_tu_main(loc)) tu_tag(key, slot, loc);
     }
@@ -4564,7 +4564,7 @@ void Parser::using_declaration() {
         }
     }
     auto bring = [&](u32 sym, const Entry& copy, SrcLoc at) {
-        if (module_state_.exporting) check_exported_using(copy, sym, at);
+        if (exporting()) check_exported_using(copy, sym, at);
         note_global(sym);
         Override b(bringing_, true);
         declare(sym, copy.kind, copy.p, copy.value, peek().loc());
@@ -4646,7 +4646,7 @@ void Parser::using_declaration() {
         fatal(sym_loc, "'{}{}' has not been declared", ns_prefix(u32(q)),
               interner().name(sym));
     Entry copy = *e;
-    if (module_state_.exporting) check_exported_using(copy, sym, sym_loc);  // the returns below do not reach bring
+    if (exporting()) check_exported_using(copy, sym, sym_loc);  // the returns below do not reach bring
     note_global(sym);
     const Entry* own = lookup(sym);
     if (copy.kind == EntryKind::Template && !static_cast<TemplateDef*>(copy.p)->is_class && own && own != e
@@ -7165,7 +7165,7 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
 void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
     note_global(name);
-    if (module_state_.exporting || !fragment_only_.empty())
+    if (exporting() || !fragment_only_.empty())
         if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_) {
             check_export_redeclaration(o->p, name, loc);
             declared_again(o->p);

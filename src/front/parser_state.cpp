@@ -980,14 +980,15 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     if (view_filter_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
         && static_cast<Type*>(p)->is_class())
         tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
-    if (module_state_.exporting && depth() == 0 && class_body_depth_ == 0)
+    if (exporting() && depth() == 0 && class_body_depth_ == 0)
         exported_here_.insert(u64(cur_ns_) << 32 | sym);
     if (kind == EntryKind::Var) note_fragment_decl(p, loc);
     // [module.unit]: a using-declaration or an alias attaches nothing; classes and enumerations are marked by tu_tag.
-    if (module_state_.attached() && p && kind != EntryKind::Type && !bringing_ && depth() == 0 && class_body_depth_ == 0) {
+    if (module_state_.attached() && !in_runtime() && p && kind != EntryKind::Type && !bringing_ && depth() == 0
+        && class_body_depth_ == 0) {
         // The first declaration says whether the entity is exported; functions and classes are noted where they are made.
         if (bool fresh = attached_.emplace(p, module_owner()).second;
-            fresh && module_state_.exporting && kind != EntryKind::Func)
+            fresh && exporting() && kind != EntryKind::Func)
             exported_.insert(p);
     }
     if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0) {
