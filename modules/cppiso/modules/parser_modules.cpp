@@ -262,6 +262,17 @@ void Parser::InModule::leave() {
     p.note_lookup_change();
 }
 
+// [module.interface]: an exported using-declaration names only entities that other translation units may name.
+void Parser::check_exported_using(const Entry& e, u32 name, SrcLoc loc) {
+    auto external = [&](const void* p) { return !owner_of(p) || exported_.contains(p); };
+    bool ok = e.kind == EntryKind::Namespace || external(e.p);
+    if (e.kind == EntryKind::Func)
+        for (const Func* f = static_cast<const Func*>(e.p); f && ok; f = f->next_overload)
+            ok = f->runtime || (!(f->attrs & FnAttr::Internal) && external(f));
+    if (!ok)
+        fatal(loc, "cannot export '{}' by a using-declaration: it does not have external linkage", interner().name(name));
+}
+
 // The name goes into the table as if declared here, and on the lists that empty it again at the end of the unit.
 void Parser::import_name(const ModuleName& n) {
     auto& st = table_[n.sym];

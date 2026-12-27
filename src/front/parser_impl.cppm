@@ -5689,6 +5689,13 @@ class Parser {
         return it == attached_.end() ? 0 : it->second;
     }
     static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
+    // [module.interface]: a declaration of namespace scope may be exported only if the first one was (callers at
+    // block scope do not ask).
+    void check_export_redeclaration(const void* prior, u32 name, SrcLoc loc) {
+        if (module_state_.exporting && !class_body_depth_ && owner_of(prior) && !exported_.contains(prior))
+            fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
+    }
+    void check_exported_using(const Entry& e, u32 name, SrcLoc loc);
     u32 merge_key(u32 key, u32 owner) {  // under which a class of an earlier unit is looked for
         return owner ? interner().intern(std::to_string(owner) + "@" + String(interner().name(key))) : key;
     }

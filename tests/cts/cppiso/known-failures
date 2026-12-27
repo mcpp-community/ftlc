@@ -1,7 +1,5 @@
 # Cases FTLC does not pass yet; the task of the implementation plan that fixes each one is named. Remove a line when
 # its case passes: cts/modules.cpp fails if a listed case passes or an unlisted one fails.
 module.glob.frag/not-visible                # U4
-module.interface/export-redeclaration       # U3: what was declared without export is not recorded
-module.interface/export-using-internal      # U3: using-declarations do not check linkage
 module.private.frag/not-reachable           # U4
 std.modules/no-global-names                 # C1

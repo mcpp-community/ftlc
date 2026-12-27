@@ -2361,6 +2361,7 @@ void Parser::template_decl(TemplateDef* pre) {
                 error(toks_[name_at].loc(), "redefinition of '{}'", interner().name(td->name));
                 return;
             }
+            check_export_redeclaration(old, td->name, toks_[name_at].loc());
             if (fwd) inherit_template_defaults(old->params, td->params);
             if (!fwd) define_forward_template(old, td->params, td->pos);
             return;
@@ -2828,6 +2829,7 @@ void Parser::template_decl(TemplateDef* pre) {
                 }
         if (!td->fwd_decl) {
             if (TemplateDef* f = decl_of(t, UINT32_MAX)) {
+                check_export_redeclaration(f, name, toks_[td->pos].loc());
                 f->def = td;
                 return;
             }

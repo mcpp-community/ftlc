@@ -1527,6 +1527,8 @@ Type* Parser::struct_spec() {
                 tu_distinct_tags_.insert(key);
             }
         }
+    if (slot && !anon && !cur_class_ && !depth() && (is(Tok::LBrace) || is(Tok::Colon) || fwd_decl))
+        check_export_redeclaration(slot, name, loc);
     bool own_class = cxx() && slot && !anon && !in_runtime() && slot->is_struct() && slot->sd->complete
         && !slot->sd->user_class && !slot->sd->tmpl && !nested_outer_ && depth() == 0
         && (is(Tok::LBrace) || (is(Tok::Colon) && peek(1).kind != Tok::Colon));
@@ -1562,6 +1564,10 @@ Type* Parser::struct_spec() {
         else if (anon_td_ >> 32 == pos_) sd->linkage_name = u32(anon_td_);
         if (cxx() && !anon && sd->outer && depth() == 0 && class_body_depth_ > 0)
             member_shadows_.push_back({name, slot});
+        if (!anon && depth() == 0 && !cur_class_) {  // also for a lone unit, where no tag is merged
+            if (u32 owner = module_owner()) attached_.emplace(slot, owner);
+            if (module_state_.exporting) exported_.insert(slot);
+        }
         if ((!anon || td_anon) && depth() == 0 && in_tu_main(loc)) tu_tag(key, slot, loc);
     }
     Type* st = slot;
@@ -4556,6 +4562,7 @@ void Parser::using_declaration() {
         }
     }
     auto bring = [&](u32 sym, const Entry& copy, SrcLoc at) {
+        if (module_state_.exporting) check_exported_using(copy, sym, at);
         Override b(bringing_, true);
         declare(sym, copy.kind, copy.p, copy.value, peek().loc());
         if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && (copy.kind == EntryKind::Func || copy.kind == EntryKind::Var))
@@ -7152,6 +7159,9 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
 
 void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
+    if (module_state_.exporting)
+        if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_)
+            check_export_redeclaration(o->p, name, loc);
     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
             outer_var(label, 0, ty, ds.is_tls, false, loc);
