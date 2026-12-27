@@ -435,6 +435,29 @@ int mkdir(const char* path, unsigned mode) { return (int)__ftl_sysret(__builtin_
 int mkfifo(const char* path, unsigned mode) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_mknodat, -100L, (long)path, (long)(0010000 | mode), 0L));
 }
+#if !defined(__ftl_host_os__)
+int mkdirat(int dir, const char* path, unsigned mode) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_mkdirat, dir, (long)path, (long)mode)); }
+int mknodat(int dir, const char* path, unsigned mode, unsigned long dev) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_mknodat, dir, (long)path, (long)mode, (long)dev));
+}
+int mknod(const char* path, unsigned mode, unsigned long dev) { return mknodat(-100, path, mode, dev); }
+int mount(const char* source, const char* target, const char* type, unsigned long flags, const void* data) {
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_mount, (long)source, (long)target, (long)type, (long)flags, (long)data));
+}
+int umount2(const char* target, int flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_umount2, (long)target, flags)); }
+int umount(const char* target) { return umount2(target, 0); }
+int unshare(int flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_unshare, flags)); }
+int setns(int fd, int type) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_setns, fd, type)); }
+int reboot(int how) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_reboot, 0xfee1deadL, 672274793L, how, 0L)); }
+long process_vm_readv(int pid, const struct iovec* local, unsigned long nlocal, const struct iovec* remote,
+                      unsigned long nremote, unsigned long flags) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_process_vm_readv, pid, (long)local, (long)nlocal, (long)remote, (long)nremote, (long)flags));
+}
+long process_vm_writev(int pid, const struct iovec* local, unsigned long nlocal, const struct iovec* remote,
+                       unsigned long nremote, unsigned long flags) {
+  return __ftl_sysret(__builtin_syscall(__FTL_NR_process_vm_writev, pid, (long)local, (long)nlocal, (long)remote, (long)nremote, (long)flags));
+}
+#endif
 int rmdir(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_unlinkat, -100L, (long)path, 0x200)); }
 int unlink(const char* path) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_unlinkat, -100L, (long)path, 0)); }
 static int __ftl_shm_path(const char* name, char* path) {
