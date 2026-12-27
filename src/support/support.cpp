@@ -23,6 +23,9 @@ module;
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#endif
 #include <sys/syscall.h>
 #include <unistd.h>
 #include "config.h"
@@ -99,6 +102,11 @@ void* chunk_prefetcher(void*) {
 }
 
 void enable_arena_chunk_prefault() { prefetching = true; }
+void disable_huge_pages() {
+#if defined(__linux__)
+    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
+#endif
+}
 
 void release_arena_chunk(void* m, usize size) {
     if (size == arena_chunk_size) {

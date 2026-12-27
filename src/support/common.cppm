@@ -90,6 +90,7 @@ inline constexpr usize arena_chunk_size = usize{2} << 20;
 void* new_arena_chunk();
 void release_arena_chunk(void* m, usize size);
 void enable_arena_chunk_prefault();
+void disable_huge_pages();
 
 class Arena {
    public:
