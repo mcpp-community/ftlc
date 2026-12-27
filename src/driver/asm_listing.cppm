@@ -1,22 +1,12 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cstdlib>
-#include <dirent.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 export module ftlc.driver:asm_listing;
 
 import std.compat;
 import ftlc.base;
 import :cache;
+import ftlc.sys;
 
 export extern "C++" {
 

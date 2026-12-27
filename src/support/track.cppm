@@ -1,16 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <time.h>
-#include <dirent.h>
-#include <sys/stat.h>
-
 export module ftlc.base:track;
 
 import std.compat;
 import :hash;
+import ftlc.sys;
 
 export extern "C++" {
 
@@ -31,7 +26,7 @@ inline String stat_sig(const char* path, bool settled) {
     i64 c = i64(st.st_ctim.tv_sec) * 1000000000 + st.st_ctim.tv_nsec;
     if (settled) {
         struct timespec now;
-        clock_gettime(CLOCK_REALTIME, &now);
+        clock_gettime(Sys::ClockRealtime, &now);
         i64 n = i64(now.tv_sec) * 1000000000 + now.tv_nsec;
         if (m > n - 1000000000 || c > n - 1000000000) return "";
     }

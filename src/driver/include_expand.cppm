@@ -1,20 +1,13 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <sys/stat.h>
-
 export module ftlc.driver:include_expand;
 
 import std.compat;
 import ftlc.base;
 import ftlc.lex;
 import :include_report;
+import ftlc.sys;
 
 export extern "C++" {
 

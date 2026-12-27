@@ -2,30 +2,15 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 module;
-#include <cstring>
 #include "version.h"
 
-#include <cerrno>
-#include <cstdio>
-#include <cstdlib>
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <fcntl.h>
-#include <glob.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/wait.h>
-#include <unistd.h>
 #include "config.h"
 #include "support/diag_macros.def"
 
 module ftlc.driver;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -72,7 +57,7 @@ String find_noting_embeds(void* plan, u32 file, StringView name, bool angled) {
     String path = plan_find(plan, file, name, angled);
     if (path.empty() && !name.starts_with("/"))
         for (const String& d : embed_dirs)
-            if (struct stat st; stat((d + "/" + String(name)).c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) {
+            if (struct stat st; stat((d + "/" + String(name)).c_str(), &st) == 0 && !Ftl::S_ISDIR(st.st_mode)) {
                 path = d + "/" + String(name);
                 break;
             }
@@ -128,7 +113,7 @@ void response_args(const char* a, Vec<char*>& out, int depth) {
             for (const String& x : words) response_args(strdup(x.c_str()), out, depth + 1);
             return;
         }
-        if (errno == EISDIR) Ftl::fatal("@-file refers to a directory: '%s'", a + 1);
+        if (Ftl::Sys::error() == Ftl::Sys::EIsDir) Ftl::fatal("@-file refers to a directory: '%s'", a + 1);
     }
     out.push_back(const_cast<char*>(a));
 }
@@ -913,7 +898,7 @@ Options parse_args(int argc, char** argv) {
         else if (gcc_driver && a.starts_with("-B")) continue;
         else if (a == "-include" && i + 1 < argc) {
             String f = argv[++i];
-            if (struct stat st; stat(f.c_str(), &st) == 0 && S_ISREG(st.st_mode) && f[0] != '/')
+            if (struct stat st; stat(f.c_str(), &st) == 0 && Ftl::S_ISREG(st.st_mode) && f[0] != '/')
                 f = Ftl::current_dir() + "/" + f;
             o.predefs += "#include \"" + f + "\"\n";
         } else if (usize n = a.starts_with("-isystem") ? 8 : a.starts_with("-iquote") ? 7 : a.starts_with("-idirafter") ? 10 : 0;
@@ -1227,7 +1212,7 @@ Options parse_args(int argc, char** argv) {
     }
     for (const String* out : {&o.output, &o.dep_file, &o.facts})
         if (struct stat os{}; (out != &o.output || o.output_set) && *out != "-" && !out->empty()
-                              && stat(out->c_str(), &os) == 0 && !S_ISCHR(os.st_mode))
+                              && stat(out->c_str(), &os) == 0 && !Ftl::S_ISCHR(os.st_mode))
             for (const char* in : o.inputs)
                 if (struct stat is{}; stat(in, &is) == 0 && is.st_dev == os.st_dev && is.st_ino == os.st_ino)
                     Ftl::fatal("input file '%s' is the same as output file", in);
@@ -1922,7 +1907,7 @@ String asm_preprocess(const Options& opt, const char* path, StringView text, boo
 #else
     String tmp = Ftl::temp_root() + "/ftlc-asm-XXXXXX";
     int fd = mkstemp(tmp.data());
-    if (fd < 0) Ftl::fatal("'%s': cannot create a temporary file: %s", path, std::strerror(errno));
+    if (fd < 0) Ftl::fatal("'%s': cannot create a temporary file: %s", path, std::strerror(Ftl::Sys::error()));
     close(fd);
     String reads = tmp + ".reads", out;
     pid_t pid = Ftl::Run::fork_child();
@@ -1948,7 +1933,7 @@ String asm_preprocess(const Options& opt, const char* path, StringView text, boo
         _exit(status);
     }
     int ws = 0;
-    bool ok = pid > 0 && waitpid(pid, &ws, 0) == pid && WIFEXITED(ws) && WEXITSTATUS(ws) == 0;
+    bool ok = pid > 0 && waitpid(pid, &ws, 0) == pid && Ftl::WIFEXITED(ws) && Ftl::WEXITSTATUS(ws) == 0;
     ok = ok && Ftl::read_regular_file(tmp, out);
     if (String rec; ok && Ftl::read_regular_file(reads, rec)) {
         usize said = std::strtoull(rec.c_str(), nullptr, 10), from = rec.find('\n') + 1;
@@ -2303,7 +2288,7 @@ void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
 
 void write_stdout(StringView data) {
     if (std::fwrite(data.data(), 1, data.size(), stdout) != data.size() || std::fflush(stdout) != 0)
-        Ftl::fatal("cannot write output file '-': %s", std::strerror(errno));
+        Ftl::fatal("cannot write output file '-': %s", std::strerror(Ftl::Sys::error()));
 }
 
 void write_whole(const String& path, StringView data) {
@@ -2332,7 +2317,7 @@ void resolve_forced(String& forced, IncludeFiles& inc, bool cxx) {
             q = forced.find('\n', e) + 1;
             continue;
         }
-        if (found.empty() || stat(found.c_str(), &st) != 0 || !S_ISREG(st.st_mode))
+        if (found.empty() || stat(found.c_str(), &st) != 0 || !Ftl::S_ISREG(st.st_mode))
             Ftl::fatal("-include: '%s' file not found", name.c_str());
         found = canonical_path(found);
         forced.replace(q, e - q, found);
@@ -2800,7 +2785,7 @@ struct CacheSession {
     void wrote(char kind, const String& path, String&& bytes) {
         if (kind == 'x') {
             struct stat st;
-            if (lstat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+            if (lstat(path.c_str(), &st) != 0 || !Ftl::S_ISREG(st.st_mode)) {
                 storable = false;
                 return;
             }
@@ -2838,14 +2823,14 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
     argv.push_back(nullptr);
     std::fflush(nullptr);
 #if defined(__wasi__)
-    errno = ENOSYS;
+    Sys::error() = Sys::ENoSys;
 #else
     setenv("FTLC_LINK_AGAIN", "1", 1);
     execv("/proc/self/exe", argv.data());
     execvp(main_argv[0], argv.data());
 #endif
     Ftl::diag_note("an archive member the link left out defines '%s', but the link could not run again with it: %s",
-                   args[0].c_str() + link_want_flag.size(), std::strerror(errno));
+                   args[0].c_str() + link_want_flag.size(), std::strerror(Ftl::Sys::error()));
 }
 
 // The P1689 dependency file of one translation unit.
@@ -3206,7 +3191,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     Plugin::whole_program = !object;
     parse_setup.main_optional = opt.assembly || object || opt.reactor;
     Program prog = parse(lx, user_start, cxx);
-    if (opt.test_crash == 1) raise(SIGSEGV);
+    if (opt.test_crash == 1) raise(Sys::SigSegv);
     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
     Vec<Token>().swap(lx.tokens);
     lx.user_raw_owner.reset(), lx.user_raw = nullptr, lx.user_raw_n = 0;
@@ -3260,7 +3245,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             // Unchanged, it keeps its time stamp, so a build system need not rebuild its importers.
             if (!Ftl::read_regular_file(path, old) || old != bmi)
                 if (Ftl::write_file_atomically(path, bmi, true) != 0)
-                    Ftl::fatal("cannot write '%s': %s", path.c_str(), std::strerror(errno));
+                    Ftl::fatal("cannot write '%s': %s", path.c_str(), std::strerror(Sys::error()));
         }
         String obj = Ftl::Backend::object_file(serialize_unit(u));
         write_whole(object, obj);
@@ -3409,7 +3394,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         String tmpl_s = Ftl::temp_root() + "/ftlc-S-exe-XXXXXX";
         char* tmpl = tmpl_s.data();
         int fd = mkstemp(tmpl);
-        if (fd < 0) fatal("-S: cannot create a temporary file: {}", std::strerror(errno));
+        if (fd < 0) fatal("-S: cannot create a temporary file: {}", std::strerror(Sys::error()));
         close(fd);
         exe.write(tmpl);
         StringSet names;
@@ -3629,8 +3614,8 @@ static void on_crash(int sig) {
     line[n++] = char('0' + sig % 10);
     std::memcpy(line + n, crash_line + crash_at, crash_len - crash_at);
     (void)!write(2, line, n + crash_len - crash_at);
-    signal(SIGALRM, [](int) { _exit(4); });
-    for (int s : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE}) signal(s, [](int) { _exit(4); });
+    signal(Ftl::Sys::SigAlrm, [](int) { _exit(4); });
+    for (int s : {Ftl::Sys::SigSegv, Ftl::Sys::SigBus, Ftl::Sys::SigAbrt, Ftl::Sys::SigIll, Ftl::Sys::SigFpe}) signal(s, [](int) { _exit(4); });
 #if !defined(__wasi__)
     alarm(2);
 #endif
@@ -3649,9 +3634,9 @@ static void catch_crashes(const Vec<const char*>& inputs) {
     std::memcpy(crash_line, s.data(), crash_len);
     Ftl::alternate_signal_stack();
     struct sigaction sa{};
-    sa.sa_handler = on_crash;
-    sa.sa_flags = SA_ONSTACK | SA_NODEFER;
-    for (int s : {SIGSEGV, SIGBUS, SIGABRT, SIGILL, SIGFPE}) sigaction(s, &sa, nullptr);
+    Ftl::Sys::set_handler(sa, on_crash);
+    sa.sa_flags = Ftl::Sys::SaOnstack | Ftl::Sys::SaNodefer;
+    for (int s : {Ftl::Sys::SigSegv, Ftl::Sys::SigBus, Ftl::Sys::SigAbrt, Ftl::Sys::SigIll, Ftl::Sys::SigFpe}) sigaction(s, &sa, nullptr);
 #endif
 }
 
@@ -3791,7 +3776,7 @@ int compile_main(Options& opt) {
     if (!opt.pgo_train.empty()) {
         String dir_s = Ftl::temp_root() + "/ftlc-pgo-XXXXXX";
         char* dir = dir_s.data();
-        if (!mkdtemp(dir)) fatal("--pgo-train: cannot create a temporary directory: {}", std::strerror(errno));
+        if (!mkdtemp(dir)) fatal("--pgo-train: cannot create a temporary directory: {}", std::strerror(Sys::error()));
         String exe = String(dir) + "/exe", prof = exe + ".ftlprof", cmd = opt.pgo_train, quoted = "'";
         for (char c : exe) {
             if (c == '\'') quoted += "'\\''";
@@ -3812,8 +3797,8 @@ int compile_main(Options& opt) {
             setenv("FTLC_PROFILE", prof.c_str(), 1);
             int status = Run::exit_status(Run::spawn({"/bin/sh", "-c", cmd}, -1, -1, -1, 0));
             unsetenv("FTLC_PROFILE");
-            if (access(prof.c_str(), F_OK) != 0) use.pgo = Options::Pgo::None;
-            if (access(prof.c_str(), F_OK) != 0 && !Ftl::diag_no_warnings())
+            if (access(prof.c_str(), Sys::FOk) != 0) use.pgo = Options::Pgo::None;
+            if (access(prof.c_str(), Sys::FOk) != 0 && !Ftl::diag_no_warnings())
                 Ftl::diag_driver_message(false, "--pgo-train: the training run wrote no profile (exit " + std::to_string(status)
                                                     + "; did the program end with _exit?): the result is the plain build");
         }

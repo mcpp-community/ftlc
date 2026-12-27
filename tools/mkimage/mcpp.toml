@@ -14,6 +14,7 @@ sources      = [
     "../../src/ftlc.base.cppm",
     "../../src/ftlc.lex.cppm",
     "../../src/targets.cppm",
+    "../../src/ext/sys/*.cppm",
     "../../src/support/*.cppm",
     "../../src/support/*.cpp",
     "../../src/lex/*.cppm",

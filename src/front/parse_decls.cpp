@@ -1,17 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cerrno>
-#include <dirent.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
-
 module ftlc.front;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -5401,16 +5394,16 @@ void Parser::file_scope_asm() {
             flush();
         } else if (dir == ".incbin") {
             String path = quoted(arg);
-            int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK);
+            int fd = ::open(path.c_str(), Sys::ORdOnly | Sys::OCloexec | Sys::ONonblock);
             struct stat st = {};
             if (fd < 0 || ::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode))
                 fatal(loc, "asm .incbin: cannot read '{}': {}", path,
-                      fd < 0 ? std::strerror(errno) : S_ISDIR(st.st_mode) ? "it is a directory" : "not a regular file");
+                      fd < 0 ? std::strerror(Sys::error()) : S_ISDIR(st.st_mode) ? "it is a directory" : "not a regular file");
             usize from = bytes.size(), n = from;
             bytes.resize(from + usize(st.st_size));
             for (ssize_t k; n < bytes.size() && (k = ::read(fd, bytes.data() + n, bytes.size() - n)) != 0;)
                 if (k > 0) n += usize(k);
-                else if (errno != EINTR) fatal(loc, "asm .incbin: cannot read '{}': {}", path, std::strerror(errno));
+                else if (Sys::error() != Sys::EIntr) fatal(loc, "asm .incbin: cannot read '{}': {}", path, std::strerror(Sys::error()));
             ::close(fd);
             bytes.resize(n);
             if (Track::on())

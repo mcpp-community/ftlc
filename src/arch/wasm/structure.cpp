@@ -3,13 +3,12 @@
 
 module;
 
-#include <fcntl.h>
-#include <unistd.h>
 #include "config.h"
 
 module ftlc.ir;
 
 import std.compat;
+import ftlc.sys;
 
 #if FTL_STRUCTURE
 

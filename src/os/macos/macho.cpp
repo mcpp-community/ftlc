@@ -4,7 +4,6 @@
 module;
 #include "support/sha256.h"
 
-
 module ftlc.codegen;
 
 import std.compat;

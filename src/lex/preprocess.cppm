@@ -3,12 +3,6 @@
 
 module;
 
-#include <cerrno>
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <sys/stat.h>
 #include "config.h"
 
 module ftlc.lex:preprocess;
@@ -21,6 +15,7 @@ import :lexer;
 import :lexer_raw;
 import :macros;
 import :predef;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -3230,9 +3225,9 @@ struct Preprocessor {
                 const char* sde = std::getenv("SOURCE_DATE_EPOCH");
                 if (sde) {
                     char* end = nullptr;
-                    errno = 0;
+                    Sys::error() = 0;
                     long long v = std::strtoll(sde, &end, 10);
-                    if (errno || end == sde || *end || v < 0 || v > 253402300799LL)
+                    if (Sys::error() || end == sde || *end || v < 0 || v > 253402300799LL)
                         fatal(t.loc(), "environment variable 'SOURCE_DATE_EPOCH' must expand to a non-negative integer "
                                        "less than or equal to 253402300799");
                     now = static_cast<std::time_t>(v);

@@ -3,13 +3,13 @@
 
 module;
 
-#include <cstdio>
 #include "lex/keywords.def"
 
 module ftlc.lex;
 
 import std.compat;
 import :preprocess;
+import ftlc.sys;
 
 extern "C++" {
 

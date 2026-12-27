@@ -5,24 +5,10 @@ module;
 #include "version.h"
 #include "support/sha256.h"
 
-#include <cerrno>
-#include <cstdio>
-#include <cstdlib>
-#include <dirent.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#if ((!defined(__wasi__)))
-#include <sys/utsname.h>
-#endif
-#include <sys/wait.h>
-#include <unistd.h>
-
 module ftlc.driver;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -96,16 +82,16 @@ inline int parse(int argc, char** argv, bool& check, bool& force, const char*& w
 inline char pending[4096];
 inline volatile pid_t child = 0;
 inline void on_signal(int s) {
-    if (pid_t c = child; c > 0) kill(c, SIGKILL), waitpid(c, nullptr, 0);
+    if (pid_t c = child; c > 0) kill(c, Sys::SigKill), waitpid(c, nullptr, 0);
     if (pending[0]) unlink(pending);
-    signal(s, SIG_DFL);
+    signal(s, Sys::SigDfl);
     raise(s);
 }
 
 inline String find_tool(const char* name) {
     const char* path = std::getenv("PATH");
     for (StringView d : split(path ? path : "", ':'))
-        if (String f = String(d) + "/" + name; d.starts_with('/') && access(f.c_str(), X_OK) == 0) return f;
+        if (String f = String(d) + "/" + name; d.starts_with('/') && access(f.c_str(), Sys::XOk) == 0) return f;
     return {};
 }
 
@@ -116,24 +102,24 @@ inline int run_child(const String& file, const Vec<String>& args, String* out = 
     for (const String& a : args) av.push_back(const_cast<char*>(a.c_str()));
     av.push_back(nullptr);
     sigset_t both, old;
-    sigemptyset(&both), sigaddset(&both, SIGINT), sigaddset(&both, SIGTERM);
-    sigprocmask(SIG_BLOCK, &both, &old);
+    sigemptyset(&both), sigaddset(&both, Sys::SigInt), sigaddset(&both, Sys::SigTerm);
+    sigprocmask(Sys::SigBlock, &both, &old);
     std::fflush(nullptr);
     pid_t pid = fork();
     if (pid == 0) {
-        signal(SIGINT, SIG_DFL), signal(SIGTERM, SIG_DFL);
+        signal(Sys::SigInt, Sys::SigDfl), signal(Sys::SigTerm, Sys::SigDfl);
         if (out) dup2(pipe_fd[1], 1), close(pipe_fd[0]), close(pipe_fd[1]);
-        sigprocmask(SIG_SETMASK, &old, nullptr);
+        sigprocmask(Sys::SigSetMask, &old, nullptr);
         alarm(600);
         execv(file.c_str(), av.data());
         _exit(127);
     }
     child = pid;
-    sigprocmask(SIG_SETMASK, &old, nullptr);
+    sigprocmask(Sys::SigSetMask, &old, nullptr);
     if (out) close(pipe_fd[1]);
     int ws = 0;
     while (pid > 0 && waitpid(pid, &ws, 0) < 0)
-        if (errno != EINTR) break;
+        if (Sys::error() != Sys::EIntr) break;
     child = 0;
     if (out) {
         char buf[64];
@@ -188,7 +174,7 @@ int main(int argc, char** argv) {
                   + "-" + (system == "Linux" ? "linux" : system == "Darwin" ? "macos" : String(system));
     if (host != target_name())
         return fail("this ftlc compiles for %s but runs on %s: see https://rysana.com/ftlc", target_name(), host);
-    signal(SIGINT, on_signal), signal(SIGTERM, on_signal);
+    signal(Sys::SigInt, on_signal), signal(Sys::SigTerm, on_signal);
     const char* tool = "";
     auto get = [&](const String& url, String& text) {
         String file = temp_root() + "/ftlc-upgrade-XXXXXX";
@@ -249,7 +235,7 @@ int main(int argc, char** argv) {
     constexpr const char* reinstall = "  curl -fsSL https://ftlc.sh | bash";
     if (self.empty())
         return fail("cannot find the running compiler's file: ftlc is unchanged; reinstall with\n%s", reinstall);
-    if (access(dir.c_str(), W_OK) != 0)
+    if (access(dir.c_str(), Sys::WOk) != 0)
         return fail("cannot write to %s: ftlc is unchanged; reinstall without sudo:\n%s", dir, reinstall);
     struct stat st{};
     if (stat(self.c_str(), &st) != 0) st.st_mode = 0755;
@@ -267,7 +253,7 @@ int main(int argc, char** argv) {
         return fail("the download's SHA-256 is %s, not %s as listed: ftlc is unchanged", sum, want);
     }
     if (chmod(temp.c_str(), st.st_mode & 07777) != 0 || rename(temp.c_str(), self.c_str()) != 0) {
-        String error = std::strerror(errno);
+        String error = std::strerror(Sys::error());
         unlink(temp.c_str());
         return fail("cannot replace %s: %s", self, error);
     }

@@ -1,9 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-
 export module ftlc.driver:include_report;
 
 import std.compat;

@@ -3,14 +3,12 @@
 
 module;
 
-#include <cstdio>
-#include <signal.h>
-#include <unistd.h>
 #include "support/diag_macros.def"
 
 module ftlc.base;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -234,9 +232,9 @@ void drain(bool final) {
 
 void drain_at_exit() { drain(true); }
 
-const int drain_signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL, SIGINT, SIGTERM, SIGHUP};
+const int drain_signals[] = {Sys::SigSegv, Sys::SigBus, Sys::SigAbrt, Sys::SigFpe, Sys::SigIll, Sys::SigInt, Sys::SigTerm, Sys::SigHup};
 void drain_on_signal(int sig) {
-    for (int s : drain_signals) signal(s, SIG_DFL);
+    for (int s : drain_signals) signal(s, Sys::SigDfl);
 #if !defined(__wasi__)
     alarm(2);
 #endif
@@ -246,7 +244,7 @@ void drain_on_signal(int sig) {
 void drain_at_signal() {
     for (int s : drain_signals) {
         struct sigaction old {};
-        if (sigaction(s, nullptr, &old) == 0 && old.sa_handler == SIG_DFL && !(old.sa_flags & SA_SIGINFO))
+        if (sigaction(s, nullptr, &old) == 0 && Sys::handler(old) == Sys::SigDfl && !(old.sa_flags & Sys::SaSiginfo))
             signal(s, drain_on_signal);
     }
 }

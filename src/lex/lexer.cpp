@@ -1,19 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-#include <cstring>
-
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <sys/stat.h>
-
 module ftlc.lex;
 
 import std.compat;
 import :preprocess;
+import ftlc.sys;
 
 extern "C++" {
 

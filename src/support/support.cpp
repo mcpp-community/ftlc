@@ -4,30 +4,13 @@
 module;
 #include "support/sanity.h"
 
-#include <cerrno>
 #include <csetjmp>
-#include <fcntl.h>
-#if ((defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)) && (defined(FTLC_POISON_FREE)))
-#include <malloc.h>
-#endif
-#include <pthread.h>
-#include <sched.h>
 #include <setjmp.h>
-#include <signal.h>
-#include <sys/mman.h>
-#include <sys/resource.h>
-#include <sys/stat.h>
-#if defined(__linux__)
-#include <sys/prctl.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#endif
-#include <sys/syscall.h>
-#include <unistd.h>
 
 module ftlc.base;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -38,12 +21,12 @@ Arena& arena() { return thread_arena; }
 char* map_aligned_chunks(usize n) {
     constexpr usize size = arena_chunk_size;
     usize len = n * size;
-    void* m = mmap(nullptr, len + size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-    if (m == MAP_FAILED) return nullptr;
+    void* m = mmap(nullptr, len + size, Sys::ProtRead | Sys::ProtWrite, Sys::MapPrivate | Sys::MapAnonymous, -1, 0);
+    if (m == Sys::MapFailed) return nullptr;
     uptr at = reinterpret_cast<uptr>(m), aligned = (at + size - 1) & ~(size - 1);
     if (aligned > at) munmap(m, aligned - at);
     munmap(reinterpret_cast<void*>(aligned + len), at + size - aligned);
-    madvise(reinterpret_cast<void*>(aligned), len, MADV_HUGEPAGE);
+    madvise(reinterpret_cast<void*>(aligned), len, Sys::MadvHugepage);
     return reinterpret_cast<char*>(aligned);
 }
 void* map_chunk() {
@@ -97,22 +80,22 @@ void* chunk_prefetcher(void*) {
 void enable_arena_chunk_prefault() { prefetching = true; }
 void disable_huge_pages() {
 #if defined(__linux__)
-    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
+    prctl(Sys::PrSetThpDisable, 1, 0, 0, 0);
 #endif
 }
 
 // A slot is an abstract socket name, which the kernel frees when the process that bound it ends.
 bool claim_huge_page_slot(int slots) {
 #if defined(__linux__)
-    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    int fd = socket(Sys::AfUnix, Sys::SockDgram | Sys::SockCloexec, 0);
     if (fd < 0) return true;
     sockaddr_un name{};
-    name.sun_family = AF_UNIX;
+    name.sun_family = Sys::AfUnix;
     for (int k = 0; k < slots; ++k) {
         int n = std::snprintf(name.sun_path + 1, sizeof name.sun_path - 1, "ftlc-huge-pages-%u-%d", unsigned(getuid()), k);
         if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(__builtin_offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
             return true;  // bound until the process ends
-        if (errno != EADDRINUSE) return true;  // no way to count: keep them
+        if (Sys::error() != Sys::EAddrInUse) return true;  // no way to count: keep them
     }
     close(fd);
     return false;
@@ -127,7 +110,7 @@ bool huge_page_memory_is_scarce() {
 #if defined(__linux__)
     std::FILE* f = std::fopen("/proc/buddyinfo", "r");
     if (!f) return false;
-    const u64 page = u64(sysconf(_SC_PAGESIZE));
+    const u64 page = u64(sysconf(Sys::ScPageSize));
     u64 free = 0;  // in blocks that hold a 2 MB page without compaction
     for (char line[512]; std::fgets(line, sizeof line, f);) {
         char* p = std::strstr(line, "zone");
@@ -143,7 +126,7 @@ bool huge_page_memory_is_scarce() {
         }
     }
     std::fclose(f);
-    return free < u64(sysconf(_SC_NPROCESSORS_ONLN)) << 27;  // 128 MB per CPU
+    return free < u64(sysconf(Sys::ScProcessorsOnline)) << 27;  // 128 MB per CPU
 #else
     return false;
 #endif
@@ -223,7 +206,7 @@ void* create_workers(void* n) {
         pthread_attr_t attr;
         pthread_attr_init(&attr);
         pthread_attr_setstacksize(&attr, worker_stack);
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        pthread_attr_setdetachstate(&attr, Sys::PthreadCreateDetached);
         pthread_t t;
         bool made = pthread_create(&t, &attr, pool_worker, nullptr) == 0;
         pthread_attr_destroy(&attr);
@@ -426,7 +409,7 @@ static int cgroup_cpus() {
 void set_jobs(int n) { job_request = std::clamp(n, 1, 256); }
 static int address_space_jobs() {
     rlimit rl{};
-    if (getrlimit(RLIMIT_AS, &rl) != 0 || rl.rlim_cur == RLIM_INFINITY) return 256;
+    if (getrlimit(Sys::RlimitAs, &rl) != 0 || rl.rlim_cur == Sys::RlimInfinity) return 256;
     return int(min<u64>(1 + rl.rlim_cur / 2 / worker_stack, 256));
 }
 int jobs() {
@@ -582,7 +565,7 @@ int run_with_large_stack(usize bytes, int (*fn)(void*), void* arg) {
     pthread_attr_destroy(&attr);
     if (!made) {
         rlimit rl{};
-        bool limited = getrlimit(RLIMIT_STACK, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY;
+        bool limited = getrlimit(Sys::RlimitStack, &rl) == 0 && rl.rlim_cur != Sys::RlimInfinity;
         set_stack_floor(limited ? usize(rl.rlim_cur) : usize{8} << 20);
         return fn(arg);
     }
@@ -619,7 +602,7 @@ void append_shown_name(String& out, StringView name) {
 
 String* output_copy = nullptr;
 bool read_regular_file(const String& path, String& out, int open_flags, bool any_kind) {
-    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC | open_flags);
+    int fd = ::open(path.c_str(), Sys::ORdOnly | Sys::OCloexec | open_flags);
     if (fd < 0) return false;
     bool ok = read_fd(fd, out, any_kind);
     ::close(fd);
@@ -628,7 +611,7 @@ bool read_regular_file(const String& path, String& out, int open_flags, bool any
 bool read_fd(int fd, String& out, bool any_kind) {
     struct stat st = {};
     bool ok = ::fstat(fd, &st) == 0 && (any_kind || S_ISREG(st.st_mode)) && !S_ISDIR(st.st_mode);
-    if (!ok && st.st_mode) errno = S_ISDIR(st.st_mode) ? EISDIR : EINVAL;
+    if (!ok && st.st_mode) Sys::error() = S_ISDIR(st.st_mode) ? Sys::EIsDir : Sys::EInval;
     out.clear();
     if (ok)
         out.resize_and_overwrite(S_ISREG(st.st_mode) ? usize(st.st_size) + 1 : 0, [](char*, usize m) { return m; });
@@ -638,7 +621,7 @@ bool read_fd(int fd, String& out, bool any_kind) {
         ssize_t k = ::read(fd, out.data() + n, out.size() - n);
         if (k > 0) n += usize(k);
         else if (k == 0) break;
-        else ok = errno == EINTR;
+        else ok = Sys::error() == Sys::EIntr;
     }
     out.resize(n);
     return ok;
@@ -648,15 +631,15 @@ int write_all(int fd, StringView bytes) {
     for (usize done = 0; done < bytes.size();) {
         ssize_t n = ::write(fd, bytes.data() + done, bytes.size() - done);
         if (n > 0) done += usize(n);
-        else if (n == 0) return ENOSPC;
-        else if (errno != EINTR) return errno;
+        else if (n == 0) return Sys::ENoSpc;
+        else if (Sys::error() != Sys::EIntr) return Sys::error();
     }
     return 0;
 }
 String temp_root() {
     const char* t = std::getenv("TMPDIR");
     struct stat st;
-    return t && *t && ::stat(t, &st) == 0 && S_ISDIR(st.st_mode) && ::access(t, W_OK | X_OK) == 0 ? String(t) : "/tmp";
+    return t && *t && ::stat(t, &st) == 0 && S_ISDIR(st.st_mode) && ::access(t, Sys::WOk | Sys::XOk) == 0 ? String(t) : "/tmp";
 }
 
 static int open_temp(const String& base, const char* tag, int mode, String& tmp) {
@@ -664,23 +647,23 @@ static int open_temp(const String& base, const char* tag, int mode, String& tmp)
         char name[48];
         std::snprintf(name, sizeof name, "%s.%d.%d", tag, int(::getpid()), n);
         tmp = base + name;
-        int fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, mode);
-        if (fd >= 0 || errno != EEXIST || n == 99) return fd;
+        int fd = ::open(tmp.c_str(), Sys::OWrOnly | Sys::OCreat | Sys::OExcl | Sys::OCloexec, mode);
+        if (fd >= 0 || Sys::error() != Sys::EExist || n == 99) return fd;
     }
 }
 int write_file_atomically(const String& path, StringView bytes, bool make_dirs) {
     usize slash = path.rfind('/');
     String tmp, dir = path.substr(0, slash + 1);
     int fd = open_temp(dir, ".ftlc-tmp", 0666, tmp);
-    if (fd < 0 && errno == ENOENT && make_dirs && slash != String::npos) {
+    if (fd < 0 && Sys::error() == Sys::ENoEnt && make_dirs && slash != String::npos) {
         for (usize at = 1; at <= slash; ++at)
             if (at == slash || path[at] == '/') ::mkdir(path.substr(0, at).c_str(), 0777);
         fd = open_temp(dir, ".ftlc-tmp", 0666, tmp);
     }
-    if (fd < 0) return errno;
+    if (fd < 0) return Sys::error();
     int err = write_all(fd, bytes);
-    if (::close(fd) != 0 && !err) err = errno;
-    if (!err && ::rename(tmp.c_str(), path.c_str()) != 0) err = errno;
+    if (::close(fd) != 0 && !err) err = Sys::error();
+    if (!err && ::rename(tmp.c_str(), path.c_str()) != 0) err = Sys::error();
     if (err) ::unlink(tmp.c_str());
     return err;
 }
@@ -707,24 +690,24 @@ void write_output_file(const char* path, InitList<StringView> parts, bool execut
     int own = open_file_number(path);
     if (own >= 0 || (exists && !S_ISREG(st.st_mode))) {
         std::fflush(nullptr);
-        int fd = own >= 0 ? own : ::open(path, O_WRONLY | O_TRUNC | O_CLOEXEC);
-        int err = fd < 0 ? errno : put_all(fd);
-        if (own < 0 && fd >= 0 && ::close(fd) != 0 && !err) err = errno;
+        int fd = own >= 0 ? own : ::open(path, Sys::OWrOnly | Sys::OTrunc | Sys::OCloexec);
+        int err = fd < 0 ? Sys::error() : put_all(fd);
+        if (own < 0 && fd >= 0 && ::close(fd) != 0 && !err) err = Sys::error();
         if (err) fatal("cannot write output file '{}': {}", path, std::strerror(err));
         return;
     }
     String tmp, dir(path, StringView(path).rfind('/') + 1);
     int fd = open_temp(dir, ".ftlc-out", executable ? 0777 : 0666, tmp);
-    if (fd < 0) fatal("cannot open output file '{}': {}", path, std::strerror(errno));
+    if (fd < 0) fatal("cannot open output file '{}': {}", path, std::strerror(Sys::error()));
     int err = put_all(fd);
-    if (::close(fd) != 0 && !err) err = errno;
+    if (::close(fd) != 0 && !err) err = Sys::error();
 #if defined(__linux__)
 #if defined(__aarch64__)
     constexpr long sys_renameat2 = 276;
 #else
     constexpr long sys_renameat2 = 316;
 #endif
-    if (!err && exists && ::syscall(sys_renameat2, AT_FDCWD, tmp.c_str(), AT_FDCWD, path, 2 ) == 0) {
+    if (!err && exists && ::syscall(sys_renameat2, Sys::AtFdcwd, tmp.c_str(), Sys::AtFdcwd, path, 2 ) == 0) {
         ::unlink(tmp.c_str());
         return;
     }
@@ -732,7 +715,7 @@ void write_output_file(const char* path, InitList<StringView> parts, bool execut
     static_cast<void>(exists);
 #endif
     if (err || ::rename(tmp.c_str(), path) != 0) {
-        int e = err ? err : errno;
+        int e = err ? err : Sys::error();
         ::unlink(tmp.c_str());
         fatal("cannot write output file '{}': {}", path, std::strerror(e));
     }

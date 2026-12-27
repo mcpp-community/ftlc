@@ -1,9 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-
 export module ftlc.x64enc:x64_asm;
 
 import std.compat;

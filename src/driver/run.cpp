@@ -1,24 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <time.h>
-#include <cerrno>
-#include <cstdio>
-#include <cstdlib>
-#include <dirent.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <signal.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/wait.h>
-#include <unistd.h>
-
 module ftlc.driver;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -50,7 +36,7 @@ inline void evict_runs(const String& run_dir, const String& keep) {
         return a.sec != b.sec ? a.sec < b.sec : a.nsec != b.nsec ? a.nsec < b.nsec : a.path < b.path;
     });
     for (usize i = 0; i + usize(max) <= exes.size(); ++i) {
-        int lock = open((exes[i].path + ".lock").c_str(), O_RDWR | O_CLOEXEC);
+        int lock = open((exes[i].path + ".lock").c_str(), Sys::ORdWr | Sys::OCloexec);
         if (lock >= 0 && !BuildCache::record_lock(lock, 1, false)) {
             close(lock);
             continue;
@@ -186,7 +172,7 @@ int main(int argc, char** argv, int first, bool diff) {
     if (diff) {
         char tmpl[4096];
         std::snprintf(tmpl, sizeof tmpl, "%s/ftlc-diff-opt-XXXXXX", temp_root().c_str());
-        if (int e = mkdtemp(tmpl) ? 0 : errno)
+        if (int e = mkdtemp(tmpl) ? 0 : Sys::error())
             fatal("cannot create a temporary directory in '{}': {}", temp_root(), std::strerror(e));
         String dir = tmpl;
         String e0 = dir + "/O0", e1 = dir + "/opt";
@@ -197,10 +183,10 @@ int main(int argc, char** argv, int first, bool diff) {
         };
         if (int s = compile({"-O0"}, e0, false); s != 0) return cleanup(), s;
         if (int s = compile({opt_level, "-w"}, e1, false); s != 0) return cleanup(), s;
-        if (access(e0.c_str(), X_OK) != 0 || access(e1.c_str(), X_OK) != 0)
+        if (access(e0.c_str(), Sys::XOk) != 0 || access(e1.c_str(), Sys::XOk) != 0)
             cleanup(), fatal("--diff-opt: the compiles made no executable to run");
         auto no_temp = [&] {
-            int e = errno;
+            int e = Sys::error();
             cleanup(), fatal("cannot create a temporary file in {}: {}", dir, std::strerror(e));
         };
         int in = temp_fd(dir);
@@ -222,7 +208,7 @@ int main(int argc, char** argv, int first, bool diff) {
             for (const String& a : prog_args) av.push_back(a);
             int o = temp_fd(dir), e = temp_fd(dir);
             if (o < 0 || e < 0) no_temp();
-            lseek(in, 0, SEEK_SET);
+            lseek(in, 0, Sys::SeekSet);
             Res r;
             r.status = spawn(av, in, o, e, timeout, exe.c_str());
             r.out = read_whole_fd(o);
@@ -238,7 +224,7 @@ int main(int argc, char** argv, int first, bool diff) {
         auto describe = [](int ws) {
             if (ws < 0) return String("not run");
             if (WIFEXITED(ws)) return "exit " + std::to_string(WEXITSTATUS(ws));
-            return WTERMSIG(ws) == SIGALRM ? String("timed out") : "signal " + std::to_string(WTERMSIG(ws));
+            return WTERMSIG(ws) == Sys::SigAlrm ? String("timed out") : "signal " + std::to_string(WTERMSIG(ws));
         };
         String report;
         if (a.status != b.status)
@@ -246,7 +232,7 @@ int main(int argc, char** argv, int first, bool diff) {
                 + "\n";
         if (a.out != b.out) report += first_difference("standard output", a.out, b.out, la, lb);
         if (a.err != b.err) report += first_difference("standard error", a.err, b.err, la, lb);
-        auto timed_out = [](int ws) { return ws >= 0 && WIFSIGNALED(ws) && WTERMSIG(ws) == SIGALRM; };
+        auto timed_out = [](int ws) { return ws >= 0 && WIFSIGNALED(ws) && WTERMSIG(ws) == Sys::SigAlrm; };
         if (timed_out(a.status) || timed_out(b.status)) {
             Ftl::diag_driver_message(true, "diff-opt: timed out after " + std::to_string(timeout)
                                                + " s (FTLC_DIFF_TIMEOUT): not compared");
@@ -281,7 +267,7 @@ int main(int argc, char** argv, int first, bool diff) {
         String exe = run_dir + "/" + h.finish().hex();
         int lock = -1;
         for (struct stat mine, now;;) {
-            lock = open((exe + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0666);
+            lock = open((exe + ".lock").c_str(), Sys::ORdWr | Sys::OCreat | Sys::OCloexec, 0666);
             if (lock < 0) break;
             BuildCache::record_lock(lock, 1, true);
             if (fstat(lock, &mine) != 0 || (stat((exe + ".lock").c_str(), &now) == 0 && now.st_ino == mine.st_ino))
@@ -292,7 +278,7 @@ int main(int argc, char** argv, int first, bool diff) {
             String tmp = exe + ".build";
             auto unchanged = [&] {
                 if (!opts.empty() || !units.empty() || !is_source(script) || script[0] == '-'
-                    || access(exe.c_str(), X_OK) != 0)
+                    || access(exe.c_str(), Sys::XOk) != 0)
                     return false;
                 String flag = "--cache=on", output = "-o";
                 char* cmd[] = {const_cast<char*>(self.c_str()), flag.data(), output.data(), tmp.data(), script.data(),
@@ -305,7 +291,7 @@ int main(int argc, char** argv, int first, bool diff) {
                     || hit.outputs.size() != 1)
                     return false;
                 struct stat st;
-                if (hit.emitters && (lstat(hit.plugin_dir.c_str(), &st) == 0 || errno != ENOENT)) return false;
+                if (hit.emitters && (lstat(hit.plugin_dir.c_str(), &st) == 0 || Sys::error() != Sys::ENoEnt)) return false;
                 const BuildCache::Output& x = hit.outputs[0];
                 String bytes;
                 if (x.kind != 'x' || x.path != tmp || !read_regular_file(exe, bytes) || bytes != x.bytes) return false;
@@ -317,21 +303,21 @@ int main(int argc, char** argv, int first, bool diff) {
                 int s = compile({}, tmp, true);
                 if (s != 0) return unlink((exe + ".lock").c_str()), s;
                 if (rename(tmp.c_str(), exe.c_str()) != 0)
-                    fatal("cannot write '{}': {}", exe, std::strerror(errno));
+                    fatal("cannot write '{}': {}", exe, std::strerror(Sys::error()));
             }
-            utimensat(AT_FDCWD, exe.c_str(), nullptr, 0);
+            utimensat(Sys::AtFdcwd, exe.c_str(), nullptr, 0);
             if (!reuse && BuildCache::marked(cfg)) evict_runs(run_dir, exe);
             Vec<char*> av{script.data()};
             for (String& a : prog_args) av.push_back(a.data());
             av.push_back(nullptr);
             std::fflush(nullptr);
             execv(exe.c_str(), av.data());
-            fatal("cannot run '{}': {}", exe, std::strerror(errno));
+            fatal("cannot run '{}': {}", exe, std::strerror(Sys::error()));
         }
     }
     char tmpl[4096];
     std::snprintf(tmpl, sizeof tmpl, "%s/ftlc-run-XXXXXX", temp_root().c_str());
-    if (int e = mkdtemp(tmpl) ? 0 : errno)
+    if (int e = mkdtemp(tmpl) ? 0 : Sys::error())
         fatal("cannot create a temporary directory in '{}': {}", temp_root(), std::strerror(e));
     String dir = tmpl, exe = dir + "/a.out";
     int s = compile({}, exe, false);

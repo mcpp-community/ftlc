@@ -1,13 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cstdio>
-
 module ftlc.front;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 

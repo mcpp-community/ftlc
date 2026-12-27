@@ -1,9 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-
 export module ftlc.ir:x86_vops;
 
 import std.compat;

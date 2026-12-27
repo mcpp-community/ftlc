@@ -1,10 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-#include <cstdlib>
-
-
 export module ftlc.base:common;
 
 import std.compat;
@@ -12,6 +8,7 @@ import :containers;
 import :format;
 import :targets;
 import :limits;
+import ftlc.sys;
 
 export extern "C++" {
 

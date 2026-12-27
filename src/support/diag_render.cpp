@@ -1,14 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cstdio>
-#include <unistd.h>
-
 module ftlc.base;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 

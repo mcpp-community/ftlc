@@ -3,10 +3,6 @@
 
 module;
 
-#include <cstdio>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
 #include "lex/keywords.def"
 
 export module ftlc.lex:lexer_raw;
@@ -17,6 +13,7 @@ import :ident_ranges;
 import :lexer;
 import :unsupported;
 import :plugin;
+import ftlc.sys;
 
 export extern "C++" {
 

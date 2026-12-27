@@ -1,9 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-
 export module ftlc.lex:ident_ranges;
 
 import std.compat;
