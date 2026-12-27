@@ -63,6 +63,7 @@ jobs:
       # A shared runner cannot resolve the 2% of the gates: this only catches large regressions (exit 2 is noise).
       - name: Speed against upstream
         run: |
+          grep . /sys/kernel/mm/transparent_hugepage/{enabled,defrag} && cat /proc/buddyinfo
           rc=0
           python3 tools/perf.py measure build/ci/upstream/ftlc build/ci/ftlc/ftlc --runs 5 --slack 0.13 || rc=$?
           test "$rc" != 1

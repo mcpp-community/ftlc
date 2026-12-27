@@ -131,6 +131,33 @@ bool claim_huge_page_slot(int slots) {
 #endif
 }
 
+// /proc/buddyinfo lists each zone's free blocks by order, a block being one page << order.
+bool huge_page_memory_is_scarce() {
+#if defined(__linux__)
+    std::FILE* f = std::fopen("/proc/buddyinfo", "r");
+    if (!f) return false;
+    const u64 page = u64(sysconf(_SC_PAGESIZE));
+    u64 free = 0;  // in blocks that hold a 2 MB page without compaction
+    for (char line[512]; std::fgets(line, sizeof line, f);) {
+        char* p = std::strstr(line, "zone");
+        if (!p) continue;
+        for (p += 4; *p == ' ';) ++p;
+        while (*p && *p != ' ') ++p;  // the zone's name
+        for (u64 block = page;; block *= 2) {
+            char* end = p;
+            u64 count = std::strtoull(p, &end, 10);
+            if (end == p) break;
+            if (block >= arena_chunk_size) free += count * block;
+            p = end;
+        }
+    }
+    std::fclose(f);
+    return free < u64(sysconf(_SC_NPROCESSORS_ONLN)) << 27;  // 128 MB per CPU
+#else
+    return false;
+#endif
+}
+
 void release_arena_chunk(void* m, usize size) {
     if (size == arena_chunk_size) {
         munmap(m, size);
