@@ -25,8 +25,6 @@ import std.compat;
 #if FTL_STRUCTURE
 
 extern "C++" {
-#include "arch/wasm/structure.h"
-#include "backend/flowgraph.h"
 
 namespace Ftl::Wasm {
 

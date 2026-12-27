@@ -24,8 +24,6 @@ import std.compat;
 #if defined(FTL_OS_WASI)
 
 extern "C++" {
-#include "arch/wasm/eh.h"
-#include "arch/wasm/wasm.h"
 
 namespace Ftl::Backend {
 

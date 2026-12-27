@@ -22,7 +22,6 @@ module ftlc.ir;
 import std.compat;
 
 extern "C++" {
-#include "arch/wasm/structure.h"
 
 namespace Ftl::IR {
 

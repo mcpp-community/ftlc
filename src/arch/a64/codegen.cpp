@@ -24,7 +24,6 @@ import std.compat;
 #if defined(FTL_ARCH_A64)
 
 extern "C++" {
-#include "arch/a64/a64_asm.h"
 
 namespace Ftl::Backend {
 

@@ -23,7 +23,6 @@ import std.compat;
 #if defined(FTL_ARCH_WASM)
 
 extern "C++" {
-#include "arch/wasm/locals.h"
 
 namespace Ftl::Wasm {
 

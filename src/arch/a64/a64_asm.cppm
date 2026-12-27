@@ -1,7 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+export module ftlc.codegen:a64_asm;
+
+import std.compat;
+import ftlc.front;
+
+#if defined(FTL_ARCH_A64)
+export extern "C++" {
 
 namespace Ftl::A64 {
 
@@ -269,3 +290,6 @@ struct A64Asm {
 };
 
 }
+
+}  // extern "C++"
+#endif

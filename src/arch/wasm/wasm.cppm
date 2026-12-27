@@ -1,7 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+export module ftlc.codegen:wasm;
+
+import std.compat;
+import ftlc.front;
+
+#if defined(FTL_ARCH_WASM)
+export extern "C++" {
 
 namespace Ftl::Backend::Wasm {
 
@@ -82,3 +103,6 @@ void write_module(const char* path, Image& img, IR::Module& m);
 Pair<StringView, StringView> host_import(StringView name);
 
 }
+
+}  // extern "C++"
+#endif

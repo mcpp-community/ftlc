@@ -23,7 +23,6 @@ import std.compat;
 #if FTL_STRUCTURE
 
 extern "C++" {
-#include "backend/flowgraph.h"
 
 namespace Ftl::Backend {
 
