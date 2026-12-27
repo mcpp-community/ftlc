@@ -6751,6 +6751,8 @@ void Parser::function_body(Func* f, Vec<Var*>& params) {
     Override saved_this(this_var_, this_var_);
     cur_class_ = nullptr;
     this_var_ = nullptr;
+    usize body_from = pos_;
+    bool omitted = omittable_body(f) && !is(Tok::LazyBody);
     Func* saved_label_fn = enter_body(f, params);
     declare_params(f, params);
     Vec<Stmt*> pre;
@@ -6766,6 +6768,7 @@ void Parser::function_body(Func* f, Vec<Var*>& params) {
         }
     if (wall_ && cxx() && !f->lazy && !in_runtime() && warn_on(Warn::UseAfterMove)) body_at_[f] = pos_;
     f->body = f->attrs & FnAttr::Naked ? naked_body(f) : function_block(depth());
+    if (omitted) omit_body(body_from, false);
     if (!pre.empty()) {
         if (f->body->kind == StmtKind::Block)
             f->body->list().insert(f->body->list().begin(), pre.begin(), pre.end());

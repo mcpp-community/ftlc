@@ -4362,7 +4362,9 @@ void Parser::member_tail_rest(Func* f, Vec<Var*>& params, bool listed) {
         f->lazy = f->req_pos ? arena().make<LazyBody>(pos_, params) : arena().make<LazyBody>(pos_, std::move(params));
         f->in_class = true;
         if (module_state_.exports && !in_runtime() && !in_template_code()) module_bodies_.push_back(f);
+        usize body_from = pos_;
         skip_method_body();
+        if (omittable_body(f)) omit_body(body_from, false);  // noted here: an unused body is never parsed
         accept(Tok::Semi);
         return;
     }
@@ -7555,6 +7557,7 @@ bool Parser::find_field_any(Type* cls, u32 name) {
 }
 
 void Parser::out_of_class_body(Type* cls, u32 name, Type* fty, Vec<Var*>& params, usize decl_from, bool is_inline) {
+    if (omitted_definition()) return;
     Func* target = nullptr;
     bool exact = false;
     ParamCv pcv = param_cv(fty, params);
@@ -7650,7 +7653,14 @@ void Parser::out_of_class_body(Type* cls, u32 name, Type* fty, Vec<Var*>& params
     target->def_loc = peek().loc();
     if (tu_main_lines_)
         tu_defs_.try_emplace(target, TuDef{tu_count_, pos_, target->def_loc, false, weak_def || weak_in_unit(target)});
+    usize body_from = pos_;
+    bool omitted;
+    {
+        Override in_class(cur_class_, cls);  // a member of a class template or specialization keeps its body
+        omitted = omittable_body(target);
+    }
     method_body(target, params, cls);
+    if (omitted) omit_body(body_from, true);
 }
 
 Expr* Parser::vector_into(Expr* target, Vec<Expr*>& args, SrcLoc loc) {

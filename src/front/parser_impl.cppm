@@ -5867,6 +5867,9 @@ class Parser {
     [[gnu::always_inline]] bool lib_attr_ahead() const;
     void file_scope_asm();
     void function_body(Func* f, Vec<Var*>& params);
+    bool omittable_body(const Func* f) const;
+    void omit_body(usize from, bool out_of_class);
+    bool omitted_definition();  // the mark an imported interface has in place of an out-of-class definition's body
     Stmt* function_block(u32 fn_depth);
     struct OuterBody {
         Var *nrvo_var, *nrvo_flag;
