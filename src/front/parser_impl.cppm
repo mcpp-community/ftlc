@@ -5650,6 +5650,11 @@ class Parser {
     bool module_decl();
     void declare_module(const String& name, bool exported, SrcLoc loc);
     [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
+    usize unit_begin() const;
+    void check_first_declaration(usize at, SrcLoc loc);
+    void check_import_place(usize at, SrcLoc loc);
+    void check_export(SrcLoc loc);
+    void check_exported();
     ModuleState module_state_;
     Vec<Func*> module_bodies_;  // in-class bodies an interface unit has yet to parse
 

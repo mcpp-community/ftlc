@@ -25,7 +25,11 @@ bool Parser::module_decl() {
     if (imp && k == Tok::Ident && peek(at + 1).sym == S_std) {
         usize n = at + (peek(at + 2).kind == Tok::Dot && is_ident(sym_compat_, at + 3) ? 4 : 2);
         if (peek(n).kind == Tok::Semi) {
+            usize start = pos_;
+            SrcLoc loc = peek().loc();
+            if (exp) check_export(loc);
             pos_ += n + 1;
+            check_import_place(start, loc);
             return true;
         }
     }
@@ -34,6 +38,8 @@ bool Parser::module_decl() {
     if (!lex_options.modules || (imp && (k == Tok::Lt || k == Tok::StrLit)))
         fatal_unsupported(peek().loc(), Unsupported::modules);
     SrcLoc loc = peek().loc();
+    usize start = pos_;
+    if (exp && !mod) check_export(loc);
     if (!mod && !imp) {
         next();
         Override exported(module_state_.exporting, true);
@@ -47,8 +53,13 @@ bool Parser::module_decl() {
         }
         return true;
     }
+    if (cur_ns_) fatal(loc, "{} can only appear at global scope", mod ? "a module declaration" : "an import");
     pos_ += at + 1;
-    if (mod && accept(Tok::Semi)) return true;  // the global module fragment
+    if (mod && is(Tok::Semi)) {  // the global module fragment
+        check_first_declaration(start, loc);
+        module_state_.fragment = ++pos_;
+        return true;
+    }
     if (mod && is(Tok::Colon) && is_ident(S_private, 1)) {
         pos_ += 2;
         expect(Tok::Semi);
@@ -58,13 +69,27 @@ bool Parser::module_decl() {
     while (is(Tok::Ident) || is(Tok::Dot) || is(Tok::Colon)) {
         Tok part = peek().kind;
         u32 sym = next().sym;
+        if (mod && part == Tok::Ident && (sym == sym_module_ || sym == sym_import_kw_))
+            fatal(loc, "'{}' cannot be part of a module name", interner().name(sym));
         if (part == Tok::Ident) name += interner().name(sym);
         else name += part == Tok::Dot ? '.' : ':';
     }
     expect(Tok::Semi);
-    if (mod) declare_module(name, exp, loc);
-    else {
-        if (name.starts_with(':')) name = module_state_.name + name;
+    if (mod) {
+        if (!module_state_.name.empty()) fatal(loc, "a translation unit has one module declaration");
+        if (module_state_.fragment <= unit_begin()) check_first_declaration(start, loc);
+        declare_module(name, exp, loc);
+    } else {
+        check_import_place(start, loc);
+        if (usize colon = name.find(':'); colon != String::npos) {
+            if (colon) fatal(loc, "a partition is imported as '{}', in its own module only", name.substr(colon));
+            if (module_state_.name.empty()) fatal(loc, "a partition can only be imported in a unit of its module");
+            name = module_state_.name + name;
+        }
+        if (!module_state_.name.empty() && name == module_state_.declared)
+            fatal(loc, "module unit '{}' cannot import itself", name);
+        if (exp && module_state_.internal_partitions.contains(name))
+            fatal(loc, "'{}' is an implementation partition: it cannot be exported", name);
         if (!module_state_.importable.contains(name))
             unknown_module(name, loc, "is not declared by any unit before this one: add its interface unit");
         if (ModuleNames* record = module_record()) record->imports.push_back({name, exp});
@@ -74,7 +99,9 @@ bool Parser::module_decl() {
 }
 
 void Parser::declare_module(const String& name, bool exported, SrcLoc loc) {
+    module_state_.declared = name, module_state_.interface_unit = exported, module_state_.preamble = pos_;
     module_state_.name = name.substr(0, name.find(':'));
+    if (!exported && name.find(':') != String::npos) module_state_.internal_partitions.insert(name);
     if (exported || name.find(':') != String::npos) {
         if (!module_state_.importable.insert(name).second) fatal(loc, "module '{}' is declared by two units", name);
         module_state_.exports = true, module_state_.pos = pos_, module_state_.unit = name;
@@ -263,6 +290,58 @@ void Parser::import_name(const ModuleName& n) {
     imported_.insert(f);
     tu_main_funcs_.push_back({n.sym, f});
     st.push_back(e);
+}
+
+usize Parser::unit_begin() const { return max(tu_start_, user_start_); }
+
+// [module.unit]: only preprocessing comes before `module;`, or before a module declaration without one. Tokens
+// of included files, such as -include's, do not count.
+void Parser::check_first_declaration(usize at, SrcLoc loc) {
+    for (usize i = unit_begin(); i < at; ++i) {
+        SrcLoc t = toks_[i].loc();
+        const char* file = input_path;
+        u32 line;
+        if (!tu_main_lines_) map_line(t.line, &file, &line, false);  // one unit: the input file is its own
+        if (tu_main_lines_ ? in_tu_main(t) : std::strcmp(file, input_path) == 0)
+            fatal(loc, "a module declaration must come first, or end a global module fragment");
+    }
+}
+
+// [module.import]: in a module unit the imports precede every other declaration. `at` is where this one starts.
+void Parser::check_import_place(usize at, SrcLoc loc) {
+    if (module_state_.name.empty()) return;
+    if (at != module_state_.preamble) fatal(loc, "an import must precede the other declarations of its module unit");
+    module_state_.preamble = pos_;
+}
+
+// [module.interface]: `export` belongs to the purview of an interface unit, outside unnamed namespaces.
+void Parser::check_export(SrcLoc loc) {
+    if (module_state_.name.empty()) fatal(loc, "'export' outside a module unit");
+    if (!module_state_.interface_unit)
+        fatal(loc, "'export' in a module implementation unit: only an interface unit exports");
+    if (module_state_.exporting) fatal(loc, "'export' inside an exported declaration");
+    for (u32 n = cur_ns_; n; n = nss_[n].parent)
+        if (!nss_[n].sym) fatal(loc, "'export' in an unnamed namespace");
+}
+
+// What is exported cannot have internal linkage: looks at the declaration that starts here, itself or inside an
+// exported block or namespace.
+void Parser::check_exported() {
+    usize i = pos_ + (is(Tok::KwInline) && peek(1).kind == Tok::KwNamespace);
+    if (toks_[i].kind == Tok::KwNamespace && toks_[i + 1].kind == Tok::LBrace)
+        fatal(peek().loc(), "an unnamed namespace cannot be exported");
+    // Its specifiers, up to what follows the name it declares; template parameter lists are skipped.
+    for (int angles = 0;; ++i) {
+        Tok t = toks_[i].kind;
+        if (t == Tok::Eof || t == Tok::Semi || t == Tok::LBrace) return;
+        if (t == Tok::Lt) ++angles;
+        else if (t == Tok::Gt) --angles;
+        else if (t == Tok::Shr) angles -= 2;
+        if (angles > 0) continue;
+        if (t == Tok::LParen || t == Tok::Assign) return;
+        if (t == Tok::KwStatic)
+            fatal(toks_[i].loc(), "an entity with internal linkage cannot be exported: remove 'static'");
+    }
 }
 
 void Parser::unknown_module(const String& name, SrcLoc loc, const char* why) {

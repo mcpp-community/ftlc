@@ -5577,6 +5577,7 @@ void Parser::top_level() {
             return;
         }
     }
+    if (module_state_.exporting && depth() == 0 && pos_ >= unit_begin()) check_exported();
     if (is(Tok::Ident) && pos_ >= user_start_) {
         u32 sym = peek().sym;
         if ((sym == sym_imported_ || sym == sym_import_) && import_decl()) return;
