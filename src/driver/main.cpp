@@ -2128,30 +2128,12 @@ void lines(StringView t, auto&& each) {
     for (usize a = 0, b; a < t.size(); a = b + 1) b = min(t.find('\n', a), t.size()), each(t.substr(a, b - a));
 }
 
-constexpr StringView module_symbol = "module:";
-
-// The module a unit provides and those it imports, as entries of its link summary.
-void add_module_entries(Unit& u, const Ftl::ModuleDecls& decls) {
-    if (decls.importable()) u.defs += String(module_symbol) + decls.name + "\n";
-    for (const String& m : decls.imports)
-        if (!Ftl::is_std_module(m)) u.undefs += String(module_symbol) + m + "\n";
-}
-
 Ftl::ModuleDecls unit_modules(const Unit& u) {
-    Ftl::ModuleDecls d;
-    if (!u.modules) return d;
-    if (!u.summarized) {
-        d = Ftl::scan_module_decls(u.src);
-        // The order must not depend on whether -c checked the unit: take the imports its link summary would have.
-        if (u.unchecked) erase_if(d.imports, [](const String& m) { return Ftl::is_std_module(m); });
-        return d;
-    }
-    lines(u.defs, [&](StringView n) {
-        if (n.starts_with(module_symbol)) d.name = n.substr(module_symbol.size()), d.exported = true;
-    });
-    lines(u.undefs, [&](StringView n) {
-        if (n.starts_with(module_symbol)) d.imports.push_back(String(n.substr(module_symbol.size())));
-    });
+    if (!u.modules) return {};
+    if (u.summarized) return Ftl::decls_from_summary(u.defs, u.undefs);
+    Ftl::ModuleDecls d = Ftl::scan_module_decls(u.src);
+    // The order must not depend on whether -c checked the unit: take the imports its link summary would have.
+    if (u.unchecked) erase_if(d.imports, [](const String& m) { return Ftl::is_std_module(m); });
     return d;
 }
 
@@ -2159,28 +2141,10 @@ Ftl::ModuleDecls unit_modules(const Unit& u) {
 void order_by_imports(Vec<Unit>& units) {
     if (none_of(units, &Unit::modules)) return;
     Vec<Ftl::ModuleDecls> decls;
-    UnorderedMap<String, usize> provider;
+    for (const Unit& u : units) decls.push_back(unit_modules(u));
     auto name = [&](usize k) { return (units[k].shown.empty() ? units[k].path : units[k].shown).c_str(); };
-    for (usize k = 0; k < units.size(); ++k) {
-        decls.push_back(unit_modules(units[k]));
-        if (!decls[k].importable()) continue;
-        if (auto [it, fresh] = provider.try_emplace(decls[k].name, k); !fresh)
-            Ftl::fatal("module '%s' is declared by both '%s' and '%s'", decls[k].name.c_str(), name(it->second), name(k));
-    }
-    Vec<u8> state(units.size());
-    Vec<usize> order;
-    auto visit = [&](this auto&& self, usize k) -> void {
-        if (state[k] == 2) return;
-        if (state[k] == 1) Ftl::fatal("'%s': module imports form a cycle", name(k));
-        state[k] = 1;
-        for (const String& m : decls[k].imports)
-            if (auto it = provider.find(m); it != provider.end() && it->second != k) self(it->second);
-        state[k] = 2;
-        order.push_back(k);
-    };
-    for (usize k = 0; k < units.size(); ++k) visit(k);
     Vec<Unit> sorted;
-    for (usize k : order) sorted.push_back(std::move(units[k]));
+    for (usize k : Ftl::import_order(decls, name)) sorted.push_back(std::move(units[k]));
     units.swap(sorted);
 }
 
@@ -2874,25 +2838,7 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
                    args[0].c_str() + link_want_flag.size(), std::strerror(Ftl::Sys::error()));
 }
 
-// The P1689 dependency file of one translation unit.
-String p1689_rules(StringView target, const Ftl::ModuleDecls& decls) {
-    auto quoted = [](StringView s) {
-        String q = "\"";
-        for (char ch : s) {
-            if (ch == '"' || ch == '\\') q += '\\';
-            q += ch;
-        }
-        return q + "\"";
-    };
-    String out = "{\"rules\":[{\"primary-output\":" + quoted(target);
-    if (decls.importable())
-        out += ",\"provides\":[{\"logical-name\":" + quoted(decls.name)
-             + ",\"is-interface\":" + (decls.exported ? "true" : "false") + "}]";
-    for (usize k = 0; k < decls.imports.size(); ++k)
-        out += (k ? "," : ",\"requires\":[") + String("{\"logical-name\":") + quoted(decls.imports[k]) + "}";
-    if (!decls.imports.empty()) out += "]";
-    return out + "}],\"version\":0,\"revision\":0}\n";
-}
+
 
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     using namespace Ftl;
@@ -3203,7 +3149,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         }
         if (!opt.p1689_file.empty())
             write_whole(opt.p1689_file,
-                        p1689_rules(opt.p1689_target, opt.modules ? Ftl::scan_module_decls(pp_text.out)
+                        Ftl::p1689_rules(opt.p1689_target, opt.modules ? Ftl::scan_module_decls(pp_text.out)
                                                                   : Ftl::ModuleDecls{}));
         diag_summary();
         return diag_errors() ? 1 : 0;
@@ -3235,7 +3181,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 }
         Ftl::ModuleDecls decls;
         if (u.modules) decls = Ftl::scan_module_decls(u.src);
-        if (prog) link_summary(*prog, cxx, u), add_module_entries(u, decls);
+        if (prog) link_summary(*prog, cxx, u), Ftl::add_summary_entries(u.defs, u.undefs, decls);
         else
             u.unchecked = opt.defer_check, u.system_from = opt.system_from, u.warning_flags = opt.warning_flags;
         if (decls.importable()) {
@@ -3321,7 +3267,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (opt.summary_only) {  // for the link, which needs the symbols of a unit that was not checked
         Unit& u = units->back();
         link_summary(prog, cxx, u);
-        if (u.modules) add_module_entries(u, Ftl::scan_module_decls(u.src));
+        if (u.modules) Ftl::add_summary_entries(u.defs, u.undefs, Ftl::scan_module_decls(u.src));
         u.unchecked = 0;
         write_whole(object, serialize_unit(u));
         return 0;

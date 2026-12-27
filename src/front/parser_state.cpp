@@ -982,7 +982,7 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0) {
         SrcLoc at = loc.line ? loc : peek().loc();
         if ((kind != EntryKind::Namespace || p) && in_tu_main(at)
-            && ((!module_exports_ && kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
+            && ((!module_state_.exports && kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
             tu_local(sym, p, at);
             if (Type* ty = cxx() ? nullptr : kind == EntryKind::Type ? static_cast<Type*>(p)
                                    : kind == EntryKind::Var ? static_cast<Var*>(p)->ty

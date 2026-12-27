@@ -10,6 +10,7 @@ module;
 export module ftlc.front:parser_impl;
 
 import std.compat;
+import ftlc.cppiso.modules;
 import ftlc.lex;
 import :att_asm;
 import :conversion_sequence;
@@ -5646,13 +5647,10 @@ class Parser {
     bool module_decl();
     void declare_module(const String& name, bool exported, SrcLoc loc);
     [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
-    String module_name_;            // the module of the current unit, without a partition
-    bool module_exports_ = false;   // later units import it: what it declares stays visible
-    usize module_pos_ = 0;          // where its purview starts
+    ModuleState module_state_;
     static constexpr u32 view_all = ~0u;  // the unit of a view record that every unit sees
     // The unit a declaration is recorded for: every unit sees what a module interface declares.
-    u32 view_unit() const { return module_exports_ ? view_all : u32(tu_count_); }
-    UnorderedSet<String> modules_;  // the importable modules of the units so far
+    u32 view_unit() const { return module_state_.exports ? view_all : u32(tu_count_); }
     bool lib_fn_attributes();
     [[gnu::always_inline]] bool lib_attr_ahead() const;
     void file_scope_asm();

@@ -25,4 +25,4 @@ main = "src/main.cpp"
 mcpplibs.mtest = "0.11.6"
 
 [test]
-discover = ["tests/unit/*.cpp", "tests/e2e/*.cpp", "tests/cts/*.cpp", "tests/bench/*.cpp"]
+discover = ["tests/*/*.cpp"]
