@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "backend/backend.h"
+#include "driver/modules.h"
 #include "front/libimage.h"
 #include "plugin/emit.h"
 #include "plugin/load.h"
@@ -1844,6 +1845,8 @@ struct Unit {
     LinkFlags link;
     bool summarized = false;
     bool member = false;
+    bool modules = false;   // compiled with -fmodules
+    bool imported = false;  // read from a compiled interface, to compile the unit that imports it
 };
 
 struct LinkFlagField {
@@ -2045,6 +2048,7 @@ Unit unit_from_source(const Options& opt, const char* path, const Vec<String>* d
     u.c_stdc_version = opt.c_stdc_version, u.c_before_c23 = opt.c_before_c23, u.gnu89_inline = opt.gnu89_inline;
     u.x87_long_double = i8(opt.x87_long_double), u.zmm = opt.zmm, u.macro_prefix_map = opt.macro_prefix_map;
     u.strict_std = opt.strict_std;
+    u.modules = opt.modules && u.cxx;
     u.cxx26 = opt.cxx26, u.contracts = u.cxx ? opt.contracts : 0;
     u.opt_level = opt.opt_level;
     u.isa = opt.isa;
@@ -2069,6 +2073,7 @@ String serialize_unit(const Unit& u) {
     put_field(out, "strict", u.strict_std ? "1" : "0");
     if (u.no_warnings) put_field(out, "nowarn", "1");
     if (u.cxx26) put_field(out, "cxx26", "1");
+    if (u.modules) put_field(out, "modules", "1");
     if (u.contracts) put_field(out, "contracts", std::to_string(u.contracts));
     for (const LinkFlagField& f : link_flag_fields)
         if (u.link.*f.flag != LinkFlags{}.*f.flag) put_field(out, f.key, u.link.*f.flag != f.inverted ? "1" : "0");
@@ -2108,6 +2113,7 @@ bool deserialize_unit(StringView in, Unit& u) {
         else if (key == "strict") u.strict_std = v == "1";
         else if (key == "nowarn") u.no_warnings = v == "1";
         else if (key == "cxx26") u.cxx26 = v == "1";
+        else if (key == "modules") u.modules = v == "1";
         else if (key == "contracts") u.contracts = u8(std::atoi(v.c_str()));
         else if (auto f = std::ranges::find(link_flag_fields, key, &LinkFlagField::key); f != std::end(link_flag_fields))
             u.link.*f->flag = (v == "1") != f->inverted;
@@ -2162,6 +2168,50 @@ void lines(StringView t, auto&& each) {
     for (usize a = 0, b; a < t.size(); a = b + 1) b = min(t.find('\n', a), t.size()), each(t.substr(a, b - a));
 }
 
+constexpr StringView module_symbol = "module:";
+
+Ftl::ModuleDecls unit_modules(const Unit& u) {
+    Ftl::ModuleDecls d;
+    if (!u.modules) return d;
+    if (!u.summarized) return Ftl::scan_module_decls(u.src);
+    lines(u.defs, [&](StringView n) {
+        if (n.starts_with(module_symbol)) d.name = n.substr(module_symbol.size()), d.exported = true;
+    });
+    lines(u.undefs, [&](StringView n) {
+        if (n.starts_with(module_symbol)) d.imports.push_back(String(n.substr(module_symbol.size())));
+    });
+    return d;
+}
+
+// Units reordered so that each follows the interface units it imports; others keep their order.
+void order_by_imports(Vec<Unit>& units) {
+    if (none_of(units, &Unit::modules)) return;
+    Vec<Ftl::ModuleDecls> decls;
+    UnorderedMap<String, usize> provider;
+    auto name = [&](usize k) { return (units[k].shown.empty() ? units[k].path : units[k].shown).c_str(); };
+    for (usize k = 0; k < units.size(); ++k) {
+        decls.push_back(unit_modules(units[k]));
+        if (!decls[k].importable()) continue;
+        if (auto [it, fresh] = provider.try_emplace(decls[k].name, k); !fresh)
+            Ftl::fatal("module '%s' is declared by both '%s' and '%s'", decls[k].name.c_str(), name(it->second), name(k));
+    }
+    Vec<u8> state(units.size());
+    Vec<usize> order;
+    auto visit = [&](this auto&& self, usize k) -> void {
+        if (state[k] == 2) return;
+        if (state[k] == 1) Ftl::fatal("'%s': module imports form a cycle", name(k));
+        state[k] = 1;
+        for (const String& m : decls[k].imports)
+            if (auto it = provider.find(m); it != provider.end() && it->second != k) self(it->second);
+        state[k] = 2;
+        order.push_back(k);
+    };
+    for (usize k = 0; k < units.size(); ++k) visit(k);
+    Vec<Unit> sorted;
+    for (usize k : order) sorted.push_back(std::move(units[k]));
+    units.swap(sorted);
+}
+
 void select_members(Vec<Unit>& units) {
     if (none_of(units, &Unit::member)
         || any_of(units, [](const Unit& u) { return !u.summarized; }))
@@ -2201,6 +2251,45 @@ void select_members(Vec<Unit>& units) {
     units.resize(w);
 }
 
+void check_unit_files(const Unit& u, const String& what) {
+    static UnorderedMap<String, u64> hashes;
+    for (const String& h : u.headers) {
+        String file = h.substr(h.find(' ') + 1);
+        auto [it, fresh] = hashes.try_emplace(file, 0);
+        if (fresh && !file_exists(file))
+            Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
+        if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
+        if (std::strtoull(h.c_str(), nullptr, 16) != it->second)
+            Ftl::fatal("'%s' changed after '%s' was compiled: compile it again", file.c_str(), what.c_str());
+    }
+}
+
+Ftl::ModuleMapper module_mapper(const Options& opt) {
+    Ftl::ModuleMapper m;
+    if (!opt.module_mapper.empty()) m.read(read_file(opt.module_mapper.c_str()));
+    return m;
+}
+
+// The interface units `decls` imports, directly and indirectly, each after what it imports.
+void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls, StringSet& seen, Vec<Unit>& units) {
+    for (const String& name : decls.imports) {
+        if (Ftl::is_std_module(name) || !seen.insert(name).second) continue;
+        String path = mapper.path(name), data;
+        if (!Ftl::read_regular_file(path, data))
+            Ftl::fatal("module '%s' has no compiled interface '%s': compile its interface unit first", name.c_str(),
+                       path.c_str());
+        Unit u;
+        if (!deserialize_unit(data, u))
+            Ftl::fatal("'%s' is not a module interface written by this ftlc", path.c_str());
+        if (u.target != Ftl::target_name())
+            Ftl::fatal("'%s' was compiled for %s", path.c_str(), u.target.c_str());
+        check_unit_files(u, path);
+        load_imports(mapper, unit_modules(u), seen, units);
+        u.imported = true;
+        units.push_back(std::move(u));
+    }
+}
+
 void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
     usize first = units.size();
     String foreign;
@@ -2224,16 +2313,7 @@ void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
                 "'%s' was compiled for %s: this ftlc links %s objects only", what.c_str(), u.target.c_str(),
                 Ftl::target_name().c_str()
             );
-        static UnorderedMap<String, u64> hashes;
-        for (const String& h : u.headers) {
-            String file = h.substr(h.find(' ') + 1);
-            auto [it, fresh] = hashes.try_emplace(file, 0);
-            if (fresh && !file_exists(file))
-                Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
-            if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
-            if (std::strtoull(h.c_str(), nullptr, 16) != it->second)
-                Ftl::fatal("'%s' changed after '%s' was compiled: compile it again", file.c_str(), what.c_str());
-        }
+        check_unit_files(u, what);
         u.member = d.starts_with("!<");
         units.push_back(std::move(u));
     };
@@ -2816,6 +2896,26 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
                    args[0].c_str() + link_want_flag.size(), std::strerror(errno));
 }
 
+// The P1689 dependency file of one translation unit.
+String p1689_rules(StringView target, const Ftl::ModuleDecls& decls) {
+    auto quoted = [](StringView s) {
+        String q = "\"";
+        for (char ch : s) {
+            if (ch == '"' || ch == '\\') q += '\\';
+            q += ch;
+        }
+        return q + "\"";
+    };
+    String out = "{\"rules\":[{\"primary-output\":" + quoted(target);
+    if (decls.importable())
+        out += ",\"provides\":[{\"logical-name\":" + quoted(decls.name)
+             + ",\"is-interface\":" + (decls.exported ? "true" : "false") + "}]";
+    for (usize k = 0; k < decls.imports.size(); ++k)
+        out += (k ? "," : ",\"requires\":[") + String("{\"logical-name\":") + quoted(decls.imports[k]) + "}";
+    if (!decls.imports.empty()) out += "]";
+    return out + "}],\"version\":0,\"revision\":0}\n";
+}
+
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     Vec<Unit>* front_units = object && units && units->size() == 1 ? nullptr : units;
     using namespace Ftl;
@@ -2848,6 +2948,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     bool hygiene = false;
     bool every_header = false;
     Ftl::unit_base_files.clear();
+    Ftl::lex_options.modules = opt.modules || (units && any_of(*units, [](const Unit& u) { return u.modules; }));
     if (front_units) {
         opt.isa = 0;
         for (const Unit& u : *units) mixed |= u.cxx != (*units)[0].cxx;
@@ -2858,6 +2959,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                     if (u.cxx == (c == 1)) by_lang.push_back(std::move(u));
             units->swap(by_lang);
         }
+        order_by_imports(*units);  // the unit being compiled, if any, depends on the others: it stays last
         const Unit* first_c = nullptr;
         for (const Unit& u : *units)
             if (!u.cxx && !first_c) first_c = &u;
@@ -2891,7 +2993,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 if (u.link.*f.flag != LinkFlags{}.*f.flag) opt.link.*f.flag = u.link.*f.flag;
         }
         code_flags(opt);
-        opt.input = (u0.shown.empty() ? u0.path : u0.shown).c_str();
+        const Unit& main_unit = object ? units->back() : u0;
+        opt.input = (main_unit.shown.empty() ? main_unit.path : main_unit.shown).c_str();
+        if (object) {
+            Vec<String> quiet;  // an imported interface was diagnosed when it was compiled
+            for (const Unit& u : *units)
+                if (u.imported) quiet.push_back(u.shown.empty() ? u.path : u.shown);
+            Ftl::diag_set_quiet_files(std::move(quiet));
+        }
         every_header = !pull_units(*units, plan, main_lines);
         bool may = any_of(plan.units, [](const auto& u) { return u.intrinsics; });
         if (may && (every_header || includes_intrinsics(plan.text, include_offsets(plan.text)))) {
@@ -3095,15 +3204,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             write_deps((opt.dep_target.empty() ? make_quote(obj) : opt.dep_target) + ": " + make_quote(opt.input), deps,
                        opt.output_set && opt.output != "-" ? StringView(opt.output) : StringView(obj));
         }
-        if (!opt.p1689_file.empty()) {
-            String t;
-            for (char ch : opt.p1689_target) {
-                if (ch == '"' || ch == '\\') t += '\\';
-                t += ch;
-            }
+        if (!opt.p1689_file.empty())
             write_whole(opt.p1689_file,
-                        "{\"rules\":[{\"primary-output\":\"" + t + "\"}],\"version\":0,\"revision\":0}\n");
-        }
+                        p1689_rules(opt.p1689_target, opt.modules ? Ftl::scan_module_decls(pp_text.out)
+                                                                  : Ftl::ModuleDecls{}));
         diag_summary();
         return diag_errors() ? 1 : 0;
     }
@@ -3176,7 +3280,9 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     if (object) {
         if (cache_session) cache_session->inputs_done();
-        Unit& u = (*units)[0];
+        Unit& u = units->back();
+        for (const Unit& i : *units)
+            if (i.imported) deps.push_back(i.path);
         UnorderedSet<StringView> seen;
         char hex[24];
         for (const Vec<String>* list : {&deps, &load_deps})
@@ -3187,6 +3293,18 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                     u.headers.push_back(hex + canonical_path(h));
                 }
         link_summary(prog, cxx, u);
+        Ftl::ModuleDecls decls;
+        if (u.modules) decls = Ftl::scan_module_decls(u.src);
+        if (decls.importable()) u.defs += String(module_symbol) + decls.name + "\n";
+        for (const String& m : decls.imports)
+            if (!Ftl::is_std_module(m)) u.undefs += String(module_symbol) + m + "\n";
+        if (decls.importable()) {
+            String path = module_mapper(opt).path(decls.name), bmi = serialize_unit(u), old;
+            // Unchanged, it keeps its time stamp, so a build system need not rebuild its importers.
+            if (!Ftl::read_regular_file(path, old) || old != bmi)
+                if (Ftl::write_file_atomically(path, bmi, true) != 0)
+                    Ftl::fatal("cannot write '%s': %s", path.c_str(), std::strerror(errno));
+        }
         String obj = Ftl::Backend::object_file(serialize_unit(u));
         write_whole(object, obj);
         if (cache_session) cache_session->wrote('f', object, std::move(obj));
@@ -3508,7 +3626,7 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
         if (in[0] == '-' && !in[1]) return false;
         sources += !is_object_path(in);
     }
-    if (opt.compile_only && sources != 1) return false;
+    if (opt.compile_only && (sources != 1 || opt.modules)) return false;
     if (!uncached_variable().empty()) return Ftl::BuildCache::count_outcome(cfg, 2), false;
     String id = Ftl::BuildCache::build_id(cfg);
     if (id.empty()) return false;
@@ -3770,7 +3888,12 @@ int compile_main(Options& opt) {
             String out = opt.output_set ? opt.output : source_stem(in) + ".o";
             auto one = [&] {
                 Vec<Unit> units;
-                units.push_back(unit_from_source(opt, in));
+                Unit unit = unit_from_source(opt, in);
+                if (unit.modules) {
+                    StringSet seen;
+                    load_imports(module_mapper(opt), Ftl::scan_module_decls(unit.src), seen, units);
+                }
+                units.push_back(std::move(unit));
                 opt.input = in;
                 if (sources.size() > 1) catch_crashes({in});
                 return compile(opt, &units, out.c_str());

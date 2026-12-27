@@ -1489,7 +1489,7 @@ Type* Parser::struct_spec() {
             odr_differs(slot->sd->def_pos, k, name, loc);
             slot = nullptr;
         }
-    if (view_filter_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
+    if (view_filter_ && !module_exports_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
         tu_view_decls_[slot].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
     if (tu_main_lines_ && (!anon || td_anon) && depth() == 0 && !nested_outer_ && in_tu_main(loc))
         if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && (!slot || slot == prev->second.t)) {
@@ -1550,7 +1550,7 @@ Type* Parser::struct_spec() {
         if ((!anon || td_anon) && depth() == 0 && in_tu_main(loc)) tu_tag(key, slot, loc);
     }
     Type* st = slot;
-    if (view_filter_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
+    if (view_filter_ && !module_exports_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
         tu_view_decls_[st].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
     if (!anon && !lx_.attrs.empty()) {
         auto it = std::ranges::lower_bound(lx_.attrs, name_pos, {}, &LexResult::AttrRec::at);
@@ -5449,21 +5449,69 @@ void Parser::file_scope_asm() {
         }
 }
 
-bool Parser::import_std() {
-    bool import = is_ident(sym_import_kw_);
-    if (!import && !is_ident(sym_export_) && !is_ident(sym_module_)) return false;
-    if (lookup(peek().sym)) return false;
-    Tok k = peek(1).kind;
-    if (import && k == Tok::Ident && peek(1).sym == S_std) {
-        usize n = peek(2).kind == Tok::Dot && is_ident(sym_compat_, 3) ? 4 : 2;
+// A module or import declaration, or `export`. Without -fmodules only `import std;` is taken.
+// With it, FTLC still parses a program's units together, in the order their imports need: what an
+// interface unit declares stays visible to the units after it. Export visibility and module
+// linkage are not enforced, so code GCC would reject for using an unexported name is accepted.
+bool Parser::module_decl() {
+    bool exp = is_ident(sym_export_);
+    usize at = exp ? 1 : 0;
+    bool mod = is_ident(sym_module_, at), imp = is_ident(sym_import_kw_, at);
+    if (!exp && !mod && !imp) return false;
+    if (!exp && lookup(peek().sym)) return false;
+    Tok k = peek(at + 1).kind;
+    if (imp && k == Tok::Ident && peek(at + 1).sym == S_std) {
+        usize n = at + (peek(at + 2).kind == Tok::Dot && is_ident(sym_compat_, at + 3) ? 4 : 2);
         if (peek(n).kind == Tok::Semi) {
             pos_ += n + 1;
             return true;
         }
     }
     bool name_next = k == Tok::Ident || k == Tok::Colon;
-    if (import ? !name_next && k != Tok::Lt && k != Tok::StrLit : is_ident(sym_module_) && !name_next && k != Tok::Semi) return false;
-    fatal_unsupported(peek().loc(), Unsupported::modules);
+    if (!exp && (imp ? !name_next && k != Tok::Lt && k != Tok::StrLit : !name_next && k != Tok::Semi)) return false;
+    if (!lex_options.modules || (imp && (k == Tok::Lt || k == Tok::StrLit)))
+        fatal_unsupported(peek().loc(), Unsupported::modules);
+    SrcLoc loc = peek().loc();
+    if (!mod && !imp) {
+        next();
+        if (!accept(Tok::LBrace)) return true;  // the declaration that follows is exported
+        while (!accept(Tok::RBrace)) {
+            if (is(Tok::Eof)) fatal(loc, "unterminated export block");
+            top_level();
+        }
+        return true;
+    }
+    pos_ += at + 1;
+    if (mod && accept(Tok::Semi)) return true;  // the global module fragment
+    if (mod && is(Tok::Colon) && is_ident(S_private, 1)) {
+        pos_ += 2;
+        expect(Tok::Semi);
+        return true;
+    }
+    String name;
+    while (is(Tok::Ident) || is(Tok::Dot) || is(Tok::Colon)) {
+        Tok part = peek().kind;
+        u32 sym = next().sym;
+        if (part == Tok::Ident) name += interner().name(sym);
+        else name += part == Tok::Dot ? '.' : ':';
+    }
+    expect(Tok::Semi);
+    if (mod) declare_module(name, exp, loc);
+    else {
+        if (name.starts_with(':')) name = module_name_ + name;
+        if (!modules_.contains(name))
+            fatal(loc, "module '{}' is not declared by any unit before this one: add its interface unit", name);
+    }
+    return true;
+}
+
+void Parser::declare_module(const String& name, bool exported, SrcLoc loc) {
+    module_name_ = name.substr(0, name.find(':'));
+    if (exported || name.find(':') != String::npos) {
+        if (!modules_.insert(name).second) fatal(loc, "module '{}' is declared by two units", name);
+        module_exports_ = true;
+    } else if (!modules_.contains(name))
+        fatal(loc, "module '{}' has no interface unit before this one", name);
 }
 
 bool Parser::import_decl() {
@@ -5556,7 +5604,7 @@ void Parser::top_level() {
     if (is(Tok::Ident) && pos_ >= user_start_) {
         u32 sym = peek().sym;
         if ((sym == sym_imported_ || sym == sym_import_) && import_decl()) return;
-        if (cxx() && import_std()) return;
+        if (cxx() && module_decl()) return;
     }
     if ((is_ident(S_asm) || is_ident(S___asm__) || is_ident(S___asm)) && peek(1).kind == Tok::LParen
         && peek(2).kind == Tok::StrLit) {
@@ -5906,7 +5954,7 @@ void Parser::top_level() {
                 declare(n, EntryKind::Namespace, nullptr, id, peek().loc());
                 cur_ns_ = id;
             }
-            if (view_filter_ && !in_runtime() && cxx()) {
+            if (view_filter_ && !module_exports_ && !in_runtime() && cxx()) {
                 auto& v = tu_view_decls_[ns_view_key(cur_ns_)];
                 Pair<u32, u32> at = {static_cast<u32>(tu_count_), read_of_line(peek().loc().line)};
                 if (v.empty() || v.back() != at) v.push_back(at);

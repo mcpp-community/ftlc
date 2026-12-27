@@ -1480,7 +1480,8 @@ void Parser::end_translation_unit() {
                 break;
             }
     }
-    undo_unit_edits(unit_undo_);
+    if (module_exports_) unit_undo_.clear();  // an interface unit keeps what it declared
+    else undo_unit_edits(unit_undo_);
     if (group_end) undo_unit_edits(group_undo_);
     for (const HdrExtern& h : tu_hdr_externs_)
         if (!any_of(table_[h.sym], [&](const Entry& e) {
@@ -1488,6 +1489,7 @@ void Parser::end_translation_unit() {
             }))
             outer_var(h.sym, h.ns, h.ty, h.tls, h.is_const, SrcLoc{}, true);
     tu_hdr_externs_.clear();
+    if (module_exports_) tu_tags_.clear();
     for (auto& [key, t] : tu_tags_) {
         if (auto it = tags_.find(key); it != tags_.end() && it->second == t) tags_.erase(it);
         auto p = tu_tag_pos_.find(t);
@@ -1509,6 +1511,8 @@ void Parser::end_translation_unit() {
     }
     tu_enums_.clear();
     tu_unit_defs_built_ = false;
+    module_exports_ = false;
+    module_name_.clear();
     ++tu_count_;
     tu_start_ = pos_;
     for (usize k = 1; k < nss_.size(); ++k)
@@ -1638,7 +1642,7 @@ void Parser::unit_funcs_end() {
     for (auto& [sym, f] : tu_main_funcs_) {
         bool gone = (f->attrs & FnAttr::Internal) || (deleted_templates_ && deleted_specs_.contains(f));
         if ((!gone && (tu_hdr_redeclared_.contains(f) || f->extern_c || f->c_linkage)) || f->cls || f->runtime
-            || f->inst_of || f->tmpl_inst)
+            || f->inst_of || f->tmpl_inst || (module_exports_ && !gone))
             continue;
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;) {

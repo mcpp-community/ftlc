@@ -5613,7 +5613,11 @@ class Parser {
     bool nested_declarator() const;
     bool paren_array_declarator(usize k) const;
     void top_level();
-    bool import_std();
+    bool module_decl();
+    void declare_module(const String& name, bool exported, SrcLoc loc);
+    String module_name_;            // the module of the current unit, without a partition
+    bool module_exports_ = false;   // later units import it: what it declares stays visible
+    UnorderedSet<String> modules_;  // the importable modules of the units so far
     bool lib_fn_attributes();
     [[gnu::always_inline]] bool lib_attr_ahead() const;
     void file_scope_asm();
