@@ -1,0 +1,21 @@
+# FTLC built by mcpp: today the unity translation unit, after two generators have run.
+# docs/build.md describes the same steps without mcpp.
+[package]
+name    = "ftlc"
+version = "0.4.25"
+
+[language]
+standard = "c++23"
+
+[dependencies]
+mkembed = { path = "tools/mkembed", tools = ["mkembed"] }
+mkimage = { path = "tools/mkimage", tools = ["mkimage"] }
+
+[build]
+sources      = ["src/unity.cpp"]
+include_dirs = ["src"]
+cxxflags     = ["-w"]
+
+[targets.ftlc]
+kind = "bin"
+main = "src/unity.cpp"

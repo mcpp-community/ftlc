@@ -1,0 +1,17 @@
+// Generates the sources unity.cpp includes: the embedded runtime and the library image.
+import std;
+import mcpp;
+
+int main() {
+    const std::string root = std::getenv("MCPP_MANIFEST_DIR");
+    const std::string gen = std::string(mcpp::out_dir()) + "/gen";
+
+    const std::string embed = std::string(mcpp::dep_bin("mkembed", "mkembed")) + " " + root + "/src " + gen;
+    if (std::system(embed.c_str()) != 0) return 1;
+    const std::string image = std::string(mcpp::dep_bin("mkimage", "mkimage")) + " " + gen + "/libimage.bin " + gen
+                            + "/libimage_embed.cpp";
+    if (std::system(image.c_str()) != 0) return 1;
+
+    mcpp::include_dir(gen.c_str());
+    mcpp::rerun_if_changed_glob("src/**");
+}

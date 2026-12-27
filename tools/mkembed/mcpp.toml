@@ -1,0 +1,13 @@
+[package]
+name    = "mkembed"
+version = "0.4.25"
+
+[language]
+standard = "c++23"
+
+[build]
+sources = ["../../src/tools/mkembed.cpp"]
+
+[targets.mkembed]
+kind = "bin"
+main = "../../src/tools/mkembed.cpp"
