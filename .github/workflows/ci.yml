@@ -41,8 +41,9 @@ jobs:
         run: python3 tools/verify.py compare build/ci/upstream/ftlc build/ci/ftlc/ftlc
       - name: Module tests
         run: |
-          clang=$(find "$HOME/.mcpp" -path '*/xim-x-llvm/23.1.6/bin/clang++' | head -1)
-          test -n "$clang"
+          # the Clang that mcpp used for the LLVM build
+          clang=$(grep -ohE '[^" ]+/bin/clang\+\+' target/*/*/compile_commands.json | head -1)
+          "$clang" --version
           tools/toolchain.py build/ci/ftlc/ftlc build/ci/toolchain
           python3 tests/cppiso/run.py build/ci/ftlc/ftlc --clang "$clang" --mcpp "path:$PWD/build/ci/toolchain"
       - name: Self-host to a fixed point
