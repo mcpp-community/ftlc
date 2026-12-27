@@ -5,7 +5,6 @@ basic.link/same-name-classes                # U1
 basic.link/same-name-functions              # U1
 basic.link/static-in-partition              # U1: internal names are removed before the importer parses class bodies
 basic.lookup/default-argument               # U1
-basic.lookup/local-namespace-alias          # F1 (K3)
 module.glob.frag/not-visible                # U4
 module.import/after-declaration             # C1
 module.import/not-reexported                # U2
@@ -13,7 +12,6 @@ module.import/partition-from-outside        # C1
 module.interface/export-in-implementation   # C1
 module.interface/export-internal            # C1: rejected only where an importer uses it
 module.interface/export-outside-module      # C1
-module.interface/export-using-variable      # F1 (K1)
 module.interface/unexported-function        # U4
 module.interface/unexported-type            # U4
 module.private.frag/not-reachable           # U4

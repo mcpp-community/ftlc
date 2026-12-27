@@ -4665,7 +4665,7 @@ void Parser::using_declaration() {
         note_overload_decl(sym);
         return;
     }
-    if (own && own != e && own->kind == copy.kind && own->p == copy.p && own->ns == cur_ns_ && own->depth == depth()
+    if (own && own->kind == copy.kind && own->p == copy.p && own->ns == cur_ns_ && own->depth == depth()
         && depth() == 0 && class_body_depth_ == 0)
         return unit_shared(copy.p, sym_loc);
     if (copy.kind == EntryKind::Func && !in_runtime() && !cur_class_ && !static_cast<Func*>(copy.p)->cls)
