@@ -10,7 +10,7 @@ seed=${1-}
 
 # Every stage builds the same copy of the sources, at the same path, from nothing.
 rm -rf "$out" && mkdir -p "$out/tree"
-cp -r "$top/src" "$top/tools" "$top/mcpp.toml" "$top/build.mcpp" "$out/tree"
+cp -r "$top/src" "$top/modules" "$top/tools" "$top/mcpp.toml" "$top/build.mcpp" "$out/tree"
 rm -rf "$out"/tree/tools/*/target
 export FTLC_NOCACHE=1
 

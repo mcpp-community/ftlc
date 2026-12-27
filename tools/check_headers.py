@@ -4,7 +4,7 @@
   check_headers.py    list the includes that are not allowed, and fail if there are any
 
 Allowed: X-macro lists (.def), which only define macros; <setjmp.h> in a unit that calls setjmp, which only a macro provides; support/sanity.h, the checks of the host,
-in support.cpp; and anything in src/ext/sys, the one module for system headers. An include after the module declaration
+in support.cpp; and anything in modules/sys, the one module for system headers. An include after the module declaration
 adds nothing to the global module.
 """
 import pathlib
@@ -17,10 +17,10 @@ INCLUDE = re.compile(r'^[ \t]*#[ \t]*include[ \t]*([<"][^>"\n]+[>"])', re.M)
 
 
 def offences():
-    for f in sorted((ROOT / "src").rglob("*")):
+    for f in sorted([*(ROOT / "src").rglob("*"), *(ROOT / "modules").rglob("*")]):
         rel = f.relative_to(ROOT).as_posix()
         # src/rt is the library that user programs include.
-        if f.suffix not in (".cpp", ".cppm") or rel.startswith(("src/rt/", "src/ext/sys/")):
+        if f.suffix not in (".cpp", ".cppm") or rel.startswith(("src/rt/", "modules/sys/")):
             continue
         text = f.read_text(errors="replace")
         declaration = MODULE.search(text)

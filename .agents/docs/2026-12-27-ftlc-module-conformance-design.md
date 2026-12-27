@@ -6,7 +6,7 @@
 
 1. 范围是具名模块：接口单元、实现单元、分区、全局模块片段、私有片段、`import std` / `std.compat`。头单元不做。现状 15/35 条规则符合标准（Clang 23.1.6 为 35/35）。
 2. 架构：按单元隔离符号表、按导出表导入，代码生成仍是单进程整程序。
-3. 目录：上游的主目录不动；本分叉自有的代码放 `src/ext/`：语义 `ext/cppiso/`，加速 `ext/accel/`，系统接口 `ext/sys/`。保持一个包。
+3. 目录：上游的主目录不动；本分叉自有的代码放顶层 `modules/`（与 `src/` 同级）：语义 `modules/cppiso/`，加速 `modules/accel/`，系统接口 `modules/sys/`。保持一个包。
 4. 头文件：全局模块片段里只留 `ftlc.sys` 和 `setjmp` 两类例外。
 5. 性能以“不比上游差”为门禁。单个 `-c` 曾比上游慢约 10%（关大页改动所致），已按第 5.8 节修复，现全部达标。
 6. 分支：`main` 是 C++ Modules 版本，`upstream/<版本>` 放合并过的上游版本；按里程碑合上游，间隔不超过一周。
@@ -18,7 +18,7 @@
 | 架构 | 按单元隔离（方案 C） |
 | 范围 | 纯 C++ Modules，不含头单元 |
 | C 库缺口 | 补 FTLC 自带 libc；`x86_64-openkal` 目标以后单独立项 |
-| 目录 | 主目录不动；`cppiso/`、`accel/`、`sys/` 放在共同的上级目录 `src/ext/` 下 |
+| 目录 | 主目录不动；`cppiso/`、`accel/`、`sys/` 放在顶层目录 `modules/` 下 |
 | 头文件 | 收敛到最小，尽量不在全局模块片段里引头文件 |
 | 极值常量 | 同名 `constexpr` 常量，使用处不改 |
 | 加速 | `-c` 延后检查做成开关；常驻编译器可选、默认关闭 |
@@ -200,16 +200,16 @@ FTLC 不用 LLVM 或系统链接器。`-c` 不生成机器码，目标文件是�
 ```
 src/
   lex/ front/ ir/ backend/ arch/ os/ driver/ rt/ support/ plugin/   上游结构，只在里面加小钩子
-  ext/                   本分叉自有的代码，与上游布局分开
-    cppiso/modules/      语言语义（只管对不对）
-      modules.cppm       export module ftlc.cppiso.modules;
-      unit.cppm          :unit      模块名、分区
-      linkage.cppm       :linkage   归属与链接
-      exports.cppm       :exports   导出表、可见性
-      parser_modules.cpp module ftlc.front;   解析器里的模块语法
-    accel/modules/       ftlc.accel.modules   延后检查、接口摘要、BMI
-    accel/server/        ftlc.accel.server    常驻编译器（可选）
-    sys/                 ftlc.sys             操作系统接口（唯一引系统头的模块）
+modules/                 本分叉自有的代码，与上游布局分开
+  cppiso/modules/      语言语义（只管对不对）
+    modules.cppm       export module ftlc.cppiso.modules;
+    unit.cppm          :unit      模块名、分区
+    linkage.cppm       :linkage   归属与链接
+    exports.cppm       :exports   导出表、可见性
+    parser_modules.cpp module ftlc.front;   解析器里的模块语法
+  accel/modules/       ftlc.accel.modules   延后检查、接口摘要、BMI
+  accel/server/        ftlc.accel.server    常驻编译器（可选）
+  sys/                 ftlc.sys             操作系统接口（唯一引系统头的模块）
 tests/                   mtest 标准布局：按种类分目录，种类下是数据
   unit/                  FTLC 模块自身（直接 import）
   e2e/                   按用法运行 ftlc：延后检查、C 库
@@ -232,10 +232,10 @@ tests/                   mtest 标准布局：按种类分目录，种类下是�
 
 - 按特性分目录，不按标准版本分。
 - 依赖只能 `accel → cppiso`。
-- `ext/` 下的目录对应模块名（`ext/cppiso/modules` 对应 `ftlc.cppiso.modules`），目录里的 `.cppm` 只属于该模块；`.cpp` 可以是别的模块的实现单元。
+- `modules/` 下的目录对应模块名（`modules/cppiso/modules` 对应 `ftlc.cppiso.modules`），目录里的 `.cppm` 只属于该模块；`.cpp` 可以是别的模块的实现单元。
 - 新模块不用 `extern "C++"`。
 - 模块语义放进自己的状态类，解析器只持有一个指针，避免反复改 6000 行的 `parser_impl.cppm`。
-- 上游文件只加钩子，不搬动、不拆分；本分支已经写进上游文件的模块代码移到 `ext/cppiso/`。
+- 上游文件只加钩子，不搬动、不拆分；本分支已经写进上游文件的模块代码移到 `modules/cppiso/`。
 - 保持一个包。现有 7 个模块靠 `extern "C++"` 包裹内容（69 个接口文件中 62 个），依赖有环，拆包要先解环。
 - FTLC 尚不检查导出可见性，边界先靠 LLVM 构建把关。
 
@@ -284,7 +284,7 @@ tests/                   mtest 标准布局：按种类分目录，种类下是�
 
 ### 5.8 构建加速
 
-原则：加速不改变语义，每项可单独关闭，`FTLC_ACCEL=off` 全关；开和关的产物一致。这类代码放在 `ext/accel/`。
+原则：加速不改变语义，每项可单独关闭，`FTLC_ACCEL=off` 全关；开和关的产物一致。这类代码放在 `modules/accel/`。
 
 | 项 | 内容 | 实测或预期 |
 |---|---|---|
