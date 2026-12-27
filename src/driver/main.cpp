@@ -1827,6 +1827,7 @@ struct Unit {
     String target = Ftl::target_name();
     String predefs;
     Vec<String> include_dirs;
+    Vec<String> after_dirs;  // those of include_dirs given by -idirafter
     u64 isa = 0;
     i64 c_stdc_version = 202311;
     Vec<Pair<String, String>> macro_prefix_map;
@@ -2038,6 +2039,7 @@ Unit unit_from_source(const Options& opt, const char* path, const Vec<String>* d
     if (dirs) u.include_dirs = *dirs;
     else
         for (const String& d : opt.include_dirs) u.include_dirs.push_back(canonical_path(d));
+    for (const String& d : opt.after_dirs) u.after_dirs.push_back(canonical_path(d));
     u.quote_count = opt.quote_count;
     Options::Lang lang = input_lang(opt, in, k);
     u.cxx = lang == Options::Lang::Cxx;
@@ -2081,6 +2083,7 @@ String serialize_unit(const Unit& u) {
         put_field(out, "san", std::to_string(Ftl::sanitize.checks) + " " + std::to_string(Ftl::sanitize.abort) + " "
                                   + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0"));
     for (const String& d : u.include_dirs) put_field(out, "incdir", d);
+    for (const String& d : u.after_dirs) put_field(out, "afterdir", d);
     put_field(out, "mode", std::to_string(u.c_stdc_version) + " " + (u.c_before_c23 ? "1" : "0") + (u.gnu89_inline ? "1" : "0")
                                + std::to_string(u.x87_long_double) + (u.zmm ? "1" : "0"));
     for (const auto& [from, to] : u.macro_prefix_map) put_field(out, "pmfrom", from), put_field(out, "pmto", to);
@@ -2114,6 +2117,7 @@ bool deserialize_unit(StringView in, Unit& u) {
         else if (key == "nowarn") u.no_warnings = v == "1";
         else if (key == "cxx26") u.cxx26 = v == "1";
         else if (key == "modules") u.modules = v == "1";
+        else if (key == "afterdir") u.after_dirs.push_back(std::move(v));
         else if (key == "contracts") u.contracts = u8(std::atoi(v.c_str()));
         else if (auto f = std::ranges::find(link_flag_fields, key, &LinkFlagField::key); f != std::end(link_flag_fields))
             u.link.*f->flag = (v == "1") != f->inverted;
@@ -2949,6 +2953,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     bool every_header = false;
     Ftl::unit_base_files.clear();
     Ftl::lex_options.modules = opt.modules || (units && any_of(*units, [](const Unit& u) { return u.modules; }));
+    Vec<String>& after = Ftl::lex_options.after_dirs = opt.after_dirs;
+    for (const String& d : opt.after_dirs) after.push_back(canonical_path(d));
+    if (units)
+        for (const Unit& u : *units) after.insert(after.end(), u.after_dirs.begin(), u.after_dirs.end());
     if (front_units) {
         opt.isa = 0;
         for (const Unit& u : *units) mixed |= u.cxx != (*units)[0].cxx;

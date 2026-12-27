@@ -341,6 +341,8 @@ struct LexOptions {
     u32 defer_line = 0;
     u8 contracts = 0;
     bool modules = false;
+    // -idirafter directories: searched after the built-in headers, as GCC searches them after its own.
+    Vec<String> after_dirs;
 };
 extern LexOptions lex_options;
 enum : u8 { ContractIgnore = 1, ContractObserve, ContractEnforce, ContractQuickEnforce };

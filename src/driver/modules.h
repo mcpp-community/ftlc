@@ -83,7 +83,10 @@ inline ModuleDecls scan_module_decls(StringView src) {
             i = k + w.size();
             return true;
         };
+        // A declaration starts on its line: looking further for every line of a long blanked
+        // literal would be quadratic.
         while (i < c.size() && (c[i] == ' ' || c[i] == '\t')) ++i;
+        if (i >= c.size() || (c[i] != 'e' && c[i] != 'm' && c[i] != 'i')) continue;
         bool exported = word("export"), is_module = word("module");
         if (!is_module && !word("import")) continue;
         String name;

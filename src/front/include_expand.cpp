@@ -150,6 +150,8 @@ struct IncludeFiles {
             if (String path = dir + n; exists(path)) return path;
         for (usize k = max(usize(max(from, 0)), angle ? quote_dirs : 0); k < dirs.size(); ++k)
             if (String path = dirs[k] + "/" + n; exists(path)) {
+                if (contains(Ftl::lex_options.after_dirs, dirs[k]) && Ftl::builtin_header(n, Ftl::lex_options.cxx, angle))
+                    continue;
                 if (at) *at = int(k);
                 return path;
             }
