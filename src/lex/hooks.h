@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "front/lexer.h"
+#include "lex/lexer.h"
 
 namespace Ftl {
 

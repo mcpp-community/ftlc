@@ -5,13 +5,13 @@
 #include "front/saved_state.h"
 
 #include "arch/x64/att_asm.h"
-#include "front/hooks.h"
+#include "lex/hooks.h"
 #include "front/conversion_sequence.h"
 #include "front/parser.h"
-#include "front/intarith.h"
+#include "lex/intarith.h"
 #include "front/ldouble.h"
-#include "front/unsupported.h"
-#include "front/libimage.h"
+#include "lex/unsupported.h"
+#include "lex/libimage.h"
 
 namespace Ftl {
 

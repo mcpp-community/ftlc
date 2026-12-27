@@ -5,8 +5,8 @@
 #include <sys/stat.h>
 
 #include "driver/include_report.h"
-#include "front/lexer.h"
-#include "front/libimage.h"
+#include "lex/lexer.h"
+#include "lex/libimage.h"
 #include "support/parallel.h"
 #include "support/scan.h"
 #include "support/track.h"

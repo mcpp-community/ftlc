@@ -8,11 +8,11 @@
 #include "support/diag.cpp"
 #include "support/fixit.cpp"
 #include "plugin/plugin.cpp"
-#include "front/predef.cpp"
-#include "front/lexer.cpp"
-#include "front/lexer_plugins.cpp"
-#include "front/libimage.cpp"
-#include "front/unsupported.cpp"
+#include "lex/predef.cpp"
+#include "lex/lexer.cpp"
+#include "lex/lexer_plugins.cpp"
+#include "lex/libimage.cpp"
+#include "lex/unsupported.cpp"
 #include "runtime_embed.cpp"
 #if defined(FTLC_PLUGINS)
 #define FTLC_PLUGIN_SUPPORT(name, text) \

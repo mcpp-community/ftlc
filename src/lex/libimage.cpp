@@ -1,9 +1,9 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/libimage.h"
-#include "front/macros.h"
-#include "front/hooks.h"
+#include "lex/libimage.h"
+#include "lex/macros.h"
+#include "lex/hooks.h"
 
 #include <algorithm>
 #include <array>

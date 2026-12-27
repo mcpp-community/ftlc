@@ -6,7 +6,7 @@
 #include "arch/wasm/structure.h"
 #include "arch/wasm/locals.h"
 
-#include "front/lexer.h"
+#include "lex/lexer.h"
 #include "ir/cfg.h"
 #include "ir/passes.h"
 #include "ir/util.h"

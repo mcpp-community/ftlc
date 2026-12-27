@@ -5,11 +5,11 @@
 #pragma once
 
 #include "driver/cache.h"
-#include "front/lexer.h"
+#include "lex/lexer.h"
 #include "support/diag.h"
 #include "targets.h"
 
-const String& all_intrinsic_macros();  // front/intrinsic_macros.cpp
+const String& all_intrinsic_macros();  // lex/intrinsic_macros.cpp
 
 namespace Ftl {
 String experimental_host(bool color);                // driver/upgrade.cpp

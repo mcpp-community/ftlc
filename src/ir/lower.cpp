@@ -4,7 +4,7 @@
 #include "front/parser.h"
 #include "ir/lower.h"
 
-#include "front/unsupported.h"
+#include "lex/unsupported.h"
 #include "ir/alias.h"
 #include "ir/passes.h"
 #include "ir/x86_vops.h"

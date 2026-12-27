@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "front/expr_kind.h"
-#include "front/lexer.h"
+#include "lex/expr_kind.h"
+#include "lex/lexer.h"
 #include "plugin/plugin.h"
 #include "support/common.h"
 #include "targets.h"

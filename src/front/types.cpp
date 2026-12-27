@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #include "front/ast.h"
-#include "front/lexer.h"
+#include "lex/lexer.h"
 
 namespace Ftl {
 

@@ -2,8 +2,8 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #include "support/parallel.h"
-#include "front/lexer.h"
-#include "front/preprocess.h"
+#include "lex/lexer.h"
+#include "lex/preprocess.h"
 
 namespace Ftl {
 

@@ -1,8 +1,8 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/libimage.h"
-#include "front/lexer_raw.h"
+#include "lex/libimage.h"
+#include "lex/lexer_raw.h"
 
 namespace Ftl {
 

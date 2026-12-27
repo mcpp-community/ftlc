@@ -2,10 +2,10 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "front/ident_ranges.h"
-#include "front/lexer.h"
+#include "lex/ident_ranges.h"
+#include "lex/lexer.h"
 #include "plugin/plugin.h"
-#include "front/unsupported.h"
+#include "lex/unsupported.h"
 #include "support/scan.h"
 
 namespace Ftl {

@@ -7,7 +7,7 @@
 
 #include "driver/include_report.h"
 #include "front/include_expand.h"
-#include "front/libimage.h"
+#include "lex/libimage.h"
 #include "support/parallel.h"
 #include "support/scan.h"
 #include "support/track.h"

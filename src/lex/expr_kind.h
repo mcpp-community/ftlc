@@ -3,7 +3,7 @@
 
 // Expression kinds. The preprocessor evaluates #if with them too, so they sit below the AST.
 #pragma once
-#include "front/lexer.h"
+#include "lex/lexer.h"
 
 namespace Ftl {
 

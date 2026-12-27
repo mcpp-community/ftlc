@@ -4,14 +4,14 @@
 #pragma once
 #include <span>
 
-#include "front/expr_kind.h"
-#include "front/intarith.h"
-#include "front/lexer.h"
-#include "front/lexer_raw.h"
-#include "front/predef.h"
+#include "lex/expr_kind.h"
+#include "lex/intarith.h"
+#include "lex/lexer.h"
+#include "lex/lexer_raw.h"
+#include "lex/predef.h"
 #include "support/diag_state.h"
 #include "support/track.h"
-#include "front/macros.h"
+#include "lex/macros.h"
 
 namespace Ftl {
 
