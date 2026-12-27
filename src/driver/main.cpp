@@ -2,18 +2,16 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 module;
-#include "version.h"
 
-#include "config.h"
 #include "support/diag_macros.def"
 
 module ftlc.driver;
 
 import std.compat;
 import ftlc.sys;
+import :version;
 
 extern "C++" {
-
 
 extern "C" char** environ;
 
@@ -23,7 +21,6 @@ extern const char* const prelude_source;
 extern const char lib_image[];
 extern const unsigned long lib_image_size;
 }
-
 
 using Clock = std::chrono::steady_clock;
 
@@ -3602,7 +3599,6 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
     pack = p.finish();
     return true;
 }
-
 
 static char crash_line[1024];
 static usize crash_at = 0, crash_len = 0;

@@ -1,10 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include "config.h"
-
 module ftlc.front;
 
 import std.compat;

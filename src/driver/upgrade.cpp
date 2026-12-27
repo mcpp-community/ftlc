@@ -1,14 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-#include "version.h"
-#include "support/sha256.h"
-
 module ftlc.driver;
 
 import std.compat;
 import ftlc.sys;
+import :version;
 
 extern "C++" {
 

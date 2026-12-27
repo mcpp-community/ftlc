@@ -1,15 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include "config.h"
-
 module ftlc.ir;
 
 import std.compat;
 
-#if FTL_STRUCTURE
+#if defined(FTL_ARCH_WASM32) || defined(FTL_ARCH_WASM64) || defined(FTL_CHECKED)
 
 extern "C++" {
 

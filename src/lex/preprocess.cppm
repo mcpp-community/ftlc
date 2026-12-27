@@ -1,10 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include "config.h"
-
 module ftlc.lex:preprocess;
 
 import std.compat;
@@ -110,7 +106,7 @@ int tgmath_generic(StringView n) {
     return listed_word(complex_too, n) ? 2 : listed_word(real_only, n) ? 1 : 0;
 }
 
-#if defined(FTL_ARCH_X64) || defined(FTL_ARCH_WASM)
+#if defined(FTL_ARCH_X64) || defined(FTL_ARCH_WASM32) || defined(FTL_ARCH_WASM64)
 inline constexpr HeaderInt arch_header_ints[] = {{"FE_INVALID", 1}, {"FE_DIVBYZERO", 4}, {"FE_OVERFLOW", 8},
     {"FE_UNDERFLOW", 16}, {"FE_INEXACT", 32}, {"FE_ALL_EXCEPT", 61}, {"FE_TONEAREST", 0}, {"FE_DOWNWARD", 0x400},
     {"FE_UPWARD", 0x800}, {"FE_TOWARDZERO", 0xc00}, {"FP_ILOGB0", -2147483647LL - 1},

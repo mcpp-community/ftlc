@@ -13,5 +13,6 @@ export import :hash;
 export import :limits;
 export import :parallel;
 export import :scan;
+export import :sha256;
 export import :targets;
 export import :track;

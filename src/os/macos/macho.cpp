@@ -1,9 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-#include "support/sha256.h"
-
 module ftlc.codegen;
 
 import std.compat;

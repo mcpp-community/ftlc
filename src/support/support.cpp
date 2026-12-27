@@ -3,6 +3,12 @@
 
 module;
 #include "support/sanity.h"
+// The build names the target it makes FTLC for: -DFTL_ARCH_<arch> -DFTL_OS_<os>.
+#if !(defined(FTL_ARCH_X64) || defined(FTL_ARCH_A64) || defined(FTL_ARCH_WASM32) || defined(FTL_ARCH_WASM64))
+#error "no target architecture: pass -DFTL_ARCH_X64 -DFTL_OS_LINUX, or those of another target"
+#elif !(defined(FTL_OS_LINUX) || defined(FTL_OS_MACOS) || defined(FTL_OS_WINDOWS) || defined(FTL_OS_WASI))
+#error "no target system: pass -DFTL_ARCH_X64 -DFTL_OS_LINUX, or those of another target"
+#endif
 
 #include <csetjmp>
 #include <setjmp.h>
