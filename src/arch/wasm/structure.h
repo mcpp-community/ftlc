@@ -2,13 +2,8 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
+#include "config.h"
 #include "ir/ir.h"
-
-#if defined(FTL_ARCH_WASM) || defined(FTL_CHECKED)
-#define FTL_STRUCTURE 1
-#else
-#define FTL_STRUCTURE 0
-#endif
 
 namespace Ftl::Wasm {
 
