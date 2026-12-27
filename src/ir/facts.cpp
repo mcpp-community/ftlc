@@ -4,7 +4,6 @@
 #include <cstring>
 #include <mutex>
 
-#include "backend/backend.h"
 #include "ir/cfg.h"
 #include "ir/facts.h"
 #include "ir/passes.h"
@@ -267,7 +266,7 @@ void put_at(String& out, u32 line) {
     out += Plugin::json_string(String(file) + ":" + std::to_string(l));
 }
 
-void write(const String& path, const Module& m, int level) {
+void write(const String& path, const Module& m, int level, CodeSize (*code_size)(const Function&)) {
     Guard lock(mu);
     usize n = m.funcs.size();
     UnorderedMap<const Function*, usize> pos;
@@ -320,7 +319,7 @@ void write(const String& path, const Module& m, int level) {
         out += f.is_runtime ? ", \"runtime\": true" : ", \"runtime\": false";
         if (auto it = ir_before.find(&f); it != ir_before.end())
             out += ", \"ir_before\": " + std::to_string(it->second);
-        Backend::Executable::CodeFacts code = Backend::Executable::code_facts(f);
+        CodeSize code = code_size(f);
         out += ", \"ir_after\": " + std::to_string(r.ir_after) + ", \"code_bytes\": " + std::to_string(code.bytes)
             + ", \"frame_bytes\": " + std::to_string(code.frame) + ", \"spill_slots\": " + std::to_string(code.spills);
         out += ",\n  \"inlined\": [";

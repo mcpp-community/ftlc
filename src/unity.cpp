@@ -94,6 +94,7 @@
 #include "ir/reassoc.cpp"
 #include "ir/unswitch.cpp"
 #include "ir/profile.cpp"
+#include "backend/backend.cpp"
 #if FTL_STRUCTURE
 #include "backend/flowgraph.cpp"
 #include "arch/wasm/structure.cpp"
@@ -121,7 +122,7 @@
 #include "os/dwarf.cpp"
 #include "os/macos/macho.cpp"
 #endif
-#include "driver/facts.cpp"
+#include "ir/facts.cpp"
 #include "front/include_expand.cpp"
 #include "front/intrinsic_macros.cpp"
 #include "driver/vscode.cpp"

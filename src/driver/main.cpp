@@ -2767,10 +2767,6 @@ const Ftl::Plugin::Program& typed_view(const Ftl::Program& prog) {
     return prog.view ? *prog.view : none;
 }
 
-namespace Ftl::Backend {
-FuncCodeCache* func_code_cache = nullptr;
-}
-
 struct CacheSession {
     Ftl::Backend::FuncCodeCache funcs;
     String pack;
@@ -3355,7 +3351,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     IR::optimize(mod, opt.opt_level, opt.emit_ir ? nullptr : &exe);
     if (exe.memo_on && memo.verify)
         std::fprintf(stderr, "ftlc: runtime memo: %zu functions verified\n", memo.hits.load());
-    if (facts) IR::Facts::write(opt.facts, mod, opt.opt_level);
+    if (facts)
+        IR::Facts::write(opt.facts, mod, opt.opt_level, [](const IR::Function& f) {
+            auto code = Backend::Executable::code_facts(f);
+            return IR::Facts::CodeSize{code.bytes, code.frame, code.spills};
+        });
     if (inline_notes) report_inline_notes(prog, IR::take_inline_notes());
     for (const IR::Function* f : mod.funcs)
         if (u64 at = f->asm_impossible_at)

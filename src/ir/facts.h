@@ -20,6 +20,10 @@ void vectorized(const Function& f, const Block* header, const char* how);
 void not_vectorized(const Function& f, const Block* header, const char* by, const char* why, const Inst* at);
 void optimized(const Module& m, const Function& f);
 void begin(const Module& m);
-void write(const String& path, const Module& m, int level);
+// The back end measures a function's machine code; the driver passes its measure in.
+struct CodeSize {
+    u32 bytes, frame, spills;
+};
+void write(const String& path, const Module& m, int level, CodeSize (*code_size)(const Function&));
 
 }
