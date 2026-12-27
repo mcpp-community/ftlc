@@ -420,7 +420,7 @@ void Parser::note_fn_view(Func* f, u32 sym, SrcLoc loc, bool first) {
     note_fn_place(sym, loc);
     if (!view_filter_ || !cxx() || f->cls || in_runtime() || f->runtime || ((f->extern_c || f->c_linkage) && !decl_internal_)) return;
     if (first && (depth() != 0 || class_body_depth_ || cur_class_)) return;
-    if (module_exports_) {
+    if (module_state_.exports) {
         tu_view_decls_[f].push_back({view_all, 0});
         return;
     }
@@ -716,12 +716,15 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
     }
     if (f) set_defaults(f, params), tu_funcs_.insert(f), note_fn_view(f, name, loc);
     else if (f = make(); block_fn_decl_ && cxx() && !in_runtime() && !f->extern_c && !lib_set) {
+        if (u32 owner = module_owner()) attached_.emplace(f, owner);
         unit_hidden_funcs_[name].push_back(f);
         return f;
     }
     if (tu_main_lines_ && cxx() && depth() == 0 && !cur_class_ && !in_runtime() && !collecting_ && !force_global_
         && in_tu_main(loc) && !in_group_header(loc))
         tu_main_funcs_.push_back({name, f});
+    if (module_state_.exporting) exported_.insert(f);
+    if (u32 owner = module_owner()) attached_.emplace(f, owner);
     f->hides_rt = lib_set;
     if (!lx_.asm_labels.empty() || f->extern_c || (unit_langs_ && f->c_linkage == 1)) [[unlikely]] {
         u32 label = asm_label(name, loc);
@@ -2688,6 +2691,7 @@ bool Parser::operands_better(Func* x, Func* y, Expr* l, Expr* r) {
 }
 
 Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
+    InModule context(*this, pos, f->runtime);  // [basic.lookup]: the names where it was declared
     SavedState st = save();
     SavedSite sv = enter_site(f->is_ctor ? Site::Ctor : Site::Call, st.pos, use);
     push_floor_scope();

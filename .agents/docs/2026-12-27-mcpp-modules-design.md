@@ -1,139 +1,140 @@
-# FTLC 迁移到 mcpp + C++ Modules：设计方案
+# Migrating FTLC to mcpp + C++ Modules: design
 
-**日期：** 2026-12-27 · **状态：** 实施中 · **基线：** `9100b97`（FTLC 0.4.25）
-**配套：** [实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · [FTLC 模块支持验证补丁](2026-12-27-ftlc-module-spike.patch)
+**Date:** 2026-12-27 · **Status:** in progress · **Baseline:** `9100b97` (FTLC 0.4.25)
+**Companions:** [implementation plan](2026-12-27-mcpp-modules-implementation-plan.md) · [spike patch for module support in FTLC](2026-12-27-ftlc-module-spike.patch)
 
-## 0. 要点
+## 0. Key points
 
-1. **三个阶段：** ① FTLC 支持具名模块；② FTLC 源码迁移到 C++ Modules + mcpp；③ mcpp + FTLC + C++ Modules 自举。
-2. **FTLC 作为 mcpp 的自定义工具链**（`[toolchain] default = { path = ... }`），实测可行，只缺驱动层的少量选项。
-3. **同一套源码也由 GCC / LLVM 经 mcpp 原生构建**，负责合规校验、IDE 和从零引导。
-4. **头文件全部换成模块**，唯一例外是公开插件 API 的注册宏头。
-5. **宏尽量换成 `constexpr` / `consteval`**；生成枚举值或结构体成员的 X-macro 限定在单个模块单元内。
-6. **验收靠差分**：同一后端下，新旧编译器对同一批输入的输出必须逐字节一致。
+1. **Three stages:** (1) FTLC supports named modules; (2) FTLC's sources move to C++ Modules + mcpp; (3) mcpp + FTLC + C++ Modules self-host.
+2. **FTLC is a custom mcpp toolchain** (`[toolchain] default = { path = ... }`). Measured to work; only a few driver options are missing.
+3. **The same sources are also built natively by GCC / LLVM through mcpp**, for conformance checking, IDE support and bootstrapping from nothing.
+4. **All headers become modules.** The one exception is the registration macro header of the public plugin API.
+5. **Macros become `constexpr` / `consteval` where possible.** X-macros that generate enumerators or struct members stay within a single module unit.
+6. **Acceptance is differential:** with the same backend, the old and new compilers must produce byte-identical output for the same inputs.
 
-## 1. 需求与验收指标
+## 1. Requirements and targets
 
-| 编号 | 需求 |
+| ID | Requirement |
 |---|---|
-| R1 | 用 mcpp 构建（允许 `build.mcpp`），GCC 16.1 或 LLVM 23 |
-| R2 | 项目头文件换成 C++ Modules |
-| R3 | 项目里的宏尽量换成 `constexpr` 变量或函数 |
-| R4 | 保持 FTLC 的构建速度 |
+| R1 | Build with mcpp (`build.mcpp` allowed), GCC 16.1 or LLVM 23 |
+| R2 | Project headers become C++ Modules |
+| R3 | Project macros become `constexpr` variables or functions where possible |
+| R4 | Keep FTLC's build speed |
 
-R4 有两种读法，本方案两项都当硬指标：FTLC **作为编译器**的速度，以及**构建 FTLC 本身**的耗时。
+R4 can be read two ways, and both are hard targets here: the speed of FTLC **as a compiler**, and the time to **build FTLC itself**.
 
-| 指标 | 现状实测（本机 32 核） | 目标 |
+| Metric | Measured now (32 local cores) | Target |
 |---|---|---|
-| FTLC 编译自身 | 2.6–2.7 s | ≤ 基线 × 1.10（FTLC 工具链全量构建） |
-| 发布版编译用户程序 | `iostream`+`map` 小程序中位 14 ms | ≤ 基线 × 1.05 |
-| GCC / LLVM 全量构建（unity，经 mcpp） | GCC `-O2` 4 分 59 秒；LLVM 2 分 27 秒 | 不慢于现状 |
-| GCC / LLVM 改一个实现单元 | 等于全量 | 只重编该单元再链接 |
+| FTLC compiling itself | 2.6–2.7 s | ≤ baseline × 1.10 (full build with the FTLC toolchain) |
+| Release build compiling user programs | median 14 ms for a small `iostream`+`map` program | ≤ baseline × 1.05 |
+| GCC / LLVM full build (unity, through mcpp) | GCC `-O2` 4 min 59 s; LLVM 2 min 27 s | no slower than now |
+| GCC / LLVM change to one implementation unit | same as a full build | recompile that unit and relink |
 
-模块化之后两种工具链的实际耗时**尚未测量**，试点任务里给第一个数字。GCC / LLVM 达不到 FTLC 的秒级速度，秒级指标只由 FTLC 承担。
+The actual times with modules under the two toolchains are **not measured yet**; the pilot task gives the first numbers. GCC / LLVM cannot reach FTLC's few-second builds, so the second-level targets apply to FTLC only.
 
-**非目标：** 改编译器优化；模块化 `src/rt`（它是用户程序的标准库，作为数据嵌入，其宏属于语言标准）；与 GCC / Clang 的 BMI 互通。
+**Non-goals:** changing the optimizer; making `src/rt` modular (it is the standard library of user programs, embedded as data, and its macros belong to the language standard); BMI interoperability with GCC / Clang.
 
-## 2. 现状（实测）
+## 2. Current state (measured)
 
-| 项目 | 事实 |
+| Item | Fact |
 |---|---|
-| 构建 | 单一翻译单元 `src/unity.cpp`；先跑代码生成器 `mkembed`、`mkimage` |
-| 自举 | `stage2 == stage3`；按 `docs/build.md` 可复现官方 SHA-256 |
-| 模块 | 只认 `import std;` / `import std.compat;`：文本扫描后纳入全部标准库头 |
-| 多文件编译 | 合并成一条 token 流，用 `__ftl_tu_end` 分隔，单元结束时撤销该单元的局部名字；宏按文件隔离，**头文件声明会跨单元泄漏** |
-| 自包含性 | 102 个 `.cpp` 中只有 39 个能单独通过 GCC 语法检查 |
-| 被其他文件调用的内部链接函数 | 1558 个：`Parser` 成员 1074、其中的 lambda 与 `FuncGen` 的 lambda 202、`FuncGen` 成员 20、其他匿名命名空间实体 127、其他 lambda 119、`static` 函数 16 |
-| 匿名命名空间的头文件 | 5 个：`parser_impl.h`、`ir/util.h`、`isa.h`、`isa_bits.h`、`diag_state.h` |
-| `#define`（不含 `src/rt`） | 100 处 |
-| `.cpp` 互相 `#include` | 例如 `lexer → preprocess → lexer_raw → predef → plugin` |
-| 宿主编译器相关性 | GCC 编出的 `ftlc` 与自举版输出一致；LLVM 编出的在训练样本上 101/102 一致（`containers.cpp -O3` 不同），第二代收敛 |
+| Build | One translation unit, `src/unity.cpp`; the generators `mkembed` and `mkimage` run first |
+| Self-hosting | `stage2 == stage3`; `docs/build.md` reproduces the official SHA-256 |
+| Modules | Only `import std;` / `import std.compat;`: found by a text scan, after which all standard library headers are included |
+| Multiple files | Merged into one token stream separated by `__ftl_tu_end`; a unit's local names are undone at its end; macros are isolated per file, but **declarations from headers leak across units** |
+| Self-containment | 39 of 102 `.cpp` files pass a GCC syntax check on their own |
+| Internal-linkage functions called from other files | 1558: `Parser` members 1074, lambdas in them and in `FuncGen` 202, `FuncGen` members 20, other anonymous-namespace entities 127, other lambdas 119, `static` functions 16 |
+| Headers with anonymous namespaces | 5: `parser_impl.h`, `ir/util.h`, `isa.h`, `isa_bits.h`, `diag_state.h` |
+| `#define` (without `src/rt`) | 100 |
+| `.cpp` files that `#include` each other | for example `lexer → preprocess → lexer_raw → predef → plugin` |
+| Dependence on the host compiler | An `ftlc` built by GCC matches the self-hosted one; one built by LLVM matches on 101/102 training samples (`containers.cpp -O3` differs) and the second generation converges |
 
-`Parser` 和 `FuncGen` 写在匿名命名空间里，是 1558 个里 1296 个的成因，改法很小；其余约 260 个要逐个核对、补声明。
+`Parser` and `FuncGen` live in an anonymous namespace, which causes 1296 of the 1558; the change is small. The remaining ~260 need checking and declarations one by one.
 
-## 3. 总体架构
+## 3. Architecture
 
 ```
-              同一套模块源码 src/**/*.cppm, *.cpp  +  mcpp.toml
+              one set of module sources src/**/*.cppm, *.cpp  +  mcpp.toml
         ┌────────────────────────┴────────────────────────┐
-  FTLC 作 mcpp 自定义工具链                        GCC 16.1 / LLVM 23
-  -c 解析检查，链接时整程序编译                    原生模块构建
-  发布二进制与自举（阶段 3）                       合规校验 / clangd / 引导
+  FTLC as a custom mcpp toolchain                 GCC 16.1 / LLVM 23
+  -c parses and checks, the link compiles         native module builds
+  the whole program                               conformance / clangd / bootstrap
+  release binaries and self-hosting (stage 3)
         └────────────────────────┬────────────────────────┘
-                差分验证：同后端新旧输出逐字节一致
+          differential check: same backend, old and new output byte-identical
 ```
 
-### 3.1 FTLC 作 mcpp 工具链
+### 3.1 FTLC as an mcpp toolchain
 
-工具链目录：
+Toolchain directory:
 
 ```
-<tree>/bin/g++, gcc                     → ftlc（按程序名进入 GCC 驱动身份）
-<tree>/include/c++/16.2.0/bits/std.cc   内容为 `export module std;`
+<tree>/bin/g++, gcc                     → ftlc (takes the GCC driver identity from the program name)
+<tree>/include/c++/16.2.0/bits/std.cc   contains `export module std;`
 ```
 
-用法：`[toolchain] default = { path = "<tree>" }` 或环境变量 `MCPP_TOOLCHAIN=path:<tree>`。
+Use: `[toolchain] default = { path = "<tree>" }` or the environment variable `MCPP_TOOLCHAIN=path:<tree>`.
 
-已实现并实测：模块工程经 mcpp 构建 0.5 s、增量约 0.25 s；FTLC 自身（unity）经 mcpp 用 FTLC 构建约 5 s，产物与基线输出 103/103 一致、自编译耗时 0.99×。需要补的都在驱动层：
+Implemented and measured: a module project builds through mcpp in 0.5 s, about 0.25 s incrementally; FTLC itself (unity) builds through mcpp with FTLC in about 5 s, its output matches the baseline 103/103 and it compiles itself in 0.99× the time. What is missing is all in the driver:
 
-| mcpp 的调用 | FTLC 现状 | 处理 |
+| What mcpp runs | FTLC today | Change |
 |---|---|---|
-| `--version` 首行须含 `g++` / `gcc` | `ftlc 0.4.25` | 以 `g++` 名调用时改答 |
-| `-dumpmachine` | 答 `x86_64-linux-gnu`，mcpp 随之要求内核头和 glibc | 以 `g++` 名调用时答 `x86_64-linux-musl` |
-| `-print-sysroot`、`-isysroot`、`-dumpdir`、`-dumpbase`、`-gsplit-dwarf` | 拒绝 | 接受 |
-| 链接时的 `-B`、`-static-libstdc++`、`-Wl,-rpath` 等 | 拒绝 | 接受并忽略 |
-| `-fmodules` | 拒绝 | 开启模块支持 |
-| `-###`、`-shared` 能力探测 | 拒绝 | 保持拒绝，mcpp 自动退化 |
-| `-fdeps-*` 扫描 | 只写空规则 | 写出 `provides` / `requires` |
-| `-idirafter` 目录 | 盖过内置头（mcpp 借它传 glibc 头） | 排到内置头之后，与 GCC 一致 |
+| The first line of `--version` must contain `g++` / `gcc` | `ftlc 0.4.25` | Answer differently when invoked as `g++` |
+| `-dumpmachine` | says `x86_64-linux-gnu`, so mcpp then asks for kernel headers and glibc | say `x86_64-linux-musl` when invoked as `g++` |
+| `-print-sysroot`, `-isysroot`, `-dumpdir`, `-dumpbase`, `-gsplit-dwarf` | rejected | accept |
+| `-B`, `-static-libstdc++`, `-Wl,-rpath` and the like at link time | rejected | accept and ignore |
+| `-fmodules` | rejected | enables module support |
+| `-###`, `-shared` capability probes | rejected | keep rejecting; mcpp falls back |
+| `-fdeps-*` scanning | writes an empty rule only | write `provides` / `requires` |
+| `-idirafter` directories | shadow the built-in headers (mcpp passes glibc headers this way) | search after the built-in headers, as GCC does |
 
-身份只由程序名决定；以 `ftlc` 调用时行为不变。
+The identity depends on the program name alone; invoked as `ftlc`, behaviour does not change.
 
-### 3.2 分离编译（已实现）
+### 3.2 Separate compilation (implemented)
 
-FTLC 的 `-c` 目标文件本来就不含机器码，而是一份**单元记录**（源文件、选项、头文件摘要、定义与未定义的符号），链接时把全部单元一起整程序编译。模块直接套用这个模型：
+An object from FTLC's `-c` never held machine code. It is a **unit record** (source file, options, header digests, defined and undefined symbols), and the link compiles all units together as one program. Modules reuse this model:
 
-- **BMI 就是接口单元的单元记录**，写到 mapper 指定处或 `gcm.cache/<模块名>.gcm`。
-- **`-c` 导入方**：读入所导入接口的记录，排在本单元前面一起解析；只为本单元写记录。
-- **链接**：按模块依赖对单元排序，整程序编译。每个单元只编一次代码。
-- **静态库**：记录里把 `module:名字` 记作定义或未定义符号，成员选择自然跟随导入关系。
+- **A BMI is the unit record of an interface unit**, written where the mapper says or to `gcm.cache/<module>.gcm`.
+- **`-c` of an importer** reads the records of the imported interfaces and parses them before the unit; it writes a record for this unit only.
+- **The link** orders the units by module dependency and compiles the whole program. Each unit is code-generated once.
+- **Static libraries:** records note `module:name` as a defined or undefined symbol, so member selection follows the imports.
 
-优化质量和链接耗时与现有的整程序编译相同。代价只在 `-c`：每个单元要重新解析它的导入闭包。
+Optimization quality and link time are those of today's whole-program compile. The cost is only in `-c`: every unit reparses its import closure.
 
-### 3.3 GCC / LLVM 后端
+### 3.3 GCC / LLVM backends
 
-`build.mcpp` 做四件事：
+`build.mcpp` does four things:
 
-1. 用 host tool `mkembed`、`mkimage`（`mcpp::dep_bin`）生成嵌入数据。
-2. 生成配置模块 `ftlc.config`（§6）。
-3. 按目标架构和系统选择源文件。
-4. 设置链接形态（`x86_64-linux-musl` 静态）。
+1. Generates the embedded data with the host tools `mkembed` and `mkimage` (`mcpp::dep_bin`).
+2. Generates the configuration module `ftlc.config` (§6).
+3. Selects sources by target architecture and system.
+4. Sets the link form (`x86_64-linux-musl`, static).
 
-`release` 配置开 `lto = true`，补回拆单元后丢失的跨单元内联。打包版 GCC 是否带 LTO 插件需确认。
+The `release` profile sets `lto = true` to recover the cross-unit inlining lost by splitting units. Whether the packaged GCC ships the LTO plugin needs checking.
 
-`mkimage` 依赖 `ftlc.base` 和 `ftlc.lex`，这两个模块要能被 host tool 包单独引用。mcpp 包的 `main` 可以指向包目录外的相对路径（单文件已验证，通配符待验证）。
+`mkimage` depends on `ftlc.base` and `ftlc.lex`, so the host tool package must be able to use these two modules on their own. The `main` of an mcpp package can name a relative path outside the package directory (verified for a single file; globs not yet verified).
 
-### 3.4 引导链
+### 3.4 Bootstrap chain
 
 ```
-GCC/LLVM ──mcpp──> ftlc ──mcpp + ftlc 工具链──> stage2 ──同样──> stage3     要求 stage2 == stage3
+GCC/LLVM ──mcpp──> ftlc ──mcpp + ftlc toolchain──> stage2 ──again──> stage3     requires stage2 == stage3
 ```
 
-不依赖任何预编译二进制。今天已验证：GCC 编出的编译器再编 FTLC，与自举的 `stage2` 逐字节一致。日常开发可用固定版本的发布二进制当种子。
+No prebuilt binary is needed. Verified today: a compiler built by GCC builds FTLC to the same bytes as the self-hosted `stage2`. For daily work a pinned release binary can serve as the seed.
 
-## 4. 模块划分
+## 4. Module layout
 
-| 模块 | 内容 | 规模（行） | 依赖 |
+| Module | Contents | Size (lines) | Depends on |
 |---|---|---|---|
-| `ftlc.config` | 生成：目标、开关、摘要 | 生成 | 无 |
-| `ftlc.base` | `support/*`、`targets.h`、`version.h` | 5.6k | config |
+| `ftlc.config` | generated: target, switches, digests | generated | none |
+| `ftlc.base` | `support/*`, `targets.h`, `version.h` | 5.6k | config |
 | `ftlc.x64enc` | `arch/x64/x64_asm.h` | 0.6k | base |
-| `ftlc.lex` | 词法、预处理、预定义、libimage、插件注册与 API、`hooks.h`、`intarith.h` | 12.6k | base |
-| `ftlc.ir` | `ir/*`（不含 lower）、`isa_bits.h`、`facts` | 39.7k | base, lex |
-| `ftlc.front` | parser、sema、诊断、lint、插件桥接、`att_asm`、`include_report` | 91.9k | base, lex, x64enc, ir |
-| `ftlc.lower` | `ir/lower`、`host_names` | 3.4k | front, ir |
-| `ftlc.codegen` | `backend/`、`arch/`、`os/` | 20.2k | ir, front, x64enc |
-| `ftlc.driver` | `driver/*`、`main`、生成的嵌入数据 | 5.9k | 全部 |
+| `ftlc.lex` | lexing, preprocessing, predefines, libimage, plugin registry and API, `hooks.h`, `intarith.h` | 12.6k | base |
+| `ftlc.ir` | `ir/*` (without lower), `isa_bits.h`, `facts` | 39.7k | base, lex |
+| `ftlc.front` | parser, sema, diagnostics, lint, plugin bridge, `att_asm`, `include_report` | 91.9k | base, lex, x64enc, ir |
+| `ftlc.lower` | `ir/lower`, `host_names` | 3.4k | front, ir |
+| `ftlc.codegen` | `backend/`, `arch/`, `os/` | 20.2k | ir, front, x64enc |
+| `ftlc.driver` | `driver/*`, `main`, generated embedded data | 5.9k | all |
 
 ```
 base ─┬─> x64enc ───────────────┐
@@ -141,76 +142,76 @@ base ─┬─> x64enc ───────────────┐
                                 └─> codegen ─┴─> driver
 ```
 
-按层分大模块，而不是一个文件一个模块：`Parser` 一个类的方法分布在 20 多个 `.cpp` 里，只能是“一个内部分区声明类，多个实现单元定义方法”。
+Modules follow the layers rather than one module per file: the methods of the single class `Parser` are spread over more than 20 `.cpp` files, so it has to be "one internal partition declares the class, several implementation units define the methods".
 
-**要先消除的反向依赖**（由调用图和 include 图得出；类型和变量依赖未覆盖，以编译为准）：
+**Reverse dependencies to remove first** (from the call and include graphs; type and variable dependencies are not covered, the compiler decides):
 
-| 反向依赖 | 处理 |
+| Reverse dependency | Treatment |
 |---|---|
-| lex → front：`hook_name`、`int_op`，`preprocess.cpp` 包含 `ast.h` | `hooks.h`、`intarith.h` 归入 lex；核查 `ast.h` 的用途 |
-| front → codegen：`att_asm.cpp` 用 `x64_asm.h` | 独立为 `ftlc.x64enc` |
-| ir → codegen：`driver/facts.cpp` 调 `code_facts` | 拆分 facts，机器码部分归 codegen |
-| ir → codegen：`ir/pipeline.cpp` 包含 `arch/wasm/structure.h` | 改为由 codegen 注入的接口 |
+| lex → front: `hook_name`, `int_op`, `preprocess.cpp` includes `ast.h` | move `hooks.h`, `intarith.h` into lex; check what `ast.h` is used for |
+| front → codegen: `att_asm.cpp` uses `x64_asm.h` | make it a module of its own, `ftlc.x64enc` |
+| ir → codegen: `driver/facts.cpp` calls `code_facts` | split facts; the machine-code part goes to codegen |
+| ir → codegen: `ir/pipeline.cpp` includes `arch/wasm/structure.h` | replace with an interface that codegen injects |
 
-## 5. 源码规范
+## 5. Source conventions
 
-### 5.1 三种单元
+### 5.1 Three kinds of unit
 
 ```cpp
-// ① 主接口 front/front.cppm
+// (1) primary interface front/front.cppm
 export module ftlc.front;
 export import :ast;
 export import :lexer_setup;
 
-// ② 分区（原头文件）front/ast.cppm；不导出的内部分区写 module ftlc.front:parser_impl;
+// (2) partition (a former header) front/ast.cppm; an internal partition says module ftlc.front:parser_impl;
 module;
-#include <cerrno>                 // 只有需要宏的头放在全局模块片段
+#include <cerrno>                 // only headers needed for macros go into the global module fragment
 export module ftlc.front:ast;
 import std;
 import ftlc.base;
 export namespace Ftl { struct Type; /* … */ }
 
-// ③ 实现单元（原 .cpp，文件名不变）front/sema_deduce.cpp
+// (3) implementation unit (the former .cpp, same file name) front/sema_deduce.cpp
 module ftlc.front;
 import :parser_impl;
 import std;
 namespace Ftl { /* … */ }
 ```
 
-单文件叶子模块按 mcpp 惯例写成一个 `.cppm` 加 `module :private;`。
+A single-file leaf module is written the mcpp way, as one `.cppm` with `module :private;`.
 
-### 5.2 实测约束
+### 5.2 Measured constraints
 
-| 写法 | GCC 16.1 | LLVM 23.1.6 | 规则 |
+| Construct | GCC 16.1 | LLVM 23.1.6 | Rule |
 |---|---|---|---|
-| `#if` 里写 `module` 声明 | 接受 | **拒绝** | 模块声明一律无条件 |
-| `module :private;`（经 mcpp） | 可用（mcpp 拆成独立单元） | 可用 | 只用于单单元模块 |
-| 同上，且接口部分有 `#include`/`#define` | **失败**（`module already declared`） | 可用 | 私有片段之前不写预处理指令 |
-| 导出的内联函数引用匿名命名空间实体 | 报错 | 警告 | 接口和模板不用 TU 局部实体 |
-| 跨模块前向声明后定义 | 报错 | 报错 | 前向声明只在模块内 |
-| `export extern "C++"` | 可用 | 可用 | 过渡期使用，实体仍属全局模块 |
+| A `module` declaration inside `#if` | accepted | **rejected** | module declarations are unconditional |
+| `module :private;` (through mcpp) | works (mcpp splits it into its own unit) | works | only for single-unit modules |
+| Same, with `#include`/`#define` in the interface part | **fails** (`module already declared`) | works | no preprocessor directives before the private fragment |
+| Exported inline function referring to an anonymous-namespace entity | error | warning | interfaces and templates use no TU-local entities |
+| Forward declaration in one module, definition in another | error | error | forward declarations stay within a module |
+| `export extern "C++"` | works | works | used during the transition; the entities stay in the global module |
 
-此外，带分区或实现单元的模块按语言规则不能使用私有片段。
+In addition, the language forbids a private fragment in a module with partitions or implementation units.
 
-### 5.3 其他
+### 5.3 Other
 
-- 保留目录和主文件名（`front/ast.h` → `front/ast.cppm`），让 git 能识别改名。
-- 默认 `import std;`。FTLC 实测它与按需 `#include` 耗时相同（101 单元：0.39 s 对 0.39 s）。
-- `errno`、`INT_MAX`、`assert` 这类宏仍需在全局模块片段里 `#include`。FTLC 的 `import std;` 会泄漏宏，漏写只有 GCC/LLVM 能发现。
-- 生成的 `runtime_embed.cpp`、`libimage_embed.cpp` 改为由生成器写出 `module ftlc.driver;` 开头。
+- Keep directories and main file names (`front/ast.h` → `front/ast.cppm`) so git sees renames.
+- `import std;` by default. Measured: it takes FTLC the same time as including on demand (101 units: 0.39 s and 0.39 s).
+- Macros such as `errno`, `INT_MAX` and `assert` still need an `#include` in the global module fragment. FTLC's `import std;` leaks macros, so only GCC/LLVM notice a missing one.
+- The generators write `module ftlc.driver;` at the top of `runtime_embed.cpp` and `libimage_embed.cpp`.
 
-## 6. 宏治理
+## 6. Macros
 
-| 类别 | 数量 | 替换方式 |
+| Kind | Count | Replacement |
 |---|---|---|
-| 函数式表达式（多为操作码位集合，如 `FTL_COMM(b)`） | 44 | `consteval` 函数 + `inline constexpr` 变量 |
-| 常量 | 4 | `inline constexpr` |
-| 目标与配置开关（`FTL_ARCH_*`、`FTL_OS_*`、`FTL_CHECKED` 等） | 定义 7，条件引用约 135 | `ftlc.config` + `if constexpr`；无法跨目标编译的分支改为按目标选源文件 |
-| X-macro 及辅助（关键字、符号、hook、IR 操作码、告警、状态字段） | 约 40 | 纯数据表改 `constexpr` 数组；生成枚举值的保留在单元内；生成结构体成员的（`FTL_SAVED_STATE` 等）改为结构体 |
-| 插件注册（`FTLC_PLUGIN` 及记号拼接，依赖 `__COUNTER__`） | 4 | 保留，作为唯一的宏头 |
+| Function-like expressions (mostly opcode bit sets such as `FTL_COMM(b)`) | 44 | `consteval` function + `inline constexpr` variable |
+| Constants | 4 | `inline constexpr` |
+| Target and configuration switches (`FTL_ARCH_*`, `FTL_OS_*`, `FTL_CHECKED` …) | 7 definitions, about 135 conditional uses | `ftlc.config` + `if constexpr`; branches that cannot compile on every target become per-target source files |
+| X-macros and helpers (keywords, symbols, hooks, IR opcodes, warnings, state fields) | about 40 | plain data tables become `constexpr` arrays; those generating enumerators stay within one unit; those generating struct members (`FTL_SAVED_STATE` …) become structs |
+| Plugin registration (`FTLC_PLUGIN` and token pasting, relies on `__COUNTER__`) | 4 | kept, as the only macro header |
 
 ```cpp
-// 生成的 ftlc.config
+// generated ftlc.config
 export module ftlc.config;
 export namespace Ftl::config {
     enum class Arch { X64, A64, Wasm32, Wasm64 };
@@ -220,67 +221,67 @@ export namespace Ftl::config {
 }
 ```
 
-`FTL_CHECKED` 占条件引用的 51 处，并且 `codegen_check.h` 是在 `class FuncGen` 体内 `#include` 的，需要改成基类或成员对象。改之前先确认 checked 构建现在能编过（本次未试）。
+`FTL_CHECKED` accounts for 51 of the conditional uses, and `codegen_check.h` is included inside the body of `class FuncGen`, so it has to become a base class or a member. Check first that the checked build compiles today (not tried this time).
 
-## 7. FTLC 的模块支持（阶段 1）
+## 7. Module support in FTLC (stage 1)
 
-### 7.1 现状
+### 7.1 State
 
-已实现（见 PR）：模块语法、按导入排序、BMI 与 mapper、P1689 扫描、工具链身份。测试在 `tests/cppiso/`（按标准条款分目录）：同一批用例用 FTLC（单命令乱序、逐个 `-c`）、GCC 直接编译、mcpp 配 FTLC / GCC / LLVM 构建，38/38 通过。原型阶段另测过：101 个模块单元与单文件编译耗时无可测差异。
+Implemented (see the PR): module syntax, ordering by imports, BMI and mapper, P1689 scanning, toolchain identity. Tests are in `tests/cppiso/` (one directory per clause of the standard): the same cases are built by FTLC (one command with the units reversed, and `-c` one by one), by GCC directly, and by mcpp with FTLC / GCC / LLVM; 38/38 pass. The prototype also showed that 101 module units compile in the same time as a single file, within measurement.
 
-接口单元的声明在单元结束后保留给后面的单元，因此无需单独处理“导入”的可见性。
+Declarations of an interface unit stay for later units after the unit ends, so the visibility of an "import" needs no separate handling.
 
-### 7.2 两种编译方式
+### 7.2 Two ways to compile
 
-| 方式 | 命令 | 顺序与可见性 |
+| Way | Command | Order and visibility |
 |---|---|---|
-| 整程序 | `ftlc -fmodules a.cppm b.cpp -o x` | 驱动扫描模块声明并拓扑排序；`import` 决定可见性 |
-| 分离 | `g++ -fmodules -c`（mcpp 调用） | 经 BMI / mapper 只加载导入闭包 |
+| Whole program | `ftlc -fmodules a.cppm b.cpp -o x` | the driver scans the module declarations and sorts topologically; `import` decides visibility |
+| Separate | `g++ -fmodules -c` (what mcpp runs) | only the import closure is loaded, through BMIs / the mapper |
 
-### 7.3 开关
+### 7.3 Switch
 
-模块支持由 `-fmodules` 开启（沿用 GCC 的名字，`-fmodules-ts` 同义）。不带开关时行为与现在一致。
+`-fmodules` enables module support (GCC's name; `-fmodules-ts` is the same). Without it, behaviour is what it is today.
 
-### 7.4 语义边界
+### 7.4 Semantic scope
 
-先做**宽松子集**：接受合法的模块程序，不强制 `export` 可见性和模块链接。具体限制：
+A **lenient subset** first: accept valid module programs, without enforcing `export` visibility or module linkage. Limits:
 
-- 未导出的名字，导入方仍可能看到；两个模块的同名未导出实体会冲突。
-- 模块名不进入符号修饰，FTLC 的目标文件不能与 GCC / Clang 跨模块边界混合链接。
-- 模块级动态初始化按链接顺序执行（mcpp 按拓扑序给出链接顺序）。
+- An importer may still see names that are not exported; same-named non-exported entities of two modules clash.
+- Module names are not part of symbol mangling, so FTLC objects cannot be mixed with GCC / Clang ones across a module boundary.
+- Module-level dynamic initialization runs in link order (mcpp passes the link order topologically).
 
-违规代码由 GCC / LLVM 在 CI 里拦截；完整语义另立任务。
+GCC / LLVM in CI catch violations; full semantics is a separate task.
 
-## 8. 验证
+## 8. Verification
 
-| 门 | 内容 |
+| Gate | Content |
 |---|---|
-| G1 差分 | 候选与参照由**同一后端**构建，编译语料（`src/tools/train` 的 102 组、插件示例、冻结的 0.4.25 源码），输出逐字节一致 |
-| G2 不动点 | `stage2 == stage3` |
-| G3 合规 | GCC 16.1 与 LLVM 23 的模块构建都通过 |
-| G4 速度 | §1 的指标，与同机参照比较 |
+| G1 differential | candidate and reference built by the **same backend** compile the corpus (102 sets in `src/tools/train`, the plugin examples, the frozen 0.4.25 sources) to byte-identical output |
+| G2 fixed point | `stage2 == stage3` |
+| G3 conformance | the module build passes with GCC 16.1 and LLVM 23 |
+| G4 speed | the metrics of §1, compared with a reference on the same machine |
 
-参照固定为 `9100b97` 的 unity 构建。`checksums.txt` 不再能作为验收依据：`src/` 下任何改动都会改变内嵌的源码摘要（实测摘要变化不影响编译输出）。
+The reference is the unity build of `9100b97`. `checksums.txt` can no longer serve as acceptance: any change under `src/` changes the digest of the embedded sources (measured: the digest does not affect compile output).
 
-## 9. 风险
+## 9. Risks
 
-| 风险 | 对策 |
+| Risk | Response |
 |---|---|
-| FTLC 模块支持在真实代码上暴露更多问题 | F 完成后先拿 `ftlc.base` 试点，再批量转换 |
-| GCC 16.1 模块缺陷 | 试点同时跑 GCC 和 LLVM；必要时合并分区 |
-| 去掉匿名命名空间、拆单元影响编译器性能 | G4；GCC / LLVM 后端开 LTO，FTLC 实测 |
-| `parser_impl` 分区一改，整个 front 要重编 | 接受；之后可按需拆分 `Parser` |
-| 与上游分叉 | 上游 25 小时发了 4 版，每版改 41–58 个文件；头文件改名后合并必然冲突 |
-| fork 的 `release.yml` 在 push `master` 时发布版本：只改文档会照常发布，改了 `src/` 则校验和失败。fork 目前没有登记任何 workflow，启用 Actions 后生效 | M0-1 先改 |
-| 名称 | `readme.md` 写明 FTLC 是 Rysana 的商标，修改版请换名；对外分发前要处理 |
+| FTLC's module support has more problems on real code | after F, pilot on `ftlc.base` before converting the rest |
+| GCC 16.1 module bugs | run GCC and LLVM in the pilot; merge partitions if necessary |
+| Removing anonymous namespaces and splitting units slows the compiler | G4; LTO for the GCC / LLVM backends, measure for FTLC |
+| Any change to the `parser_impl` partition rebuilds all of front | accept; split `Parser` later if needed |
+| Divergence from upstream | upstream released 4 versions in 25 hours, each touching 41–58 files; after headers are renamed, merges will conflict |
+| The fork's `release.yml` publishes on a push to `master`: a documentation change releases as usual, a change under `src/` fails the checksum. The fork has no registered workflows today; it takes effect once Actions is enabled | M0-1 changes it first |
+| Name | `readme.md` says FTLC is a trademark of Rysana and asks modified versions to use another name; settle this before distributing |
 
-## 10. 默认决策（评审时可推翻）
+## 10. Default decisions (open to change at review)
 
-| 编号 | 问题 | 建议 |
+| ID | Question | Proposal |
 |---|---|---|
-| D-A | 与上游的关系：硬分叉，还是持续跟踪 | 硬分叉（R2 与跟踪基本不兼容）；M1 的清理可以向上游提 |
-| D-B | 发布二进制由哪个后端产出 | FTLC，保留自举和可复现性 |
-| D-C | 种子从哪来 | 默认由 GCC / LLVM 从源码引导；固定版本二进制作为可选加速 |
-| D-D | FTLC 模块支持是否默认开启 | 放在 `-fmodules` 后面 |
-| D-E | 宏的保留范围 | 插件注册宏头 + 生成枚举值的 X-macro |
-| D-F | R4 是否两项指标都要 | 两项都要；若只要编译器速度，F 可以后移 |
+| D-A | Relation to upstream: hard fork, or keep tracking | hard fork (R2 and tracking hardly combine); the cleanups of M1 can be offered upstream |
+| D-B | Which backend produces release binaries | FTLC, keeping self-hosting and reproducibility |
+| D-C | Where the seed comes from | by default GCC / LLVM bootstrap from source; a pinned binary as an optional shortcut |
+| D-D | Is FTLC module support on by default | behind `-fmodules` |
+| D-E | Which macros stay | the plugin registration header and the X-macros that generate enumerators |
+| D-F | Does R4 require both speed metrics | both; if only compiler speed matters, F can move later |

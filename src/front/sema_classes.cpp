@@ -3824,6 +3824,7 @@ Type* Parser::class_body(Type* st, u32 name) {
         if (sd->tmpl || class_body_depth_ > 1) {
             fr.f->lazy = arena().make<LazyBody>(fr.at, fr.params);
             fr.f->friend_of = st;
+            if (module_state_.exports && !in_runtime() && !in_template_code()) module_bodies_.push_back(fr.f);
             continue;
         }
         SavedState s = save();
@@ -4358,6 +4359,7 @@ void Parser::member_tail_rest(Func* f, Vec<Var*>& params, bool listed) {
         || (is_ident(S_try) && (peek(1).kind == Tok::LBrace || peek(1).kind == Tok::Colon))) {
         f->lazy = f->req_pos ? arena().make<LazyBody>(pos_, params) : arena().make<LazyBody>(pos_, std::move(params));
         f->in_class = true;
+        if (module_state_.exports && !in_runtime() && !in_template_code()) module_bodies_.push_back(f);
         skip_method_body();
         accept(Tok::Semi);
         return;
@@ -9318,6 +9320,7 @@ Expr* Parser::field_init_on(const Field& f, Type* cls, Expr* obj, Expr*& seq, Sr
 
 Expr* Parser::field_init(const Field& f, Type* cls) {
     if (f.init || !f.init_pos) return f.init;
+    InModule context(*this, f.init_pos, false);
     SavedState st = save();
     pos_ = f.init_pos;
     no_gt_ = false;

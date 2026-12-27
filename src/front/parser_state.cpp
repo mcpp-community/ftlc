@@ -497,7 +497,8 @@ int Parser::qual_chain_slow(usize k, usize* end, int ns) const {
             type_lookup_ = true;
             const Entry* t = lookup(s);
             type_lookup_ = false;
-            if (t && t->kind == EntryKind::Namespace) e = t;
+            // [basic.lookup.qual]: a class or enumeration that a function hides still names a scope before `::`.
+            if (t && (t->kind == EntryKind::Namespace || (t->kind == EntryKind::Type && !t->rt))) e = t;
             else
                 for (usize i = table_[s].size(); i-- > 0 && e->kind != EntryKind::Namespace;)
                     if (table_[s][i].kind == EntryKind::Namespace) e = &table_[s][i];
@@ -979,10 +980,15 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     if (view_filter_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
         && static_cast<Type*>(p)->is_class())
         tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
+    if (module_state_.exporting && depth() == 0 && class_body_depth_ == 0)
+        exported_here_.insert(u64(cur_ns_) << 32 | sym);
+    // [module.unit]: a using-declaration or an alias attaches nothing; classes and enumerations are marked by tu_tag.
+    if (module_state_.attached() && p && kind != EntryKind::Type && !bringing_ && depth() == 0 && class_body_depth_ == 0)
+        attached_.emplace(p, module_owner());
     if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0) {
         SrcLoc at = loc.line ? loc : peek().loc();
         if ((kind != EntryKind::Namespace || p) && in_tu_main(at)
-            && ((!module_exports_ && kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
+            && ((kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
             tu_local(sym, p, at);
             if (Type* ty = cxx() ? nullptr : kind == EntryKind::Type ? static_cast<Type*>(p)
                                    : kind == EntryKind::Var ? static_cast<Var*>(p)->ty

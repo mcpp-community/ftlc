@@ -1740,6 +1740,7 @@ Var* Parser::outer_var(u32 sym, u32 ns, Type* ty, bool tls, bool is_const, SrcLo
         g->undefined = undef;
         g->data.assign(ty->size, 0);
         prog_.globals.push_back(g);
+        if (u32 owner = !hide ? module_owner() : 0) attached_.emplace(g, owner);
     }
     if (hide) return unit_hidden_vars_[u64{ns} << 32 | sym] = g;
     if (sym >= table_.size()) table_.resize(sym + 64);

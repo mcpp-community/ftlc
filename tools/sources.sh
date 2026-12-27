@@ -4,9 +4,9 @@
 # top directory; run the compiler there.
 cd "$(dirname "$0")/.." || exit 1
 case ${1-} in
-    '') find src -name '*.cpp' -o -name '*.cppm' | grep -v '^src/tools/' ;;
+    '') find src modules -name '*.cpp' -o -name '*.cppm' | grep -v '^src/tools/' ;;
     lex)
-        find src/ext/sys src/support src/lex -name '*.cpp' -o -name '*.cppm'
+        find modules/sys src/support src/lex -name '*.cpp' -o -name '*.cppm'
         printf '%s\n' src/ftlc.base.cppm src/ftlc.lex.cppm src/targets.cppm src/plugin/plugin.cppm \
             src/plugin/plugin.cpp
         ;;

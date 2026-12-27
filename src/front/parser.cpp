@@ -1518,6 +1518,10 @@ void Parser::end_translation_unit() {
             if (k->is_ctor) any = true, used |= k->body || k->referenced || k->queued;
         return !any || used;
     };
+    // The unit's internal names go away below, so parse the bodies an importer may still need.
+    for (Func* f : module_bodies_)
+        if (!f->body && !f->queued && f->lazy) f->queued = true, lazy_queue_.push_back(f);
+    module_bodies_.clear();
     drain_lazy();
     unit_weak_end();
     for (usize i = unit_member_defs_ ? 0 : poly_unit_start_; i < poly_classes_.size(); ++i)
@@ -1567,6 +1571,8 @@ void Parser::end_translation_unit() {
             if (st[i].depth == 0 && st[i].p == p) {
                 Func* kept = nullptr;
                 bool fn = st[i].kind == EntryKind::Func;
+                if (!fn && st[i].kind != EntryKind::Var && !(st[i].ns && nss_[st[i].ns].sym == 0))
+                    record_name(sym, st[i]);
                 if (fn || st[i].kind == EntryKind::Template) {
                     Func** tail = &kept;
                     for (Func* f = fn ? static_cast<Func*>(p) : static_cast<TemplateDef*>(p)->plain; f; f = f->next_overload)
@@ -1579,8 +1585,12 @@ void Parser::end_translation_unit() {
                 break;
             }
     }
-    if (module_exports_) unit_undo_.clear();  // an interface unit keeps what it declared
-    else undo_unit_edits(unit_undo_);
+    if (!module_state_.unit.empty())
+        for (const UnitUndo& u : unit_undo_)
+            if (u.kind == UnitEdit::Entry || u.kind == UnitEdit::Var)
+                for (const Entry& e : table_[u.key])
+                    if (e.depth == 0 && e.ns == u.bits && e.p == u.p) record_name(u.key, e);
+    undo_unit_edits(unit_undo_);
     if (group_end) undo_unit_edits(group_undo_);
     for (const HdrExtern& h : tu_hdr_externs_)
         if (!any_of(table_[h.sym], [&](const Entry& e) {
@@ -1588,12 +1598,14 @@ void Parser::end_translation_unit() {
             }))
             outer_var(h.sym, h.ns, h.ty, h.tls, h.is_const, SrcLoc{}, true);
     tu_hdr_externs_.clear();
-    if (module_exports_) tu_tags_.clear();
     for (auto& [key, t] : tu_tags_) {
         if (auto it = tags_.find(key); it != tags_.end() && it->second == t) tags_.erase(it);
+        if (ModuleNames* m = module_record(); m && !imported_.contains(t))
+            m->tags.push_back({key, t, exported_.contains(t)});
+        if (imported_.contains(t)) continue;
         auto p = tu_tag_pos_.find(t);
         usize at = p != tu_tag_pos_.end() ? p->second : SIZE_MAX;
-        auto [prev, fresh] = tu_prev_tags_.try_emplace(key, TuTag{t, at});
+        auto [prev, fresh] = tu_prev_tags_.try_emplace(merge_key(key, owner_of(t)), TuTag{t, at});
         if (!fresh && prev->second.t == t && prev->second.pos == SIZE_MAX) prev->second.pos = at;
         if (!group_tags_.empty()) tu_tag_pos_.erase(t);
     }
@@ -1610,8 +1622,13 @@ void Parser::end_translation_unit() {
     }
     tu_enums_.clear();
     tu_unit_defs_built_ = false;
-    module_exports_ = false;
-    module_name_.clear();
+    if (!module_state_.unit.empty()) module_spans_.push_back({tu_start_, pos_, module_state_.unit});
+    module_state_.end_unit();
+    imported_.clear();
+    imported_names_.clear();
+    end_unit_views();
+    imported_modules_.clear();
+    exported_here_.clear();
     ++tu_count_;
     tu_start_ = pos_;
     for (usize k = 1; k < nss_.size(); ++k)
@@ -1678,7 +1695,7 @@ void Parser::unit_weak_end() {
 
 void Parser::unit_usings_end() {
     auto own = [&](usize at) {
-        return at > tu_start_ && !(module_exports_ && at > module_pos_) && in_tu_main(toks_[at - 1].loc())
+        return at > tu_start_ && !(module_state_.exports && at > module_state_.pos) && in_tu_main(toks_[at - 1].loc())
             && !in_group_header(toks_[at - 1].loc());
     };
     erase_if(using_std_at_, own);
@@ -1711,7 +1728,8 @@ void Parser::undo_unit_edits(Vec<UnitUndo>& log) {
                 if (st[i].depth != 0 || st[i].ns != u.bits) continue;
                 if (st[i].p == u.p) {
                     st.erase(st.begin() + i);
-                    if (u.kind == UnitEdit::Var) unit_hidden_vars_[u.bits << 32 | u.key] = static_cast<Var*>(u.p);
+                    if (u.kind == UnitEdit::Var)
+                        unit_hidden_vars_[hidden_var_key(u.bits, u.key, owner_of(u.p))] = static_cast<Var*>(u.p);
                     break;
                 }
                 if (u.kind != UnitEdit::Entry || st[i].kind != EntryKind::Func) continue;
@@ -1757,15 +1775,18 @@ void Parser::undo_unit_edits(Vec<UnitUndo>& log) {
 
 void Parser::unit_funcs_end() {
     if (!lx_.collect_uses.empty()) tu_main_funcs_.clear();
+    // With modules the entry a using-declaration made stays apart: it is recorded and undone from the log.
+    const bool modules = !module_state_.unit.empty() || !imported_modules_.empty();
     for (auto& [sym, f] : tu_main_funcs_) {
         bool gone = (f->attrs & FnAttr::Internal) || (deleted_templates_ && deleted_specs_.contains(f));
         if ((!gone && (tu_hdr_redeclared_.contains(f) || f->extern_c || f->c_linkage)) || f->cls || f->runtime
-            || f->inst_of || f->tmpl_inst || (module_exports_ && !gone))
+            || f->inst_of || f->tmpl_inst)
             continue;
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;) {
             bool fn = st[i].kind == EntryKind::Func;
             if (st[i].depth != 0 || (!fn && (!gone || st[i].kind != EntryKind::Template))) continue;
+            if (fn && modules && !declares_function(st[i])) continue;
             Func* head = fn ? static_cast<Func*>(st[i].p) : static_cast<TemplateDef*>(st[i].p)->plain;
             bool found = false, lib = false;
             for (Func* g = head; g; g = g->next_overload) found |= g == f, lib |= g->runtime;
@@ -1782,7 +1803,8 @@ void Parser::unit_funcs_end() {
             else if (head) st[i].p = head;
             else st.erase(st.begin() + i);
             f->next_overload = nullptr;
-            if (!gone) unit_hidden_funcs_[sym].push_back(f);
+            if (!gone && !module_state_.unit.empty()) record_name(sym, {EntryKind::Func, 0, f, 0, false, f->ns});
+            if (!gone && !imported_.contains(f)) unit_hidden_funcs_[sym].push_back(f);
             break;
         }
     }
@@ -1794,7 +1816,8 @@ Func* Parser::unhide_func(u32 name, Type* ty, const ParamCv& pcv) {
     auto it = unit_hidden_funcs_.find(name);
     if (it == unit_hidden_funcs_.end()) return nullptr;
     for (usize i = 0; i < it->second.size(); ++i)
-        if (Func* f = it->second[i]; f->ns == cur_ns_ && same_signature(f->ty, ty) && f->param_cv == pcv) {
+        if (Func* f = it->second[i]; f->ns == cur_ns_ && same_signature(f->ty, ty) && f->param_cv == pcv
+            && owner_of(f) == module_owner()) {
             it->second.erase(it->second.begin() + i);
             return f;
         }

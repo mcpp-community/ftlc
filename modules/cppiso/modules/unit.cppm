@@ -1,18 +1,16 @@
-// C++ modules as the driver sees them: the module a file declares and what it imports, the order
-// those imports put units in, and the module mapper that names compiled interfaces.
+// Module units as whole files: the module a file declares and what it imports, the entries a link summary keeps of
+// that, the order imports put units in, P1689 dependency files, and the module mapper that names compiled interfaces.
 //
 // A compiled interface (a BMI) is the unit record ftlc -c writes into an object: FTLC compiles
 // every unit of a program together when it links, so importing a module is parsing its interface
 // unit again, before the importer.
 
-export module ftlc.driver:modules;
+export module ftlc.cppiso.modules:unit;
 
 import std.compat;
 import ftlc.base;
 
-export extern "C++" {
-
-namespace Ftl {
+export namespace Ftl {
 
 struct ModuleDecls {
     String name;            // "m" or "m:part"; empty outside a module unit
@@ -153,6 +151,71 @@ struct ModuleMapper {
     }
 };
 
-}  // namespace Ftl
+// The entries a link summary keeps of a unit's module declarations: the module it provides and those it imports.
+inline constexpr StringView module_symbol = "module:";
 
-}  // extern "C++"
+inline void add_summary_entries(String& defs, String& undefs, const ModuleDecls& decls) {
+    if (decls.importable()) defs += String(module_symbol) + decls.name + "\n";
+    for (const String& m : decls.imports)
+        if (!is_std_module(m)) undefs += String(module_symbol) + m + "\n";
+}
+
+inline ModuleDecls decls_from_summary(StringView defs, StringView undefs) {
+    auto modules = [](StringView entries, auto&& each) {
+        for (usize a = 0, b; a < entries.size(); a = b + 1) {
+            b = min(entries.find('\n', a), entries.size());
+            StringView line = entries.substr(a, b - a);
+            if (line.starts_with(module_symbol)) each(line.substr(module_symbol.size()));
+        }
+    };
+    ModuleDecls d;
+    modules(defs, [&](StringView n) { d.name = n, d.exported = true; });
+    modules(undefs, [&](StringView n) { d.imports.push_back(String(n)); });
+    return d;
+}
+
+// The order of units in which each follows the interface units it imports, else as given. `name(k)` names unit k in
+// the errors.
+Vec<usize> import_order(const Vec<ModuleDecls>& decls, auto&& name) {
+    UnorderedMap<String, usize> provider;
+    for (usize k = 0; k < decls.size(); ++k) {
+        if (!decls[k].importable()) continue;
+        if (auto [it, fresh] = provider.try_emplace(decls[k].name, k); !fresh)
+            fatal("module '%s' is declared by both '%s' and '%s'", decls[k].name.c_str(), name(it->second), name(k));
+    }
+    Vec<u8> state(decls.size());
+    Vec<usize> order;
+    auto visit = [&](this auto&& self, usize k) -> void {
+        if (state[k] == 2) return;
+        if (state[k] == 1) fatal("'%s': module imports form a cycle", name(k));
+        state[k] = 1;
+        for (const String& m : decls[k].imports)
+            if (auto it = provider.find(m); it != provider.end() && it->second != k) self(it->second);
+        state[k] = 2;
+        order.push_back(k);
+    };
+    for (usize k = 0; k < decls.size(); ++k) visit(k);
+    return order;
+}
+
+// The P1689 dependency file of one translation unit.
+inline String p1689_rules(StringView target, const ModuleDecls& decls) {
+    auto quoted = [](StringView s) {
+        String q = "\"";
+        for (char ch : s) {
+            if (ch == '"' || ch == '\\') q += '\\';
+            q += ch;
+        }
+        return q + "\"";
+    };
+    String out = "{\"rules\":[{\"primary-output\":" + quoted(target);
+    if (decls.importable())
+        out += ",\"provides\":[{\"logical-name\":" + quoted(decls.name)
+             + ",\"is-interface\":" + (decls.exported ? "true" : "false") + "}]";
+    for (usize k = 0; k < decls.imports.size(); ++k)
+        out += (k ? "," : ",\"requires\":[") + String("{\"logical-name\":") + quoted(decls.imports[k]) + "}";
+    if (!decls.imports.empty()) out += "]";
+    return out + "}],\"version\":0,\"revision\":0}\n";
+}
+
+}  // namespace Ftl

@@ -4916,6 +4916,7 @@ bool Parser::lib_instance_waits(const TemplateDef* td, const Vec<TArg>& args) co
 }
 
 Type* Parser::instantiate_class(TemplateDef* td, Vec<TArg> args) {
+    InModule context(*this, td->pos, td->runtime);
     if (tree_mode_ && (td->ttp_index >= 0 || any_of(args, [](const TArg& a) {
                            return is_dependent(a.ty) || (!a.ty && !a.tt && a.vph) || (a.tt && a.tt->ttp_index >= 0);
                        }))) [[unlikely]]
@@ -5176,6 +5177,7 @@ bool Parser::grows_instance(TemplateDef* td, const Vec<TArg>& args) {
 }
 
 Type* Parser::instantiate_alias(TemplateDef* td, Vec<TArg> args) {
+    InModule context(*this, td->pos, td->runtime);
     if (stack_low()) stack_overflow(nesting_loc());
     if (sfinae_) {
         if (!softly([&] { return args = template_args(td, std::move(args)), true; })) {
@@ -6170,6 +6172,7 @@ bool Parser::names_incomplete(const Vec<TArg>& args) {
 
 Func* Parser::instantiate_func(TemplateDef* td, const Vec<TArg>& args) {
     if (args.size() > td->params.size()) return nullptr;
+    InModule context(*this, td->pos, td->runtime);
     InstHit& hit = inst_hit(func_hits_, inst_hash(td, args));
     if (hit.td == td && same_targs(hit.args, args)) return hit.f;
     StringView kv = targ_key_view(args);
@@ -6602,6 +6605,7 @@ void Parser::signature_pattern(TemplateDef* td) {
 }
 
 void Parser::build_pattern(TemplateDef* td) {
+    InModule context(*this, td->pos, td->runtime);
     SavedState s = save();
     split_pos_ = SIZE_MAX;
     push_floor_scope();
@@ -9324,6 +9328,7 @@ void Parser::parse_lazy_body(Func* f) {
             decl_only_members_.push_back(f);
         return;
     }
+    InModule context(*this, f->lazy ? f->lazy->pos : 0, f->runtime);
     if (!lazy_insts_.empty() || !nested_pending_.empty()) {
         complete_grown(f->ty->base);
         for (Type* p : f->ty->params) complete_grown(p);

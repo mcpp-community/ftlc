@@ -1,343 +1,343 @@
-# FTLC 模块标准完全实现、构建 mcpp 与性能：子设计方案
+# Full C++ Modules conformance in FTLC, building mcpp, and performance: sub-design
 
-**日期：** 2026-12-27；第 3 版 2026-12-28 · **状态：** 已评审，实施中 · **上级：** [设计方案](2026-12-27-mcpp-modules-design.md)、[第一、二阶段实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · **本方案的实施计划：** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR：** mcpp-community/ftlc#2 · **用例：** [`tests/cts/`](../../tests/cts/modules.cpp)
+**Date:** 2026-12-27; 3rd revision 2026-12-28 · **Status:** reviewed, in progress · **Parent:** [design](2026-12-27-mcpp-modules-design.md), [plan of stages 1 and 2](2026-12-27-mcpp-modules-implementation-plan.md) · **Implementation plan of this design:** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR:** mcpp-community/ftlc#2 · **Cases:** [`tests/cts/`](../../tests/cts/modules.cpp)
 
-## 0. 结论
+## 0. Conclusions
 
-1. 范围是具名模块：接口单元、实现单元、分区、全局模块片段、私有片段、`import std` / `std.compat`。头单元不做。现状 15/35 条规则符合标准（Clang 23.1.6 为 35/35）。
-2. 架构：按单元隔离符号表、按导出表导入，代码生成仍是单进程整程序。
-3. 目录：上游的主目录不动；本分叉自有的代码放 `src/ext/`：语义 `ext/cppiso/`，加速 `ext/accel/`，系统接口 `ext/sys/`。保持一个包。
-4. 头文件：全局模块片段里只留 `ftlc.sys` 和 `setjmp` 两类例外。
-5. 性能以“不比上游差”为门禁。单个 `-c` 曾比上游慢约 10%（关大页改动所致），已按第 5.8 节修复，现全部达标。
-6. 分支：`main` 是 C++ Modules 版本，`upstream/<版本>` 放合并过的上游版本；按里程碑合上游，间隔不超过一周。
+1. Scope is named modules: interface units, implementation units, partitions, global module fragment, private fragment, `import std` / `std.compat`. No header units. Today 15 of 35 rules conform (Clang 23.1.6: 35/35).
+2. Architecture: isolate the symbol table per unit, import through export tables; code generation stays one whole program in one process.
+3. Directories: upstream's main directories stay; code of this fork lives in a top-level `modules/` (next to `src/`): semantics in `modules/cppiso/`, acceleration in `modules/accel/`, the system interface in `modules/sys/`. One package.
+4. Headers: the global module fragment keeps only two exceptions, `ftlc.sys` and `setjmp`.
+5. Performance is gated on "no worse than upstream". A single `-c` was about 10% slower than upstream (caused by turning huge pages off); fixed as in §5.8, and every gate passes now.
+6. Branches: `main` is the C++ Modules line, `upstream/<version>` holds merged upstream releases; merge upstream per milestone, at most a week apart.
 
-## 1. 已定事项
+## 1. Decisions taken
 
-| 事项 | 决定 |
+| Topic | Decision |
 |---|---|
-| 架构 | 按单元隔离（方案 C） |
-| 范围 | 纯 C++ Modules，不含头单元 |
-| C 库缺口 | 补 FTLC 自带 libc；`x86_64-openkal` 目标以后单独立项 |
-| 目录 | 主目录不动；`cppiso/`、`accel/`、`sys/` 放在共同的上级目录 `src/ext/` 下 |
-| 头文件 | 收敛到最小，尽量不在全局模块片段里引头文件 |
-| 极值常量 | 同名 `constexpr` 常量，使用处不改 |
-| 加速 | `-c` 延后检查做成开关；常驻编译器可选、默认关闭 |
-| `-c` 默认线程数 | 不改 |
-| 分支 | `main` 为 C++ Modules 版本，上游版本放各自的 `upstream/<版本>` 分支 |
-| 上游节奏 | 按里程碑合，间隔不超过一周，里程碑中途不合 |
+| Architecture | per-unit isolation (option C) |
+| Scope | C++ Modules only, no header units |
+| C library gaps | extend FTLC's own libc; an `x86_64-openkal` target would be a project of its own later |
+| Directories | main directories stay; `cppiso/`, `accel/`, `sys/` under the top-level `modules/` |
+| Headers | reduce to the minimum; include as little as possible in global module fragments |
+| Limit constants | `constexpr` constants of the same names, use sites unchanged |
+| Acceleration | deferred checking at `-c` as a switch; a resident compiler optional and off by default |
+| Default thread count of `-c` | unchanged |
+| Branches | `main` is the C++ Modules line, upstream releases go to their own `upstream/<version>` branches |
+| Upstream cadence | merge per milestone, at most a week apart, never in the middle of one |
 
-## 2. 目标与验收
+## 2. Goals and acceptance
 
-| ID | 目标 | 验收 |
+| ID | Goal | Acceptance |
 |---|---|---|
-| G1 | 具名模块规则完全实现（`[module]`、`[basic.link]`、`[std.modules]`） | 一致性用例全部通过，拒绝用例的报错落在违规文件里；头单元报“不支持头单元” |
-| G2 | FTLC 作为 `mcpp` 工具链构建 `mcpp` | 不改 `mcpp` 及依赖源码；产物通过 `mcpp test`，并能构建 FTLC 与示例工程 |
-| G3 | 性能不比上游差 | 第 6 节；阈值见实施计划 |
-| G4 | 头文件收敛 | 检查脚本：全局模块片段的 `#include` 都在允许名单内 |
-| G5 | 非模块行为与上游一致 | 六个目标的输出与当前 `upstream/<版本>` 逐字节一致；自举到不动点 |
+| G1 | All rules for named modules (`[module]`, `[basic.link]`, `[std.modules]`) | every conformance case passes, rejections are reported in the offending file; header units report "header units are not supported" |
+| G2 | FTLC, as an mcpp toolchain, builds `mcpp` | no source changes to `mcpp` or its dependencies; the result passes `mcpp test` and can build FTLC and the example projects |
+| G3 | Performance no worse than upstream | §6; thresholds in the plan |
+| G4 | Header convergence | a check script: every `#include` in a global module fragment is on the allowed list |
+| G5 | Non-module behaviour as upstream | output on six targets byte-identical to the current `upstream/<version>`; self-hosting reaches a fixed point |
 
-G5 有一处有意的差异：`import std` 不再带出宏（现在的行为不合规），依赖这一点的程序会编译失败。
+G5 has one intended difference: `import std` no longer brings macros (today's behaviour does not conform), so programs relying on it fail to compile.
 
-## 3. 现状（实测）
+## 3. Current state (measured)
 
-测量机器：32 线程，始终有别的任务在跑（负载 20–70），对比项交替测量。
+Machine: 32 threads, always shared with other work (load 20–70); the compared items are measured alternately.
 
-### 3.1 标准一致性
+### 3.1 Conformance
 
-| 类别 | 不符合的用例 |
+| Class | Failing cases |
 |---|---|
-| 应拒绝却接受 | 使用未导出的函数、类型；经非 `export` 的 `import` 传递名字；看到全局模块片段的名字；用私有片段里的定义；模块外导入分区；实现单元里、模块外写 `export`；`import` 写在声明之后；`import std` 后使用 `::printf`；`import std` / `std.compat` 带出宏 |
-| 应接受却拒绝 | 两个模块的同名未导出函数、类；模块内名字与他处全局名字同名（含默认实参）；分区里 `static` 函数被类内成员函数使用；`export using ::变量`；局部类成员使用外层函数的命名空间别名 |
-| 拒绝但位置不对 | `export static` 只在导入方使用时报“找不到名字” |
+| Accepted but must be rejected | using a function or type that is not exported; names passed on through an `import` that is not `export`ed; seeing names of a global module fragment; using definitions of a private fragment; importing a partition from outside the module; `export` in an implementation unit or outside a module; `import` after a declaration; using `::printf` after `import std`; macros brought by `import std` / `std.compat` |
+| Rejected but must be accepted | same-named non-exported functions and classes of two modules; a module's name equal to a global name elsewhere (default arguments included); a `static` function of a partition used by an in-class member function; `export using ::variable`; a local class member using a namespace alias of the enclosing function |
+| Rejected in the wrong place | `export static` reports "name not found" only where an importer uses it |
 
-GCC 16.1 为 33/35（不支持私有片段；`export using ::变量` 内部编译错误）。
+GCC 16.1 passes 33/35 (no private fragment; internal compiler error on `export using ::variable`).
 
-### 3.2 构建 mcpp 的阻塞点
+### 3.2 What blocks building mcpp
 
-`mcpp` 约 20 万行，加依赖共 598 个 C++、398 个 C 编译步骤。原样构建约 14 s 处失败。用临时补丁逐层越过后，编译步骤全部通过，链接失败。
+`mcpp` is about 200k lines; with its dependencies, 598 C++ and 398 C compile steps. Built as is, it fails after about 14 s. With temporary patches getting past one layer at a time, every compile step passes and the link fails.
 
-| # | 阶段 | 问题 | 原版 FTLC 是否已有 |
+| # | Stage | Problem | Also in the original FTLC |
 |---|---|---|---|
-| K1 | `-c` | `using ::变量;` 报重定义（`mcpplibs.mwrap.lua`） | 是 |
-| K2 | `-c` | 分区里的 `static` 函数在导入方解析类内函数体时不可见（`tinyhttps`） | 模块问题 |
-| K3 | `-c` | 局部类成员看不到外层函数的命名空间别名（`libxlings`） | 是 |
-| K4 | `-c` | C 库缺接口（5.7） | 是 |
-| K5 | 链接 | `枚举::成员` 在存在同名函数时查找失败（`mcpplibs.os`） | 仅合并解析时出现 |
-| K6 | 链接 | 模块单元全局模块片段里的类型与 C 单元“重定义”（`lua`、`mbedtls`） | 仅合并解析时出现 |
+| K1 | `-c` | `using ::variable;` reports a redefinition (`mcpplibs.mwrap.lua`) | yes |
+| K2 | `-c` | a `static` function of a partition is not visible when an importer parses an in-class body (`tinyhttps`) | module problem |
+| K3 | `-c` | a member of a local class does not see the namespace alias of the enclosing function (`libxlings`) | yes |
+| K4 | `-c` | the C library lacks interfaces (5.7) | yes |
+| K5 | link | `Enum::member` lookup fails when a function of the same name exists (`mcpplibs.os`) | only when merged |
+| K6 | link | types of the global module fragment of module units "redefine" those of C units (`lua`, `mbedtls`) | only when merged |
 
-链接阶段报到错误上限即停，之后还有什么未知；产物能否正确运行未验证。
+The link stops at the error limit; what follows is unknown, and whether the product runs correctly is unverified.
 
-### 3.3 与上游的性能对比
+### 3.3 Performance against upstream
 
-两边都按发布流程构建（带运行时代码缓存的 `stage2`），对照上游 0.4.28，另用一份上游二进制做 A/A 对照以估计噪声。比值为中位数之比。
+Both sides built as releases are (`stage2` with the runtime code cache), against upstream 0.4.28, with a second upstream binary as an A/A control to estimate the noise. Ratios of medians.
 
-| 负载 | 本分支 / 上游 | 结论 |
+| Load | This branch / upstream | Verdict |
 |---|---|---|
-| 完整编译：hello、标准头、`import std` | 0.92–1.02 | 持平（毫秒级负载噪声约 ±8%） |
-| `train` 语料 102 次编译 | 0.99 | 持平 |
-| 编译上游 `unity.cpp -O3` | 1.00，峰值内存 1690 → 1692 MB | 持平 |
-| **单个 `-c`：`unity.cpp` / 标准头** | **1.09 / 1.13–1.20** | **不达标** |
-| 32 个 `-c` 并发 | 0.56 | 更好 |
-| 一条命令构建编译器 | 1.02（2.57 s 对 2.51 s） | 边界 |
-| 二进制大小 | 1.002 | 持平 |
-| 生成的程序 | 逐字节一致 | 运行性能相同 |
+| Whole compiles: hello, standard headers, `import std` | 0.92–1.02 | equal (noise about ±8% for millisecond loads) |
+| 102 compiles of the `train` corpus | 0.99 | equal |
+| Compiling upstream's `unity.cpp -O3` | 1.00, peak memory 1690 → 1692 MB | equal |
+| **One `-c`: `unity.cpp` / standard headers** | **1.09 / 1.13–1.20** | **fails** |
+| 32 concurrent `-c` | 0.56 | better |
+| One command building the compiler | 1.02 (2.57 s against 2.51 s) | borderline |
+| Binary size | 1.002 | equal |
+| Generated programs | byte-identical | same run-time performance |
 
-单个 `-c` 的原因已确认：上游二进制在关闭透明大页时从 1.18 s 变为 1.31 s，与本分支（1.32 s）相同。
+The cause of the single `-c` result is confirmed: the upstream binary goes from 1.18 s to 1.31 s with transparent huge pages off, the same as this branch (1.32 s).
 
-修复后复测（`tools/perf.py gate`，取最小值之比）：单个 `-c`、`-E`、`-fsyntax-only` 0.98–1.01，32 个 `-c` 并发 0.60。
+Remeasured after the fix (`tools/perf.py gate`, ratios of minima): one `-c`, `-E`, `-fsyntax-only` 0.98–1.01, 32 concurrent `-c` 0.60.
 
-代价来自同步整理内存，只在空闲内存碎片化时出现（本机累计整理停顿 300 万次）。在内存充裕的 4 核 CI 虚拟机上，“超过 4 个就关大页”反而让 32 并发慢 16%，所以关闭条件还要求碎片化。
+The cost comes from synchronous memory compaction and only appears when free memory is fragmented (3 million compaction stalls accumulated on the local machine). On a 4-core CI virtual machine with ample memory, "more than 4 turns huge pages off" made 32 concurrent runs 16% slower, so turning them off also requires fragmentation.
 
-### 3.4 构建速度
+### 3.4 Build speed
 
-| 项目 | 数值 |
+| Item | Value |
 |---|---|
-| FTLC：一条命令 / `mcpp` 全量 | 约 2.0–2.6 s / 6.7 s |
-| FTLC：改一个实现单元 / 一个广泛导入的分区 | 2.5 s / 5.4 s |
-| `mcpp`：GCC 16.1 完整冷构建（对照） | 199 s |
-| `mcpp`：FTLC 链接前全部步骤 | 29.7 s（负载 33–43） |
-| `mcpp`：FTLC 链接 | 失败；报错处已 5.9 s，峰值内存 4.0 GB |
-| 重单元 `-c`：总耗时 / 其中导入 | 0.63 s / 0.61 s |
+| FTLC: one command / full `mcpp` build | about 2.0–2.6 s / 6.7 s |
+| FTLC: change one implementation unit / one widely imported partition | 2.5 s / 5.4 s |
+| `mcpp`: full cold build with GCC 16.1 (for comparison) | 199 s |
+| `mcpp`: all steps before the link with FTLC | 29.7 s (load 33–43) |
+| `mcpp`: link with FTLC | fails; 5.9 s already at the error, peak memory 4.0 GB |
+| Heavy unit `-c`: total / of which imports | 0.63 s / 0.61 s |
 
-### 3.5 链接器与增量构建
+### 3.5 Linker and incremental builds
 
-FTLC 不用 LLVM 或系统链接器。`-c` 不生成机器码，目标文件是只含 `.ftlc.tu` 节（单元记录）的 ELF 容器；链接时合并全部单元记录，对整个程序做前端和代码生成，自己写出可执行文件（ELF、Mach-O、PE、Wasm）。`-fuse-ld=` 接受后忽略；不能链接其他编译器产出的 `.o`、`.a`、`.so`（[differences.md](../../docs/differences.md)）。
+FTLC uses neither LLVM nor a system linker. `-c` generates no machine code; an object is an ELF container with only a `.ftlc.tu` section (the unit record). The link merges all unit records, runs the front end and code generation over the whole program, and writes the executable itself (ELF, Mach-O, PE, Wasm). `-fuse-ld=` is accepted and ignored; `.o`, `.a` and `.so` files of other compilers cannot be linked ([differences.md](../../docs/differences.md)).
 
-后果：改一个单元后重链要重做整个程序的前端和代码生成，这是增量构建的下限。要降低它只能让链接复用结果：常驻编译器（M6，省前端）或按函数缓存机器码（未立项，需先量代码生成占比）。
+Consequence: relinking after changing one unit redoes the front end and code generation of the whole program, which is the floor of incremental builds. Lowering it takes a link that reuses results: a resident compiler (M6, saves the front end) or caching machine code per function (not planned; measure the share of code generation first).
 
-### 3.6 构建性能：现状与可达
+### 3.6 Build performance: now and reachable
 
-本机 32 线程实测；“可达”一栏是目标或推断，未验证。
+Measured on the local 32 threads; the "reachable" column is a target or an inference, not verified.
 
-| 场景 | 参照 | 现在 | 可达 |
+| Scenario | Reference | Now | Reachable |
 |---|---|---|---|
-| 单个编译（与上游比） | 1.00 | 0.98–1.01 | 持平 |
-| 32 个 `-c` 并发（与上游比） | 1.00 | 0.56–0.60 | 持平现状 |
-| 生成的程序 | 上游 | 逐字节一致 | 运行性能不变 |
-| FTLC 一条命令构建 | 上游约 2.0 s | 约 2.0–2.2 s | 持平 |
-| FTLC 经 `mcpp` 全量 | `mcpp` + LLVM 20.6 s | 默认 6.8 s；`-fdefer-check` 6.0 s；`fast` 4.3 s | 约 4 s |
-| FTLC 改一个实现单元 | — | 5.8 / 5.2 / 3.4 s | 目标 ≤ 2.5 s 未达；≤ 1.6 s 需常驻编译器 |
-| `mcpp` 链接前步骤 | — | 默认 32 s；延后 3.7 s | 已达标 |
-| `mcpp` 全量（到链接报错处，不含代码生成） | GCC 199 s | 默认约 37 s；`-fdefer-check` 约 28 s；`fast` 约 9 s | 冷构建目标 ≤ 40 s；代码生成耗时未量 |
+| One compile (against upstream) | 1.00 | 0.98–1.01 | equal |
+| 32 concurrent `-c` (against upstream) | 1.00 | 0.56–0.60 | keep |
+| Generated programs | upstream | byte-identical | same run-time performance |
+| FTLC, one command | upstream about 2.0 s | about 2.0–2.2 s | equal |
+| FTLC, full build through `mcpp` | `mcpp` + LLVM 20.6 s | default 6.8 s; `-fdefer-check` 6.0 s; `fast` 4.3 s | about 4 s |
+| FTLC, change one implementation unit | — | 5.8 / 5.2 / 3.4 s | target ≤ 2.5 s missed; ≤ 1.6 s needs the resident compiler |
+| `mcpp`, steps before the link | — | default 32 s; deferred 3.7 s | target met |
+| `mcpp`, full build (up to the link error, without code generation) | GCC 199 s | default about 37 s; `-fdefer-check` about 28 s; `fast` about 9 s | cold build target ≤ 40 s; code generation time not measured |
 
-进一步的空间，按把握从大到小：
+Further headroom, most certain first:
 
-1. M3 按单元隔离后，合并解析本身拒绝缺失的声明，`-fdefer-check` 的逐单元检查可去掉，严格档的链接（冷缓存 24.6 s）应回到 `fast` 的量级。
-2. 导入时跳过非内联函数体：最重的导入单元里函数体占 16–36%。只改善 `-c` 和逐单元检查。
-3. 常驻编译器：省掉链接时重复的前端（FTLC 约 0.85 s，`mcpp` 至少 5.9 s）。
-4. 惰性 BMI、接口摘要：仅当 N5 未达。
+1. With per-unit isolation (M3), the merged parse rejects missing declarations itself, so the per-unit checks of `-fdefer-check` can go, and the link of the strict level (24.6 s with a cold cache) should come down to the order of `fast`.
+2. Skip non-inline function bodies on import: bodies are 16–36% of the heaviest importing units. Only `-c` and the per-unit checks benefit.
+3. A resident compiler: saves the front end repeated at link time (about 0.85 s for FTLC, at least 5.9 s for `mcpp`).
+4. Lazy BMIs, interface digests: only if N5 is missed.
 
-## 4. 根因
+## 4. Root causes
 
-`-c` 只做检查并写“单元记录”（源码加选项）。链接时所有单元进入同一个解析器实例、同一张名字表，单元结束时挑着删内部名字，再靠视图过滤隐藏别的单元的内容。后果：
+`-c` only checks and writes a "unit record" (source plus options). At link time all units enter one parser instance with one name table; at the end of a unit some internal names are deleted selectively, and a view filter hides what other units declare. As a result:
 
-- 实体不记录所属模块和是否导出（`export` 读掉即丢弃），可见性与链接类型无从判断；
-- 接口单元为了让导入方看到名字，保留了过多内容；
-- 内部名字在单元结束时被删，之后才解析的函数体找不到它们（K2）；
-- 延迟解析时名字表里混有其他单元的声明（推断是 K5 的原因，未定位）。
+- entities record neither their module nor whether they are exported (`export` is read and dropped), so visibility and linkage cannot be decided;
+- interface units keep too much so that importers can see the names;
+- internal names are deleted at the end of the unit, so bodies parsed later cannot find them (K2);
+- during delayed parsing the name table holds declarations of other units (the inferred cause of K5, not located).
 
-宏泄漏是另一个原因：`import std` 的实现带出了头文件里的宏。
+Macro leaks are a separate cause: the implementation of `import std` brought the macros of the headers along.
 
-## 5. 设计
+## 5. Design
 
-### 5.1 方案比较
+### 5.1 Options
 
-| 方案 | 做法 | 结论 |
+| Option | How | Verdict |
 |---|---|---|
-| A 在现结构上补 | 实体加归属，查找时判定 | 改动分散在所有查找路径 |
-| B 真正分别编译 | 每单元出目标代码，BMI 序列化 AST | 工作量极大，丢掉整程序优化 |
-| **C 按单元隔离（选定）** | 代码生成不变；名字表按单元回滚，导入是重放导出表 | 改动集中在声明登记和单元边界 |
+| A patch the current structure | give entities an owner, decide at lookup | changes spread over every lookup path |
+| B true separate compilation | each unit emits object code, the BMI serializes the AST | enormous work, loses whole-program optimization |
+| **C per-unit isolation (chosen)** | code generation unchanged; the name table rolls back per unit, an import replays an export table | changes concentrate on declaration registration and unit boundaries |
 
-### 5.2 处理流程
+### 5.2 Flow
 
 ```
-解析前奏（内建、标准库）→ 记快照 S0
-按导入顺序处理每个单元 u：
-    名字表回到 S0
-    对 u 的每个 import m：重放 m 的导出表
-    解析 u；在 u 内结清延迟工作（实例化、默认成员初始值、类内函数体）
-    u 可被导入时：从日志提取导出表
-全部单元结束 → 合并跨单元实体 → IR → 优化与代码生成（整程序，不变）
+parse the prelude (built-ins, standard library) → take snapshot S0
+for each unit u in import order:
+    the name table returns to S0
+    for each import m of u: replay m's export table
+    parse u; settle delayed work within u (instantiations, default member initializers, in-class bodies)
+    if u can be imported: extract its export table from the log
+after all units → merge cross-unit entities → IR → optimize and generate code (whole program, unchanged)
 
--c：同一流程，只处理到 u，不生成代码
+-c: the same flow, up to u only, without code generation
 ```
 
-默认行为从“全部保留、挑着删”改为“全部回滚、按需导出”。实体留在 arena 里，导入只是把名字重新登记，不复制、不重新解析。
+The default changes from "keep everything, delete selectively" to "roll back everything, export what is needed". Entities stay in the arena; an import only registers names again, without copying or reparsing.
 
-### 5.3 名字在哪里可见
+### 5.3 Where a name is visible
 
-| 声明所在 | 本单元 | 同模块的导入方 | 模块外导入方 |
+| Declared in | The unit itself | Importers in the same module | Importers outside |
 |---|---|---|---|
-| 导出声明 | 可见 | 可见 | 可见 |
-| 模块正文、未导出 | 可见 | 可见 | 仅可达 |
-| 内部链接 | 可见 | 不可见 | 不可见 |
-| 全局模块片段 | 可见 | 仅可达 | 仅可达 |
-| 私有片段 | 可见 | 不可见 | 不可见 |
+| Exported declaration | visible | visible | visible |
+| Module purview, not exported | visible | visible | reachable only |
+| Internal linkage | visible | not visible | not visible |
+| Global module fragment | visible | reachable only | reachable only |
+| Private fragment | visible | not visible | not visible |
 
-“仅可达”指类型完整、成员可用，但名字查不到。非 `export` 的 `import` 不向外传递。ADL 按 `[basic.lookup.argdep]` 另有规则，单独立用例。
+"Reachable only" means the type is complete and its members usable, but name lookup does not find it. An `import` without `export` is not passed on. ADL has rules of its own in `[basic.lookup.argdep]` and gets separate cases.
 
-### 5.4 要点
+### 5.4 Points
 
-- **U1 隔离。** 名字表插入、重载链改动、特化登记记入日志，单元结束回滚到 S0。
-- **U2 导出表。** 按 5.3 从日志提取导出、模块链接、可达三类记录。
-- **U3 归属。** 每个声明记录单元、所附模块、链接类型、是否导出。
-- **U4 诊断。** `export` 位置、导出内部链接、`import` 位置、模块外导入分区，在声明处报错；`std` 与 `std.compat` 的全局 C 名字和宏按归属处理。
-- **U5 延迟工作按单元结清。** 按名字缓存的查找结果随单元清空。
-- **U6 跨单元合并。** 实体按指针引用，不需要名字改编；只合并各单元从同一头文件得到的实体和重复实例化，键为名字空间路径、名字、形参类型串、模板实参。
-- **U7 范围。** 先只用于 `-fmodules`。
+- **U1 isolation.** Name table insertions, overload chain changes and specialization registrations go into a log; at the end of the unit, roll back to S0.
+- **U2 export tables.** Extract exported, module-linkage and reachable records from the log as in 5.3.
+- **U3 ownership.** Every declaration records its unit, attached module, linkage and whether it is exported.
+- **U4 diagnostics.** The position of `export`, exporting internal linkage, the position of `import`, importing a partition from outside: report at the declaration; handle the global C names and macros of `std` and `std.compat` by ownership.
+- **U5 settle delayed work per unit.** Lookup results cached by name are cleared with the unit.
+- **U6 cross-unit merging.** Entities are referenced by pointer, so no renaming is needed; only merge entities that units obtain from the same header and duplicate instantiations, keyed by namespace path, name, parameter type string and template arguments.
+- **U7 scope.** Only with `-fmodules` at first.
 
-**最大风险在隔离的实现。** 解析器约 345 个容器成员，69 个按名字建键（含查找缓存），109 个按实体指针挂附加属性，现有回滚日志只记 8 类改动。
+**The biggest risk is in implementing the isolation.** The parser has about 345 container members, 69 keyed by name (lookup caches included) and 109 attaching side properties by entity pointer; the existing rollback log records only 8 kinds of change.
 
-| 实现 | 失败方式 | 代价 |
+| Implementation | How it fails | Cost |
 |---|---|---|
-| **C-a 单实例加回滚日志（建议）** | 漏掉一张表会静默查错；checked 构建在回滚后比对名字表，使之直接报错 | 标准库只处理一次 |
-| C-b 每单元一个解析器实例 | 缺附加属性会直接报错 | 109 张表要能跨实例；`std` 实例化按单元重复 |
+| **C-a one instance with a rollback log (proposed)** | a missed table silently looks up wrong; a checked build compares the name table after rollback and turns this into an error | the standard library is processed once |
+| C-b one parser instance per unit | a missing side property fails loudly | the 109 tables must work across instances; `std` instantiations repeat per unit |
 
-由原型 U0 决定。
+The prototype U0 decides.
 
-### 5.5 目录与模块划分
+### 5.5 Directories and modules
 
 ```
 src/
-  lex/ front/ ir/ backend/ arch/ os/ driver/ rt/ support/ plugin/   上游结构，只在里面加小钩子
-  ext/                   本分叉自有的代码，与上游布局分开
-    cppiso/modules/      语言语义（只管对不对）
-      modules.cppm       export module ftlc.cppiso.modules;
-      unit.cppm          :unit      模块名、分区
-      linkage.cppm       :linkage   归属与链接
-      exports.cppm       :exports   导出表、可见性
-      parser_modules.cpp module ftlc.front;   解析器里的模块语法
-    accel/modules/       ftlc.accel.modules   延后检查、接口摘要、BMI
-    accel/server/        ftlc.accel.server    常驻编译器（可选）
-    sys/                 ftlc.sys             操作系统接口（唯一引系统头的模块）
-tests/                   mtest 标准布局：按种类分目录，种类下是数据
-  unit/                  FTLC 模块自身（直接 import）
-  e2e/                   按用法运行 ftlc：延后检查、C 库
-  cts/                   C++ Modules 按条款；数据在 cts/cppiso/module/<条款>/（basic.link、
-                         module.unit、module.interface、module.import、module.glob.frag、…、std.modules）
-  bench/                 构建耗时（FTLC_BENCH=1 时才量）
+  lex/ front/ ir/ backend/ arch/ os/ driver/ rt/ support/ plugin/   upstream's structure, with small hooks only
+modules/                 code of this fork, apart from upstream's layout
+  cppiso/modules/      language semantics (correctness only)
+    modules.cppm       export module ftlc.cppiso.modules;
+    unit.cppm          :unit      module names, partitions
+    linkage.cppm       :linkage   ownership and linkage
+    exports.cppm       :exports   export tables, visibility
+    parser_modules.cpp module ftlc.front;   module syntax in the parser
+  accel/modules/       ftlc.accel.modules   deferred checks, interface digests, BMI
+  accel/server/        ftlc.accel.server    resident compiler (optional)
+  sys/                 ftlc.sys             operating system interface (the only module including system headers)
+tests/                   mtest's standard layout: a directory per kind, data below the kind
+  unit/                  FTLC's own modules (imported directly)
+  e2e/                   running ftlc as users do: deferred checks, C library
+  cts/                   C++ Modules by clause; data in cts/cppiso/module/<clause>/ (basic.link,
+                         module.unit, module.interface, module.import, module.glob.frag, …, std.modules)
+  bench/                 build time (measured only with FTLC_BENCH=1)
 ```
 
-主目录不整体重排，理由：上游不到一天发了三个版本（65 个源文件，51 个与本分支重叠），首次合并只有 3 处冲突，正因为结构没变；`ir/`、`arch/` 与语言标准无关，解析器同时处理 C 和 C++。Clang 同样是源码按编译阶段、一致性测试按标准条款组织。
+The main directories are not reorganized: upstream released three versions in less than a day (65 source files, 51 of them overlapping with this branch), and the first merge had only 3 conflicts precisely because the structure had not changed; `ir/` and `arch/` are independent of the language standard, and the parser handles both C and C++. Clang likewise organizes sources by compilation stage and conformance tests by clause.
 
-| 级别 | 谁来强制 | 用法 |
+| Level | Enforced by | Use |
 |---|---|---|
-| 目录 | 约定 | 归类 |
-| `.cpp` 实现单元 | 不划边界 | 函数体放这里，改一个只重编自己 |
-| `.cppm` 分区 | 编译器，模块内部 | 拆大接口；改动波及导入方 |
-| `.cppm` 具名模块 | 编译器：依赖无环、只见导出 | 一层或一个特性的边界 |
-| `mcpp.toml` 包 | 构建工具：依赖、选项、测试独立 | 能单独使用或开关时 |
+| Directory | convention | grouping |
+| `.cpp` implementation unit | draws no boundary | function bodies; changing one recompiles only itself |
+| `.cppm` partition | compiler, within the module | split large interfaces; changes reach importers |
+| `.cppm` named module | compiler: acyclic dependencies, only exports visible | the boundary of a layer or a feature |
+| `mcpp.toml` package | build tool: own dependencies, options, tests | when it can be used or switched on its own |
 
-规则：
+Rules:
 
-- 按特性分目录，不按标准版本分。
-- 依赖只能 `accel → cppiso`。
-- `ext/` 下的目录对应模块名（`ext/cppiso/modules` 对应 `ftlc.cppiso.modules`），目录里的 `.cppm` 只属于该模块；`.cpp` 可以是别的模块的实现单元。
-- 新模块不用 `extern "C++"`。
-- 模块语义放进自己的状态类，解析器只持有一个指针，避免反复改 6000 行的 `parser_impl.cppm`。
-- 上游文件只加钩子，不搬动、不拆分；本分支已经写进上游文件的模块代码移到 `ext/cppiso/`。
-- 保持一个包。现有 7 个模块靠 `extern "C++"` 包裹内容（69 个接口文件中 62 个），依赖有环，拆包要先解环。
-- FTLC 尚不检查导出可见性，边界先靠 LLVM 构建把关。
+- Directories by feature, not by standard version.
+- Dependencies only go `accel → cppiso`.
+- Directories under `modules/` correspond to module names (`modules/cppiso/modules` is `ftlc.cppiso.modules`); the `.cppm` files in one belong to that module only; a `.cpp` may be an implementation unit of another module.
+- New modules do not use `extern "C++"`.
+- Module semantics go into a state class of its own and the parser holds a single pointer, to avoid touching the 6000-line `parser_impl.cppm` again and again.
+- Upstream files only get hooks, no moves or splits; module code this branch had written into them moves to `modules/cppiso/`.
+- Keep one package. The 7 existing modules wrap their content in `extern "C++"` (62 of 69 interface files) and have dependency cycles; splitting packages requires breaking the cycles first.
+- FTLC does not check export visibility yet; the LLVM build guards the boundaries for now.
 
-### 5.6 头文件收敛
+### 5.6 Header convergence
 
-179 个模块单元里 167 个在全局模块片段里引头文件，多数是第二阶段转换脚本批量放进去的。
+167 of 179 module units include headers in their global module fragment, most of them added in bulk by the stage 2 conversion script.
 
-| 类别 | 现状 | 做法 |
+| Kind | Now | Treatment |
 |---|---|---|
-| C 标准头 | 1428 处 | 删掉，用 `import std.compat`；宏见下 |
-| 项目宏头 | 755 处 | 多余引用删掉；`X(...)` 清单改成 `.def`，只在展开它的 2–4 个文件里引入 |
-| 系统头 | 22 个文件 | 收进 `ftlc.sys` |
-| 在模块正文里包含的私有头 | `codegen_check.h`、`isa.h`、`win64.h`、`pe.h`、生成的摘要和版本头 | 保留：它们是所在单元的一部分，不往全局模块加声明（`codegen_check.h` 是类体片段，`win64.h` 依赖单元内部声明） |
-| 全局模块片段里的项目头 | `sha256.h`、`version.h` | 分区 `ftlc.base:sha256`、`ftlc.driver:version` 在模块正文里包含；头文件保留（`mkembed` 共用前者，上游每次发版改写后者） |
+| C standard headers | 1428 includes | delete, use `import std.compat`; macros below |
+| Project macro headers | 755 includes | delete the unneeded ones; `X(...)` lists become `.def` files included only by the 2–4 files that expand them |
+| System headers | 22 files | gather into `ftlc.sys` |
+| Private headers included in the module purview | `codegen_check.h`, `isa.h`, `win64.h`, `pe.h`, generated digest and version headers | keep: they are part of their unit and add nothing to the global module (`codegen_check.h` is a class body fragment, `win64.h` depends on unit-internal declarations) |
+| Project headers in global module fragments | `sha256.h`, `version.h` | partitions `ftlc.base:sha256` and `ftlc.driver:version` include them in the purview; the headers stay (`mkembed` shares the former, upstream rewrites the latter on every release) |
 
-宏的替换：
+Macro replacements:
 
-| 宏 | 替换 |
+| Macro | Replacement |
 |---|---|
-| `SIZE_MAX`、`INT32_MAX` 等（约 600 处） | 同名 `constexpr` 常量，放在不引任何头的分区里，使用处不改 |
-| `errno`、`stderr`、`stdout`、`SIG*`、`E*`（约 200 处） | `ftlc.sys` 的函数和常量 |
-| `offsetof`、`va_*` | 编译器内建 |
-| `NULL`、`assert` | `nullptr`、项目检查函数 |
-| `config.h` 的默认值和派生宏 | 删掉 `config.h`：构建命令用 `-DFTL_ARCH_<架构> -DFTL_OS_<系统>` 指明目标（原生 x86-64 Linux 也要写），缺了由 `support.cpp` 报 `#error`；派生宏在使用处展开 |
-| `sanity.h` 的宿主检查 | 只在 `support.cpp` 里包含一次 |
+| `SIZE_MAX`, `INT32_MAX` … (about 600 uses) | `constexpr` constants of the same names in a partition that includes nothing; use sites unchanged |
+| `errno`, `stderr`, `stdout`, `SIG*`, `E*` (about 200 uses) | functions and constants of `ftlc.sys` |
+| `offsetof`, `va_*` | compiler built-ins |
+| `NULL`, `assert` | `nullptr`, the project's check function |
+| defaults and derived macros of `config.h` | delete `config.h`: build commands name the target with `-DFTL_ARCH_<arch> -DFTL_OS_<system>` (native x86-64 Linux too), `support.cpp` reports `#error` when missing; derived macros expand at use sites |
+| host checks of `sanity.h` | included once, in `support.cpp` |
 
-全局模块片段里允许保留的 `#include`（由 `tools/check_headers.py` 在 CI 里检查）：`ftlc.sys`；使用 `setjmp` 的单元（宏，无法封装）；`.def` 清单；`support.cpp` 的 `sanity.h`。不在范围内：`src/rt`（交付给用户程序的 C/C++ 库，标准要求可 `#include`）和插件接口头。
+Includes allowed to stay in global module fragments (checked in CI by `tools/check_headers.py`): `ftlc.sys`; units using `setjmp` (a macro, cannot be wrapped); `.def` lists; `sanity.h` in `support.cpp`. Out of scope: `src/rt` (the C/C++ library delivered to user programs; the standard requires it to be `#include`-able) and the plugin interface headers.
 
-**验证必须用 LLVM。** FTLC 目前经 `import std` 带出宏，还会跨单元泄漏声明：把 C 标准头全部删掉，FTLC 也能零错误编过。
+**Verification must use LLVM.** FTLC currently brings macros through `import std` and leaks declarations across units: with every C standard header deleted, FTLC still compiles without errors.
 
-内建函数 `_mm_*` 在 Clang 下是内部链接，不能 `export using`，`ftlc.sys:simd` 在 `Ftl` 里提供同名函数。
+The built-ins `_mm_*` have internal linkage under Clang and cannot be `export using`ed, so `ftlc.sys:simd` provides functions of the same names in `Ftl`.
 
-好处：全局模块里的重复声明减少，隔离时要合并的实体变少。这项工作排在隔离之前。
+Benefit: fewer duplicate declarations in the global module, so fewer entities to merge during isolation. This work comes before the isolation.
 
-### 5.7 C 库缺口（K4）
+### 5.7 C library gaps (K4)
 
-缺约 35 个名字：`mount`、`umount2`、`unshare`、`setns`、`mknod`、`mkdirat`、`process_vm_readv`、`reboot`、`lutimes`、`futimesat` 的封装，若干 `SYS_*`、`CLONE_*`、`MS_*`、`IFF_*`、`ioctl` 常量，`struct ifreq`，以及需要实现的 `iconv_open` / `iconv` / `iconv_close`。
+About 35 names are missing: wrappers of `mount`, `umount2`, `unshare`, `setns`, `mknod`, `mkdirat`, `process_vm_readv`, `reboot`, `lutimes`, `futimesat`; some `SYS_*`, `CLONE_*`, `MS_*`, `IFF_*`, `ioctl` constants; `struct ifreq`; and `iconv_open` / `iconv` / `iconv_close`, which need implementing.
 
-| 做法 | 能否编过 | 运行时 |
+| Approach | Compiles | At run time |
 |---|---|---|
-| openkal-musl 顶替 libc | 预计能 | 多数缺失调用返回 `ENOSYS`，`mcpp` 沙箱失效 |
-| 目标改为 `x86_64-openkal` | 编另一套平台代码 | 产物是 ok 镜像，不是 Linux 程序；工作量很大 |
-| **补自带 libc（选定）** | 能 | 与现在一致 |
+| openkal-musl instead of libc | expected to | most missing calls return `ENOSYS`; the mcpp sandbox stops working |
+| retarget to `x86_64-openkal` | builds other platform code | the product is an ok image, not a Linux program; a very large job |
+| **extend the own libc (chosen)** | yes | as today |
 
-`iconv` 先做 UTF-8/16/32、ASCII、Latin-1；实际需要哪些字符集在实现时核对。
+`iconv` covers UTF-8/16/32, ASCII and Latin-1 first; which character sets are really needed is checked during implementation.
 
-### 5.8 构建加速
+### 5.8 Build acceleration
 
-原则：加速不改变语义，每项可单独关闭，`FTLC_ACCEL=off` 全关；开和关的产物一致。这类代码放在 `ext/accel/`。
+Principle: acceleration does not change semantics, each item can be turned off on its own, `FTLC_ACCEL=off` turns all off; output is the same on and off. Such code lives in `modules/accel/`.
 
-| 项 | 内容 | 实测或预期 |
+| Item | Content | Measured or expected |
 |---|---|---|
-| 大页策略 | 原“前端调用一律关大页”使单个 `-c` 慢 10%。现同时满足两个条件才关闭：已有 4 个前端在运行（名额是抽象套接字名，进程结束时由内核释放）；2 MB 及以上的空闲内存少于每个 CPU 128 MB（读 `/proc/buddyinfo`）。否则与上游一致 | 单个 0.98–1.01；32 并发在碎片化的本机上 0.60 |
-| 延后检查（开关，默认关） | `-c` 只预处理、记录依赖和单元记录和 BMI，检查在链接时做。`-fdefer-check`：链接时逐个单元单独检查（并行，通过的按单元记录的哈希缓存），接受与拒绝同 `-c`；`-fdefer-check=fast`：只随整程序检查 | 见实施计划 §7 实测 |
-| 接口摘要 | 按接口内容而不是源码字节决定是否重编导入方 | 延后检查之后收益变小，视需要 |
-| 导入时跳过函数体 | 非内联、非模板函数体不解析 | 收益待量 |
-| 常驻编译器（可选，默认关） | 只重新解析改过的单元，接口变了才处理导入方；以按单元隔离为前提 | 省掉链接时重复的前端（FTLC 约 0.85 s，`mcpp` 至少 5.9 s）；内存可能数 GB |
-| 惰性 BMI | token 映像加声明索引，按需加载 | 仅当性能目标未达 |
-| 整图单进程 | `mcpp` 只交单元清单 | 延后检查后剩余收益小，需改 `mcpp`；不在本期 |
+| Huge page policy | "front-end runs always turn huge pages off" made a single `-c` 10% slower. Now both conditions must hold: 4 front ends already running (the slots are abstract socket names, released by the kernel when the process ends); free memory in blocks of 2 MB or more below 128 MB per CPU (read from `/proc/buddyinfo`). Otherwise as upstream | single 0.98–1.01; 32 concurrent 0.60 on the fragmented local machine |
+| Deferred checking (switch, off by default) | `-c` only preprocesses and records dependencies, the unit record and the BMI; checking happens at link time. `-fdefer-check`: the link checks each unit on its own (in parallel, passes cached by the hash of the unit record), accepting and rejecting as `-c` does; `-fdefer-check=fast`: only the whole-program check | measurements in §7 of the plan |
+| Interface digest | decide whether importers rebuild by interface content rather than source bytes | less valuable after deferred checking; as needed |
+| Skip function bodies on import | do not parse non-inline, non-template bodies | benefit to be measured |
+| Resident compiler (optional, off by default) | reparse only changed units, process importers only when an interface changed; requires per-unit isolation | saves the front end repeated at link time (about 0.85 s for FTLC, at least 5.9 s for `mcpp`); may use several GB |
+| Lazy BMI | token image plus declaration index, loaded on demand | only if the performance target is missed |
+| One process for the whole graph | `mcpp` only hands over a unit list | little left to gain after deferred checking, needs `mcpp` changes; not in this round |
 
-延后检查的限制：报错和告警推迟到链接（`-W` 选项记进单元记录，链接时套用）；头文件摘要照常记录，否则改头文件不会重链；静态库挑选成员要用符号清单，链接时由逐单元检查得出。
+Limits of deferred checking: errors and warnings come at link time (`-W` options are recorded in the unit record and applied at the link); header digests are still recorded, or changing a header would not relink; picking static library members needs a symbol list, obtained by the per-unit check at link time.
 
-合并解析不挡“别的单元恰好提供了声明”（缺 `#include` 或缺 `import`，提供方在链接顺序上靠前时），这是上游行为。所以 `-fdefer-check` 默认逐单元检查；`fast` 放弃这一项。M3 按单元隔离（U1、U2）后合并解析本身会拒绝，逐单元检查对模块构建可以去掉。
+The merged parse does not stop "another unit happens to provide the declaration" (a missing `#include` or `import` whose provider comes first in link order); that is upstream behaviour. So `-fdefer-check` checks each unit by default and `fast` gives that up. After M3's per-unit isolation (U1, U2) the merged parse rejects it itself, and the per-unit check can go for module builds.
 
-### 5.9 分支与上游
+### 5.9 Branches and upstream
 
-| 分支 | 内容 | 规则 |
+| Branch | Content | Rule |
 |---|---|---|
-| `main` | C++ Modules 版本 | 只经 PR 进入 |
-| `upstream/<版本>` | 合并过的上游版本，指向上游提交 | 建后不改；兼作性能与输出的基线 |
-| `master` | 分叉时的上游镜像（停在 0.4.25） | 不提交、不同步：推送它会触发发布工作流 |
+| `main` | the C++ Modules line | changes only through PRs |
+| `upstream/<version>` | a merged upstream release, pointing at upstream's commit | never changed after creation; also the baseline for performance and output |
+| `master` | the upstream mirror as forked (stopped at 0.4.25) | no commits, no syncing: pushing it triggers the release workflow |
 
-- 2026-12-28 已建 `main` 和 `upstream/0.4.28`，PR #2 目标改为 `main`。
-- 含上游合并的 PR 必须用合并提交，不能压缩或变基，否则下次合并失去共同祖先。
-- 默认分支在 PR #2 合入后改为 `main`。
-- 只为实际合并的版本建分支。上游每个版本是一个压缩提交，不能只挑单个修复。
-- 节奏：里程碑开始时合，间隔不超过一周，中途不合。某次合并超过半天，或决定独立发展时，停止合并。
+- `main` and `upstream/0.4.28` were created on 2026-12-28, and PR #2 was retargeted to `main`.
+- A PR containing an upstream merge must use a merge commit, not squash or rebase, or the next merge loses the common ancestor.
+- The default branch becomes `main` after PR #2 is merged.
+- Create branches only for releases actually merged. Each upstream release is one squashed commit, so single fixes cannot be picked.
+- Cadence: merge at the start of a milestone, at most a week apart, never in the middle. If a merge takes more than half a day, or the fork decides to go its own way, stop merging.
 
-首次合并（0.4.28）的实际成本：3 处冲突；1 处缺声明（上游靠跨单元泄漏可见性）；种子编译器须带 `const` 链接修复。
+Actual cost of the first merge (0.4.28): 3 conflicts; 1 missing declaration (upstream relies on visibility leaking across units); the seed compiler needs the `const` linkage fix.
 
-## 6. 性能验收原则
+## 6. Performance acceptance principles
 
-- **基线**是当前 `upstream/<版本>` 按发布流程构建的二进制，不是本分支的旧版本，避免逐次放宽。
-- **对照**：同机交替运行，带一份基线副本做 A/A；短负载成批跑到秒级。
-- **门禁**：完整编译、单个 `-c`、峰值内存不超过基线 1.02 倍；并发 `-c` 不超过 1.0 倍；非模块输出逐字节一致。
-- **编译器自身构建**：代码比上游多，按一条命令构建比较，上限 1.05 倍。
-- **`mcpp` 路径**：上游没有，单独设目标：延后检查下 FTLC 全量 ≤ 4 s。
-- **模块目标**：`mcpp` 冷构建 ≤ 40 s（惰性 BMI 后 ≤ 25 s）。
+- **The baseline** is the release build of the current `upstream/<version>`, not an older version of this branch, so the bar does not slide.
+- **Comparison:** run alternately on the same machine, with a copy of the baseline as an A/A control; batch short loads up to seconds.
+- **Gates:** whole compiles, a single `-c` and peak memory at most 1.02 times the baseline; concurrent `-c` at most 1.0 times; non-module output byte-identical.
+- **Building the compiler itself:** there is more code than upstream, so compare one-command builds with a 1.05 limit.
+- **The `mcpp` path:** upstream has none, so it gets its own target: full FTLC build ≤ 4 s with deferred checking.
+- **Module target:** `mcpp` cold build ≤ 40 s (≤ 25 s with lazy BMIs).
 
-具体阈值和测法见实施计划第 1 节。
+Thresholds and methods are in §1 of the plan.
 
-## 7. 风险
+## 7. Risks
 
-| 风险 | 应对 |
+| Risk | Response |
 |---|---|
-| 回滚不完整，静默查错 | 回滚后比对名字表；U0 先行，不通过改 C-b |
-| 链接仍是单进程串行前端，内存已到 4 GB | 本方案不解决；记录数据 |
-| K5、K6 之后还有问题，规模未知 | 链接一走通立即清点并回报 |
-| 大页判断只在 Linux 上；名额按网络命名空间计数 | 取不到套接字或读不到 `buddyinfo` 时保留大页，即上游行为 |
-| 头文件清理引入上游冲突 | 常量同名；每次合并后跑头文件检查 |
-| 上游改动与隔离改同一批解析器代码 | 里程碑开始时合；模块代码移出上游文件 |
+| Incomplete rollback silently looks up wrong | compare the name table after rollback; U0 first, switch to C-b if it fails |
+| The link is still a single serial front end, memory already 4 GB | not solved here; record the data |
+| Problems after K5 and K6, size unknown | take stock and report as soon as the link gets through |
+| The huge page check is Linux only; slots are counted per network namespace | keep huge pages (upstream behaviour) when the socket or `buddyinfo` is unavailable |
+| Header cleanup causes upstream conflicts | constants keep their names; run the header check after every merge |
+| Upstream changes and isolation touch the same parser code | merge at the start of a milestone; module code moves out of upstream files |
 
-## 8. 待评审决定
+## 8. Open for review
 
-已评审（2026-12-28），结论见实施计划第 6 节。
+Reviewed (2026-12-28); conclusions in §6 of the plan.
