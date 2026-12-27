@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #include "arch/wasm/locals.h"
+#include "ir/cfg.h"
 #include "backend/liveness.h"
 
 namespace Ftl::Wasm {

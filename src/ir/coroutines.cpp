@@ -7,7 +7,6 @@
 #include "ir/util.h"
 
 namespace Ftl::IR {
-namespace {
 
 constexpr i64 co_state_offset = 24;
 constexpr i64 co_frame_align = 16;
@@ -534,8 +533,6 @@ void forward_invariant_locals(Function& f) {
         }
     }
     rep.apply(f, true);
-}
-
 }
 
 bool split_coroutines(Module& m, int level) {

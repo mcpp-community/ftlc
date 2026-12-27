@@ -2,6 +2,7 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #include "front/libimage.h"
+#include "front/macros.h"
 #include "front/hooks.h"
 
 #include <algorithm>
@@ -17,8 +18,6 @@ extern const char* const prelude_source;
 extern const unsigned long long lib_source_hash;
 extern const unsigned long long runtime_source_size;
 extern const unsigned long long prelude_source_size;
-
-namespace {
 
 constexpr char magic[8] = {'F', 'T', 'L', 'I', 'M', 'G', '0', '7'};
 constexpr u32 in_namespace = 1u << 31, from_runtime = 1u << 30, by_runtime = in_namespace;
@@ -1473,7 +1472,6 @@ String segment_body(const SegSource& g, BodyPool& pool) {
 }
 
 #endif
-}
 
 Vec<Pair<StringView, StringView>> prelude_sections() {
     Vec<Pair<StringView, StringView>> r;
@@ -1514,8 +1512,6 @@ bool prelude_section_wanted(StringView names, const Vec<StringView>& headers, bo
     return false;
 }
 
-namespace {
-
 #if defined(FTLC_MKIMAGE)
 Vec<Pair<StringView, StringView>> plugin_supports() {
     Vec<Pair<StringView, StringView>> v;
@@ -1528,8 +1524,6 @@ Vec<Pair<StringView, StringView>> plugin_supports() {
 const u8* support_at = nullptr;
 const u8* support_end = nullptr;
 u32 support_nsym = 0;
-
-}
 
 #if defined(FTLC_MKIMAGE)
 String build_library_image() {
@@ -2185,8 +2179,6 @@ bool image_plugin_support(StringView name, StringView text, Vec<Token>& toks, Ve
     return false;
 }
 
-namespace {
-
 struct Filter {
     LibraryLoad& f;
     LexResult& lx;
@@ -2495,8 +2487,6 @@ struct Filter {
         }
     }
 };
-
-}
 
 constexpr usize demand_room = 16384;
 

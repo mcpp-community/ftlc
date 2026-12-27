@@ -5,7 +5,6 @@
 #include "ir/passes.h"
 
 namespace Ftl::IR {
-namespace {
 
 constexpr usize min_chain = 3;
 
@@ -61,8 +60,6 @@ bool bound_pairs(Function& f) {
         }
     }
     return false;
-}
-
 }
 
 bool merge_equality_chains(Function& f) {

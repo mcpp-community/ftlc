@@ -20,7 +20,6 @@ namespace Ftl::Backend {
 using namespace IR;
 using namespace X64;
 
-namespace {
 thread_local const char* codegen_fn = "?";
 
 struct SymReloc {
@@ -7890,8 +7889,6 @@ void generate(Function* f, const Module& m, const CodegenOptions& opts, FuncCode
     FuncGen(*f, m, out, opts).run();
 }
 
-}
-
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__FTLC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsubobject-linkage"
@@ -8108,8 +8105,6 @@ static void emit_start(Image& img, const Module& m, bool stack_protector) {
         std::memcpy(img.a.code.tail(msg.size()), msg.data(), msg.size()), img.a.code.commit(msg.size());
     }
 }
-
-namespace {
 
 template <class T>
 struct Ordinals {
@@ -8389,9 +8384,6 @@ bool decode_code(StringView in, const CodeRefs& refs, FuncCode& fc) {
     return in.empty();
 }
 
-}
-
-namespace {
 struct RtMemoEntry {
     u64 lo, hi;
     u32 at, size;
@@ -8408,7 +8400,6 @@ constexpr u64 rtmemo_names[1] = {};
 constexpr usize rtmemo_name_count = 0;
 #endif
 #include "ftlc_src_digest.h"
-}
 
 FuncMemo* func_memo = nullptr;
 

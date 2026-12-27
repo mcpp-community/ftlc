@@ -54,8 +54,6 @@ void split_ranges(const Vec<LiveRange>& r, const Vec<LiveRange>& lr, Vec<LiveRan
     keep.insert(keep.end(), at, r.end());
 }
 
-namespace {
-
 f32 weight_per_length(f32 weight, i32 len) { return weight / (f32(len) * 0.5f + 25.0f); }
 
 Vec<LiveRange> merge_ranges(const Vec<LiveRange>& a, const Vec<LiveRange>& b) {
@@ -1419,8 +1417,6 @@ class LinearScan {
         return i32(slot_end.size());
     }
 };
-
-}
 
 i32 linear_scan(Vec<LiveInterval>& ivs, const RegAllocConfig& cfg, Vec<i32>& loc) {
     return LinearScan(ivs, cfg, loc).run();

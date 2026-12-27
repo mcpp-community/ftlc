@@ -3,10 +3,9 @@
 
 #pragma once
 #include "support/common.h"
+#include "support/diag.h"
 
 namespace Ftl {
-
-namespace {
 
 constexpr int warn_count = int(Warn::Count);
 constexpr int warn_slots = (warn_count + 7) / 8 * 8;
@@ -88,6 +87,52 @@ constexpr int shown_per_kind = 3, summary_threshold = 20;
 constexpr int report_tag = -2;
 DiagState& diag_state();
 
-}
 
+// diag_options.cpp
+constexpr u16 warn_groups[] = {
+#define FTL_WARN_GROUPS(id, name, groups) groups,
+    FTL_WARNINGS(FTL_WARN_GROUPS)
+#undef FTL_WARN_GROUPS
+};
+const char* warn_name(int k);
+u8 pragma_level(usize key, SrcLoc loc);
+u8 pragma_level(Warn w, SrcLoc loc);
+u8 pragma_level(const char* flag, SrcLoc loc);
+bool warning_is_error(const char* flag);
+
+// diag_render.cpp
+struct Message {
+    const char* fmt;
+    va_list* ap;
+    InitList<FmtArg> args;
+    String text() const { return ap ? vformat(fmt, *ap) : fmt_args(fmt, args); }
+};
+struct Style {
+    const char *reset, *bold, *dim, *red, *yellow, *cyan, *blue, *green, *kw, *ty, *num, *str, *com;
+};
+struct ForeignLine {
+    String file;
+    u32 line;
+};
+inline constexpr u32 foreign_base = diag_foreign_base;
+extern const Vec<LineMapEntry>* line_map;
+extern const char* input_path;
+extern Vec<ForeignLine> foreign_lines;
+extern const Vec<LineMark>* line_marks;
+const Style& palette();
+bool loc_le(SrcLoc a, SrcLoc b);
+StringView trim_right(StringView t);
+bool source_line(u32 line, StringView* out);
+u32 token_len(StringView ln, usize i);
+u32 display_col(StringView ln, usize i);
+void map_line(u32 line, const char** file, u32* out_line, bool presumed = true);
+bool user_context();
+void code_row(String& out, u32 width, StringView num, StringView ln);
+String render_json(Diagnostic& g, SrcLoc head);
+String render_text(Diagnostic& g, SrcLoc head);
+void json_str(String& out, StringView t);
+void gutter(String& out, u32 width, StringView num, const char* bar = "\xe2\x94\x82", const char* color = palette().dim);
+
+// diag.cpp
+void put_stderr(StringView t);
 }

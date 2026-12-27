@@ -25,8 +25,6 @@
 
 namespace Ftl {
 
-namespace {
-
 DiagState global_diag_state = [] {
     DiagState s;
     for (int i = 0; i < warn_count; ++i) s.enabled[i] = warn_groups[i] & WDefault;
@@ -304,8 +302,6 @@ void finish_at_limit() {
     if (!diag_error_limit_reached()) return;
     diag_state().limit_hit = true;
     diag_finish();
-}
-
 }
 
 void diag_drain_held() { drain(true); }
@@ -695,7 +691,6 @@ static void warning_text(Warn w, SrcLoc loc, const Message& m) {
 }
 DIAG_ENTRIES(warning, (Warn w, SrcLoc loc,), (w, loc,))
 
-namespace {
 struct WorkerFatal {
     Mutex mu;
     Atomic<bool> any{false};
@@ -706,7 +701,6 @@ struct WorkerFatal {
 WorkerFatal& worker_fatal_state() {
     static WorkerFatal w;
     return w;
-}
 }
 void worker_fatal(const SrcLoc* loc, const char* msg) {
     WorkerFatal& w = worker_fatal_state();

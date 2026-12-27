@@ -22,8 +22,6 @@ bool Parser::is_cmath_name(StringView n) {
     return false;
 }
 
-namespace {
-
 Type* Parser::own_fn_type(Func* f) {
     deduce_ret_now(f);
     settle_nx(f);
@@ -2006,5 +2004,4 @@ bool Parser::build_fn_dispatchers() {
     return changed;
 }
 
-}
 }

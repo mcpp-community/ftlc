@@ -5,7 +5,6 @@
 #include "ir/passes.h"
 
 namespace Ftl::IR {
-namespace {
 
 class Widener {
    public:
@@ -455,8 +454,6 @@ class Widener {
         return w;
     }
 };
-
-}
 
 bool widen_sign_extensions(Function& f) { return Widener(f).run(); }
 

@@ -1,6 +1,7 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include "front/parser.h"
 #include "ir/lower.h"
 
 #include "front/unsupported.h"
@@ -15,7 +16,6 @@
 #include "support/parallel.h"
 
 namespace Ftl::IR {
-namespace {
 
 bool has_mutable(const Type* t) {
     while (t->kind == TypeKind::Array) t = t->base;
@@ -3330,8 +3330,6 @@ class Lowerer {
         return load(st, slot);
     }
 };
-
-}
 
 Module lower(Program& prog, const LowerOptions& opts) { return Lowerer::run(prog, opts); }
 

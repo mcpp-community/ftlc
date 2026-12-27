@@ -19,5 +19,7 @@ void loops_seen(const Function& f);
 void vectorized(const Function& f, const Block* header, const char* how);
 void not_vectorized(const Function& f, const Block* header, const char* by, const char* why, const Inst* at);
 void optimized(const Module& m, const Function& f);
+void begin(const Module& m);
+void write(const String& path, const Module& m, int level);
 
 }

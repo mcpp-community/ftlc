@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 u8 Parser::contracts() const {
     if (!lex_options.contracts || !cxx() || in_runtime()) return 0;
@@ -368,5 +367,4 @@ void Parser::check_undefined_contracts() {
     }
 }
 
-}
 }

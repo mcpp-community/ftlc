@@ -7,8 +7,6 @@
 
 namespace Ftl::IR {
 
-namespace {
-
 bool counted(const Function* f) { return !f->is_runtime && !f->blocks.empty() && !f->naked_asm; }
 
 String describe(const Module& m, StringView digest, u64& counters) {
@@ -32,8 +30,6 @@ String describe(const Module& m, StringView digest, u64& counters) {
         + std::to_string(counters) + "\n" + fns;
     d.resize((d.size() + 7) / 8 * 8, ' ');
     return d;
-}
-
 }
 
 void instrument_profile(Module& m, const String& path, StringView digest) {

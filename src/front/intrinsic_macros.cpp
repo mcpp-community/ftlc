@@ -8,8 +8,6 @@ namespace Ftl {
 extern const char* const prelude_source;
 }
 
-namespace {
-
 constexpr const char* intrinsic_macros =
     "#define __ftl_v2(__ftl_V, __ftl_E, __ftl_a_arg, __ftl_b_arg) ({ __ftl_V __ftl_a_ = (__ftl_a_arg), __ftl_b_ = (__ftl_b_arg), r; __builtin_ftl_vop((__ftl_E), &r, &__ftl_a_, &__ftl_b_); r; })\n"
     "#define __ftl_gfa(V, P, E, N, a_arg, m_arg) ({ V __ftl_a_ = (a_arg), __ftl_m_ = (m_arg), r; if (__builtin_constant_p(N) && __builtin_ftl_gfni()) __builtin_ftl_vop((E) | __FTL_W | __FTL_EIMM((N)), &r, &__ftl_a_, &__ftl_m_); else r = __ftl##P##_gfa(__ftl_a_, -1, __ftl_a_, __ftl_m_, (N), (E) & 1); r; })\n"
@@ -337,4 +335,3 @@ const String& all_intrinsic_macros() {
     return r;
 }
 
-}

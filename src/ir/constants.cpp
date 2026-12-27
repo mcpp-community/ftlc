@@ -1451,7 +1451,6 @@ bool count_up_loops(Function& f) {
     return did;
 }
 
-namespace {
 struct ConstImage {
     u8 v[64] = {}, known[64] = {};
 };
@@ -1530,7 +1529,6 @@ bool image_before(Addressed& ad, const Inst* x, const Inst* at, const Inst* cons
         }
     }
     return true;
-}
 }
 
 static void propagate_constant_copies(Module& m, const Vec<Vec<Inst*>>& calls) {
@@ -1706,7 +1704,6 @@ void propagate_constant_arguments(Module& m) {
     });
 }
 
-namespace {
 struct ValueTree {
     Inst* v = nullptr;
     i64 lo = 0, hi = 0;
@@ -1788,7 +1785,6 @@ bool small_domain(const Inst* v, i64& lo, i64& hi) {
         return true;
     }
     return false;
-}
 }
 
 bool form_value_tables(const Module& m, Function& f) {

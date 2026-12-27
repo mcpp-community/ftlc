@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 const Entry* Parser::hook_entry(HookId h) {
     if (!hook(h)) return nullptr;
@@ -4690,5 +4689,4 @@ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
     return nullptr;
 }
 
-}
 }

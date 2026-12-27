@@ -4,6 +4,7 @@
   verify.py reference OUT            build the frozen baseline compiler into OUT/ftlc
   verify.py compare REF CAND         both compilers must emit byte-identical programs
   verify.py timing REF CAND          CAND must not compile slower than REF
+  verify.py units CXX                every source compiles as a translation unit of its own
 
 The baseline is the unity build of BASELINE. Compare compilers built by the same
 host compiler: output can depend on it (an LLVM-built ftlc differs on one case).
@@ -12,6 +13,7 @@ import argparse
 import concurrent.futures as futures
 import os
 import pathlib
+import re
 import shutil
 import statistics
 import subprocess
@@ -131,6 +133,40 @@ def timing(args):
     return 0 if b <= a * args.limit else 1
 
 
+def target_of(source: str):
+    """Defines that select the target a source belongs to; nothing for the host's."""
+    if "wasm/" in source or "wasi/" in source or "flowgraph" in source:
+        return ["-DFTL_ARCH_WASM32", "-DFTL_OS_WASI"]
+    if "macos/" in source or "host_names" in source:
+        return ["-DFTL_ARCH_A64", "-DFTL_OS_MACOS"]
+    if "a64/" in source or "target_ops" in source:
+        return ["-DFTL_ARCH_A64"]
+    return []
+
+
+def units(args):
+    cxx = shutil.which(args.cxx) or args.cxx
+    src = ROOT / "src"
+    listed = re.findall(r'^#include "([^"]+\.cpp)"', (src / "unity.cpp").read_text(), re.M)
+    sources = [s for s in dict.fromkeys(listed) if not s.endswith("_embed.cpp")]
+    with tempfile.TemporaryDirectory(prefix="ftlc-units.") as tmp:
+        work = pathlib.Path(tmp)
+        run([cxx, "-std=c++23", "-O1", "-static", src / "tools/mkembed.cpp", "-o", work / "mkembed"])
+        run([work / "mkembed", src, work / "gen"], stdout=subprocess.DEVNULL)
+
+        def check(source):
+            argv = [cxx, "-std=c++23", "-fsyntax-only", "-w", f"-I{src}", f"-I{work / 'gen'}", *target_of(source)]
+            p = subprocess.run([*argv, str(src / source)], env=ENV, capture_output=True, text=True)
+            return source, p.returncode, p.stderr
+
+        with futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            failed = [r for r in pool.map(check, sources) if r[1]]
+    for source, _, said in failed:
+        print(f"== {source}\n" + "\n".join(said.splitlines()[:6]))
+    print(f"units: {len(sources) - len(failed)}/{len(sources)} compile alone")
+    return 1 if failed else 0
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(required=True)
@@ -149,6 +185,10 @@ def main():
     t.add_argument("--runs", type=int, default=5)
     t.add_argument("--limit", type=float, default=1.05)
     t.set_defaults(fn=timing)
+    u = sub.add_parser("units")
+    u.add_argument("cxx")
+    u.add_argument("--jobs", type=int, default=os.cpu_count())
+    u.set_defaults(fn=units)
     args = p.parse_args()
     sys.exit(args.fn(args) or 0)
 

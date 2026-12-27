@@ -8,7 +8,6 @@
 
 namespace Ftl {
 String float_text(f64 d, bool single);
-namespace {
 
 String cfmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 String cfmt(const char* f, ...) {
@@ -2392,5 +2391,4 @@ void Parser::parse_lazy_for_eval(Func* f) {
     lazy_busy_.pop_back();
 }
 
-}
 }

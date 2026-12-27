@@ -8,8 +8,6 @@
 
 namespace Ftl::IR {
 
-namespace {
-
 enum Known : u8 { Top = 0, Clear = 1, Set = 2, Unknown = 3 };
 Known meet(Known a, Known b) { return a == Top ? b : b == Top ? a : a == b ? a : Unknown; }
 
@@ -220,8 +218,6 @@ bool only_accessed(const Function& f, i64 g) {
         }
     }
     return loads;
-}
-
 }
 
 bool fold_exception_flag(const Module& m, Function& f) {

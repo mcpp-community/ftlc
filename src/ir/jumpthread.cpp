@@ -112,8 +112,6 @@ bool decision_op(Op op) {
         || op == Op::SExt || op == Op::Trunc || op == Op::Const || op == Op::Not;
 }
 
-namespace {
-
 bool defined_in(const Block* b, const Inst* v) { return v->block == b; }
 
 bool int_compare(const Inst* c) { return is_int_compare(c->op) && c->ops.size() == 2; }
@@ -246,8 +244,6 @@ void add_edge_through(Block* b, usize k, Block* s, Vec<u32>& uses) {
 
 void drop_phi_uses(const Block* b, usize k, Vec<u32>& uses) {
     for (const Inst* p : b->phis()) --uses[p->ops[k]->id];
-}
-
 }
 
 static bool pinned_on_edge(const Function& f, const Block* b, const Block* q, const Inst* v, i64& out) {

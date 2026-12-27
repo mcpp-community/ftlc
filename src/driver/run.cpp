@@ -9,7 +9,8 @@
 
 #include <cstdio>
 
-#include "driver/cache.cpp"
+#include "driver/cache.h"
+#include "driver/driver.h"
 #include "support/hash.h"
 
 namespace Ftl::Run {
@@ -51,7 +52,7 @@ inline void evict_runs(const String& run_dir, const String& keep) {
     }
 }
 
-inline int exit_status(int ws) {
+int exit_status(int ws) {
     if (ws < 0) return 127;
     return WIFEXITED(ws) ? WEXITSTATUS(ws) : 128 + WTERMSIG(ws);
 }
@@ -96,7 +97,7 @@ inline int help(bool diff) {
     return 0;
 }
 
-inline int main(int argc, char** argv, int first, bool diff) {
+int main(int argc, char** argv, int first, bool diff) {
     for (int k = first; k < argc && argv[k][0] == '-'; ++k)
         if (!std::strcmp(argv[k], "--help") || !std::strcmp(argv[k], "-h")) return help(diff);
     if constexpr (!Ftl::target_runs_here)

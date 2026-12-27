@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 void Parser::track_constructed(Expr*& seq, Expr* obj, Type* t, SrcLoc loc, bool sub) {
     if (!has_exc_ || !cxx() || !fn_) return;
@@ -173,12 +172,6 @@ void Parser::restore(const SavedState& st) {
     FTL_SAVED_STATE(X)
 #undef X
     peek_lim_ = 0;
-}
-
-[[gnu::always_inline]] bool Parser::in_runtime() const {
-    if (pos_ < user_start_) return true;
-    if (pos_ - rt_memo_lo_ < rt_memo_len_) return rt_memo_;
-    return in_runtime_slow();
 }
 
 [[gnu::noinline]] bool Parser::in_runtime_slow() const {
@@ -412,32 +405,11 @@ Expr* Parser::arg_at(const Vec<Expr*>& args, usize i) {
     return args[i];
 }
 
-[[gnu::always_inline]] const Token& Parser::peek(usize k) const {
-    if (pos_ + k >= peek_lim_) [[unlikely]]
-        return peek_slow(pos_ + k);
-    check_peek_lim();
-    return toks_[pos_ + k];
-}
-
-void Parser::check_peek_lim() const {
-#ifdef FTL_CHECKED
-    if (peek_lim_ > peek_limit())
-        fatal(toks_[min(pos_, toks_.size() - 1)].loc(), "internal: peek_lim_ beyond a marked token position");
-#endif
-}
-
 [[gnu::noinline]] const Token& Parser::peek_slow(usize p) const {
     if (p == split_pos_) return gt_tok_;
     if (p == rename_pos_) return rename_tok_;
     peek_lim_ = peek_limit();
     return toks_[min(p, toks_.size() - 1)];
-}
-
-[[gnu::always_inline]] const Token& Parser::next() {
-    if (pos_ >= peek_lim_) [[unlikely]]
-        return next_slow();
-    check_peek_lim();
-    return toks_[pos_++];
 }
 
 [[gnu::noinline]] const Token& Parser::next_slow() {
@@ -455,12 +427,6 @@ void Parser::check_peek_lim() const {
         fatal(toks_.back().loc(), "unexpected end of file");
     peek_lim_ = peek_limit();
     return toks_[pos_++];
-}
-
-[[gnu::always_inline]] bool Parser::accept(Tok k) {
-    if (!is(k)) return false;
-    ++pos_;
-    return true;
 }
 
 const Token& Parser::expect(Tok k) {
@@ -1207,14 +1173,6 @@ bool Parser::hidden_locally(u32 sym) const {
     return !class_frames_.empty() && frame_entry(sym, true);
 }
 
-const Entry* Parser::lookup_table(u32 sym) const {
-    if (sym >= table_.size() || table_[sym].empty()) return nullptr;
-    const auto& st = table_[sym];
-    if (st.back().depth != 0 && st.back().depth >= floor_ && !type_lookup_hides(st.back()))
-        return &st.back();
-    return lookup_global(st, sym);
-}
-
 [[gnu::noinline]] const Entry* Parser::lookup_global(const Vec<Entry>& st, u32 sym) const {
     const Entry* e = nss_.size() > 1 ? lookup_ns_memo(st, sym) : lookup_global_entry(st);
     if (e && (cur_class_ || body_class_)) [[unlikely]]
@@ -1339,5 +1297,4 @@ bool Parser::foreign_outer_auto(const Entry& e) const {
         && !(fn_ && contains(fn_->locals, static_cast<Var*>(e.p)));
 }
 
-}
 }

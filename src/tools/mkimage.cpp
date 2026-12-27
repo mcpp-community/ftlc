@@ -3,7 +3,14 @@
 
 #define FTLC_MKIMAGE
 #include "support/support.cpp"
+#include "support/diag_options.cpp"
+#include "support/diag_render.cpp"
+#include "support/diag.cpp"
+#include "support/fixit.cpp"
+#include "plugin/plugin.cpp"
+#include "front/predef.cpp"
 #include "front/lexer.cpp"
+#include "front/lexer_plugins.cpp"
 #include "front/libimage.cpp"
 #include "front/unsupported.cpp"
 #include "runtime_embed.cpp"

@@ -3,8 +3,6 @@
 
 #pragma once
 
-namespace {
-
 enum IsaBit : u64 {
     Sse2       = 1ull <<  0, Sse3       = 1ull <<  1, Ssse3    = 1ull <<  2, Sse41     = 1ull <<  3,
     Sse42      = 1ull <<  4, Crc32      = 1ull <<  5, Popcnt   = 1ull <<  6, Avx       = 1ull <<  7,
@@ -38,4 +36,3 @@ constexpr u64 isa_unchecked = Rdrnd | Rdseed | Xsave | Xsaveopt | Xsavec | Xsave
                               | Waitpkg | Movdiri | Movdir64b | Serialize | Rdpid | Prfchw;
 constexpr u64 isa_haswell = 0xa68ffff;
 
-}

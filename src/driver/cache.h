@@ -12,6 +12,7 @@
 
 #include <cstdio>
 
+#include "support/common.h"
 #include "support/hash.h"
 #include "support/track.h"
 
@@ -306,7 +307,7 @@ inline bool lookup(const Config& c, const Hash128& m, Result& out) {
 constexpr StringView pack_magic = "FTLC-P1\n";
 
 template <class Code>
-String encode_pack(const Vec<Code>& funcs) {
+inline String encode_pack(const Vec<Code>& funcs) {
     String out(pack_magic);
     u64 n = 0;
     for (const Code& c : funcs) n += !c.code.empty() || !c.reused.empty();

@@ -6,7 +6,6 @@
 #include "ir/util.h"
 
 namespace Ftl::IR {
-namespace {
 
 bool bit_test(Inst* c, Inst*& v, int& bit, bool& true_when_clear) {
     if (c->ops.size() != 2 || !c->ops[1]->is_const()) return false;
@@ -145,8 +144,6 @@ bool try_loop(Function& f, Block* B) {
     }
     qb.branch(nullptr, E);
     return true;
-}
-
 }
 
 bool recognize_bit_loops(Function& f) {

@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 void Parser::init_exceptions() {
     if (exc_active_) return;
@@ -732,5 +731,4 @@ void Parser::finish_exceptions() {
         }
 }
 
-}
 }

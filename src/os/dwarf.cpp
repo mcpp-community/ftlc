@@ -5,8 +5,6 @@
 
 namespace Ftl::Backend {
 
-namespace {
-
 void cstr(String& o, StringView s) {
     o.append(s);
     o += '\0';
@@ -334,8 +332,6 @@ String info_section(const LinkImage& img, u64 text, Files& files, const IR::Modu
     for (auto [at, t] : refs) patch_le<u32>(o, at, t >= 0 ? type_at[t] : 0);
     patch_le<u32>(o, 0, u32(o.size() - 4));
     return o;
-}
-
 }
 
 Vec<Pair<const char*, String>> dwarf_sections(

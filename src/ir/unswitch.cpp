@@ -1,13 +1,12 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include "ir/util.h"
 #include "ir/builder.h"
 #include "ir/cfg.h"
 #include "ir/passes.h"
 
 namespace Ftl::IR {
-
-namespace {
 
 constexpr usize max_loop_insts = 100;
 constexpr usize max_growth = 160;
@@ -297,8 +296,6 @@ bool defined_before(const Inst* v, int d, i32 at) {
     if (v->op == Op::Const) return true;
     if (d == 0 || !pure_op(v->op)) return v->block->rpo < at;
     return std::ranges::all_of(v->ops, [&](const Inst* o) { return defined_before(o, d - 1, at); });
-}
-
 }
 
 bool unswitch_loops(Function& f) {

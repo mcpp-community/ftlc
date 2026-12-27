@@ -12,6 +12,7 @@
 #include "ir/cfg.h"
 #include "ir/facts.h"
 #include "ir/util.h"
+#include "support/hash.h"
 
 namespace Ftl::IR {
 

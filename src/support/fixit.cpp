@@ -1,11 +1,16 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <numeric>
+
+#include "support/diag_state.h"
 #include "support/hash.h"
 
 namespace Ftl {
-
-namespace {
 
 struct ResolvedEdit {
     String file;
@@ -446,8 +451,6 @@ void fix_hint(String& out) {
     const Style& s = palette();
     out += String(s.dim) + "; " + s.reset + s.bold + "ftlc --fix" + s.reset + s.dim + " fixes "
         + std::to_string(f.fixes.size()) + s.reset;
-}
-
 }
 
 void diag_fix_set_macro_starts(const Vec<SrcLoc>* starts) { macro_starts = starts; }

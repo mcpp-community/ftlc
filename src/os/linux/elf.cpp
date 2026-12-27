@@ -7,8 +7,6 @@ namespace Ftl::Backend {
 
 using namespace IR;
 
-namespace {
-
 constexpr u64 image_base = 0x400000;
 constexpr u32 elf_headers_size = 64 + 4 * 56;
 constexpr usize text_offset = target_os_windows ? os_info.max_page : (elf_headers_size + 15) & ~usize(15);
@@ -126,8 +124,6 @@ struct SymbolData {
     auto patch = [&](usize at, auto v) { std::memcpy(&head[at], &v, sizeof v); };
     patch(40, u64{sh_off}), patch(58, u16{64});
     patch(60, shnum), patch(62, u16(shnum - 1));
-}
-
 }
 
 #if defined(FTL_OS_WINDOWS)

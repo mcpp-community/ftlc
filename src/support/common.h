@@ -447,6 +447,8 @@ class Interner {
 extern Interner global_interner;
 inline Interner& interner() { return global_interner; }
 
+bool is_ident_char(char c);  // diag_render.cpp
+
 }
 
 #include "support/diag.h"

@@ -27,6 +27,7 @@ constexpr i64 dependent_value_mark = value_param_base - 0x10000;
 constexpr i64 value_param(usize i) { return value_param_base - i64(i); }
 constexpr bool is_value_param(i64 v) { return v <= value_param_base && v > dependent_value_mark; }
 constexpr usize value_param_index(i64 v) { return usize(value_param_base - v); }
+inline usize sret_count(const Func* f) { return f->ty->base->is_aggregate() ? 1 : 0; }
 inline bool is_pack_param(const Type* t) { return t && t->kind == TypeKind::TParam && t->pack && t->count >= 0; }
 [[gnu::always_inline]] inline bool is_arg_pack(const Type* t) {
     return t && t->kind == TypeKind::TParam && t->pack && t->count == Type::unknown_count;
@@ -337,7 +338,6 @@ struct LazyBody {
     LazyBody(usize p, const Vec<Var*>& ps, Vec<Pair<u32, TArg>>&& b) : pos(p), params(ps), bindings(std::move(b)) {}
 };
 
-namespace {
 struct Deduction;
 
 using namespace Types;
@@ -5922,5 +5922,99 @@ class Parser {
     UnorderedMap<u32, Func*> array_helpers_;
 };
 
+constexpr i32 value_ptr_to = 1 << 20;
+inline bool given_bit(u64 given, usize i) { return given >> min<usize>(i, 63) & 1; }
+inline u64 given_prefix(usize n) { return n >= 64 ? ~0ull : (1ull << n) - 1; }
+inline Type* value_arg_type(const TArg& a) {
+    return a.vty ? a.vty : a.fn ? Types::ptr(a.fn->ty) : a.obj ? Types::unqual(a.obj->ty) : nullptr;
+}
+
+struct PackAt {
+    usize first;
+    Type* second;
+};
+
+bool tparams_given(const Type* t, u64 n);
+inline bool has_this(const Func* f) { return f->cls && !f->is_static; }
+enum class SpecialMember : u8 { None, CopyCtor, MoveCtor, CopyAssign, MoveAssign };
+bool in_list(StringView name, const char* list);
+SpecialMember special_member_kind(const StructDef* sd, const Func* m);
+bool tok_ident(const Token& t, StringView n);
+usize closing(const Vec<Token>& t, usize k, usize end);
+String without_unnamed_ns(String n);
+String frame_name(const Func* f);
+bool is_instance(const Func* f);
+usize skip_group(const Vec<Token>& toks, usize k);
+SrcLoc decl_loc(Func* f);
+usize tparam_index(const TemplateDef* t, u32 sym);
+const char* std_header_of(StringView name, Suggester* all = nullptr);
+
+
+// Called from every parser source, so defined here.
+[[gnu::always_inline]] inline void Parser::operand_warnings(ExprKind op, Expr* l, Expr* r, usize l_start, usize op_at) {
+    if (w_sign_ && op >= ExprKind::Eq && op <= ExprKind::Ge) check_sign_compare(l, r, l_start, op_at);
+    if ((r->kind == ExprKind::Int || l->kind == ExprKind::Int) && w_tlim_ && op >= ExprKind::Eq
+        && op <= ExprKind::Ge) [[unlikely]]
+        check_type_limits(op, l, r, l_start, op_at);
+    if (w_intdiv_ && op == ExprKind::Div) [[unlikely]]
+        note_int_division(l, r, l_start, op_at);
+}
+[[gnu::always_inline]] inline void Parser::redundant_warning(ExprKind op, Expr* l, Expr* r, usize l_start, usize op_at) {
+    if (w_redundant_) [[unlikely]]
+        if (op == ExprKind::LogAnd || op == ExprKind::LogOr || op == ExprKind::Eq || op == ExprKind::Ne
+            || op == ExprKind::Sub || op == ExprKind::BitXor || op == ExprKind::BitAnd)
+            warn_redundant_expr(op, l, r, l_start, op_at);
+}
+[[gnu::always_inline]] inline bool Parser::in_runtime() const {
+    if (pos_ < user_start_) return true;
+    if (pos_ - rt_memo_lo_ < rt_memo_len_) return rt_memo_;
+    return in_runtime_slow();
+}
+[[gnu::always_inline]] inline const Token& Parser::peek(usize k) const {
+    if (pos_ + k >= peek_lim_) [[unlikely]]
+        return peek_slow(pos_ + k);
+    check_peek_lim();
+    return toks_[pos_ + k];
+}
+inline void Parser::check_peek_lim() const {
+#ifdef FTL_CHECKED
+    if (peek_lim_ > peek_limit())
+        fatal(toks_[min(pos_, toks_.size() - 1)].loc(), "internal: peek_lim_ beyond a marked token position");
+#endif
+}
+[[gnu::always_inline]] inline const Token& Parser::next() {
+    if (pos_ >= peek_lim_) [[unlikely]]
+        return next_slow();
+    check_peek_lim();
+    return toks_[pos_++];
+}
+[[gnu::always_inline]] inline bool Parser::accept(Tok k) {
+    if (!is(k)) return false;
+    ++pos_;
+    return true;
+}
+inline const Entry* Parser::lookup_table(u32 sym) const {
+    if (sym >= table_.size() || table_[sym].empty()) return nullptr;
+    const auto& st = table_[sym];
+    if (st.back().depth != 0 && st.back().depth >= floor_ && !type_lookup_hides(st.back()))
+        return &st.back();
+    return lookup_global(st, sym);
+}
+[[gnu::always_inline]] inline void Parser::check_implicit_conv(Expr* e, Type* to) {
+    if (implicit_conv_candidate(e, to)) [[unlikely]]
+        implicit_conv_test(e, to);
+    if (to->mem_of && e->ty && e->ty->mem_of) [[unlikely]]
+        mem_ptr_conv_check(e, to);
+    if (!int_divs_.empty() && to->is_float()) [[unlikely]]
+        check_int_division(e, to);
+}
+[[gnu::always_inline]] inline bool Parser::implicit_conv_candidate(const Expr* e, const Type* to) {
+    const Type* f = e->ty;
+    return f && (u8(u8(f->kind) - u8(TypeKind::Ptr)) <= 2
+                 || to->kind == TypeKind::Ptr);
+}
+inline bool Parser::lib_attr_ahead() const {
+    const Token& t = toks_[pos_];
+    return t.kind == Tok::Ident ? t.sym == S___attribute__ : t.kind == Tok::LBrack && toks_[pos_ + 1].kind == Tok::LBrack;
 }
 }

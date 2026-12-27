@@ -1389,7 +1389,6 @@ bool merge_select_diamonds(Function& f) {
     return merged || sunk;
 }
 
-namespace {
 struct ThreeWay {
     static bool gt(const Inst* x, Inst*& a, Inst*& b, bool& sgn) {
         if (x->op == Op::Sgt || x->op == Op::Ugt) a = x->ops[0], b = x->ops[1];
@@ -1422,7 +1421,6 @@ struct ThreeWay {
         return IRBuilder(f).at_index(s->block, s->block->index_of(s) + 1).make(r, Ty::I32, {a, b});
     }
 };
-}
 
 bool fold_three_way_compares(Function& f) {
     Vec<u32> uses, tests;

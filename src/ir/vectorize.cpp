@@ -8,7 +8,6 @@
 #include "ir/x86_vops.h"
 
 namespace Ftl::IR {
-namespace {
 
 constexpr int unroll = 2;
 
@@ -3053,8 +3052,6 @@ class IntVectorizer : public LoopDriver<IntVectorizer> {
     }
 };
 
-}
-
 bool collapse_nests(Function& f) {
     bool changed = false;
     auto users = [&](const Inst* v, Vec<Inst*>& out) {
@@ -4306,7 +4303,6 @@ class SearchVectorizer {
     }
 };
 
-namespace {
 class InterleaveVectorizer {
    public:
     explicit InterleaveVectorizer(Function& f) : f_(f) {}
@@ -4774,7 +4770,6 @@ class InterleaveVectorizer {
         join_exit(f_, c, m, {r1_}, {folded});
     }
 };
-}
 
 struct Narrowed {
     Block* b;

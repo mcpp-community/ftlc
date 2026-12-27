@@ -4,8 +4,6 @@
 #pragma once
 #include "arch/x64/isa_bits.h"
 
-namespace {
-
 struct IsaFlag { const char* name; u64 set, unset; };
 struct IsaArch { const char* name; u64 bits; };
 const IsaFlag isa_flags[] = {
@@ -300,4 +298,3 @@ u64 pragma_program_isa(StringView src, u64 isa) {
     return isa & pragma_target_isa(src, isa);
 }
 
-}

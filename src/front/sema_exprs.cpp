@@ -5,7 +5,6 @@
 #include "ir/x86_vops.h"
 
 namespace Ftl {
-namespace {
 
 Expr* Parser::mk(ExprKind k, Type* ty, SrcLoc loc) {
     static const Expr blank{};
@@ -2930,5 +2929,4 @@ Expr* Parser::lvalue_first(Expr*& l, SrcLoc loc) {
     return pre;
 }
 
-}
 }

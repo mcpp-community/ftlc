@@ -15,7 +15,6 @@ namespace Ftl::Backend {
 using namespace IR;
 using namespace A64;
 
-namespace {
 thread_local const char* codegen_fn = "?";
 
 constexpr u32 X0 = 0, X8 = 8, T0 = 9, T1 = 10;
@@ -2491,8 +2490,6 @@ void generate(Function* f, const Module& m, FuncCode& out, bool optimized) {
     if (!g.out_of_range) return;
     out.a.code.clear(), out.data.clear(), out.calls.clear();
     FuncGen(*f, m, out, optimized, true).run();
-}
-
 }
 
 #if defined(__GNUC__) && !defined(__clang__) && !defined(__FTLC__)

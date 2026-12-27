@@ -2,12 +2,12 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
+#include "ir/x86_vops.h"
 #include "ir/builder.h"
 #include "ir/cfg.h"
 #include "ir/ir.h"
 
 namespace Ftl::IR {
-namespace {
 
 inline bool is_int_ty(Ty t) { return t == Ty::I8 || t == Ty::I16 || t == Ty::I32 || t == Ty::I64; }
 inline Ty int_ty_of_width(i64 w) { return w == 8 ? Ty::I64 : w == 4 ? Ty::I32 : w == 2 ? Ty::I16 : Ty::I8; }
@@ -194,24 +194,24 @@ struct Replacer {
     }
 };
 
-void become_const(Inst* i, i64 v) {
+inline void become_const(Inst* i, i64 v) {
     i->op = Op::Const;
     i->imm = v;
     i->ops.clear();
     touch(i);
 }
-void become_fconst(Inst* i, f64 v) {
+inline void become_fconst(Inst* i, f64 v) {
     i->op = Op::FConst;
     i->fimm = v;
     i->ops.clear();
     touch(i);
 }
 
-bool same_value(const Inst* a, const Inst* b) {
+inline bool same_value(const Inst* a, const Inst* b) {
     return a == b || (a->is_const() && b->is_const() && a->ty == b->ty && a->imm == b->imm);
 }
 
-bool compares_pair(const Inst* c, const Inst* x, const Inst* y) {
+inline bool compares_pair(const Inst* c, const Inst* x, const Inst* y) {
     const Inst* work[4] = {c};
     usize n = 1;
     for (usize w = 0; w < n; ++w) {
@@ -227,17 +227,17 @@ bool compares_pair(const Inst* c, const Inst* x, const Inst* y) {
     return false;
 }
 
-Op mirrored_compare(Op op) {
+inline Op mirrored_compare(Op op) {
     static constexpr Op mirror[] = {Op::Eq, Op::Ne, Op::Sgt, Op::Sge, Op::Slt, Op::Sle, Op::Ugt, Op::Uge, Op::Ult,
                                     Op::Ule};
     return mirror[int(op) - int(Op::Eq)];
 }
-Op inverted_compare(Op op) {
+inline Op inverted_compare(Op op) {
     static constexpr Op inverse[] = {Op::Ne, Op::Eq, Op::Sge, Op::Sgt, Op::Sle, Op::Slt, Op::Uge, Op::Ugt, Op::Ule,
                                      Op::Ult};
     return inverse[int(op) - int(Op::Eq)];
 }
-const Inst* compare_with_const(const Inst* c, const Inst* x, bool taken, Op& op) {
+inline const Inst* compare_with_const(const Inst* c, const Inst* x, bool taken, Op& op) {
     if (!is_int_compare(c->op)) return nullptr;
     bool left = c->ops[0] == x && c->ops[1]->is_const();
     if (!left && !(c->ops[1] == x && c->ops[0]->is_const())) return nullptr;
@@ -246,7 +246,7 @@ const Inst* compare_with_const(const Inst* c, const Inst* x, bool taken, Op& op)
     return c->ops[left ? 1 : 0];
 }
 
-bool eval_compare(Op op, i64 x, i64 y, bool wide) {
+inline bool eval_compare(Op op, i64 x, i64 y, bool wide) {
     u64 ux = wide ? u64(x) : u32(x), uy = wide ? u64(y) : u32(y);
     i64 sx = wide ? x : i32(x), sy = wide ? y : i32(y);
     switch (op) {
@@ -276,7 +276,7 @@ inline i64 fold_int_unary(Op op, i64 x) {
     }
 }
 
-bool fold_int_binary(Op op, i64 x, i64 y, bool wide, i64& r) {
+inline bool fold_int_binary(Op op, i64 x, i64 y, bool wide, i64& r) {
     u64 ux = wide ? u64(x) : u32(x), uy = wide ? u64(y) : u32(y);
     i64 sh = shift_count(y, wide ? 64 : 32);
     switch (op) {
@@ -313,7 +313,7 @@ bool fold_int_binary(Op op, i64 x, i64 y, bool wide, i64& r) {
     }
 }
 
-bool ovf_of_consts(i64 kind, i64 x, i64 y, bool wide) {
+inline bool ovf_of_consts(i64 kind, i64 x, i64 y, bool wide) {
     int op = int(kind & 3);
     auto ovf = [op](auto a, auto b, auto& r) {
         return op == ovf_add ? __builtin_add_overflow(a, b, &r)
@@ -330,7 +330,7 @@ bool ovf_of_consts(i64 kind, i64 x, i64 y, bool wide) {
     return ovf(x, y, r) || (!wide && (r < INT32_MIN || r > INT32_MAX));
 }
 
-bool compare_interval(Op op, i64 k, bool wide, u64& lo, u64& hi, bool& sgn) {
+inline bool compare_interval(Op op, i64 k, bool wide, u64& lo, u64& hi, bool& sgn) {
     u64 max = wide ? ~u64{0} : 0xffffffffu, v = u64(k) & max;
     sgn = op >= Op::Slt && op <= Op::Sge;
     if (sgn) v ^= wide ? u64{1} << 63 : u64{1} << 31;
@@ -383,11 +383,10 @@ struct RangeMeet {
     }
 };
 
-int implied_by_range(Op fop, i64 fk, bool fv, Op op, i64 k, bool wide) {
+inline int implied_by_range(Op fop, i64 fk, bool fv, Op op, i64 k, bool wide) {
     RangeMeet m;
     m.add(fop, fk, fv, wide);
     return m.decide(op, k, wide);
 }
 
-}
 }

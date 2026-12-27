@@ -20,7 +20,6 @@ namespace Ftl {
 
 thread_local Arena thread_arena;
 Arena& arena() { return thread_arena; }
-namespace {
 char* map_aligned_chunks(usize n) {
     constexpr usize size = arena_chunk_size;
     usize len = n * size;
@@ -79,7 +78,6 @@ void* chunk_prefetcher(void*) {
         c.ready.push_back(m);
     }
 }
-}
 
 void enable_arena_chunk_prefault() { prefetching = true; }
 
@@ -110,7 +108,6 @@ void* new_arena_chunk() {
     return map_chunk();
 }
 
-namespace {
 struct Pool {
     std::condition_variable start, done;
     const Function<void()>* job = nullptr;
@@ -192,7 +189,6 @@ bool place_front_end(Pool& p) {
 #else
 bool place_front_end(Pool&) { return false; }
 #endif
-}
 
 void front_end_cache_group(bool on) {
     if (front_group != 2) front_group = on;
@@ -204,17 +200,6 @@ void front_end_cache_group(bool on) {
 }
 bool in_parallel_job() { return in_job; }
 thread_local jmp_buf* worker_fatal_jmp = nullptr;
-template <class F>
-static void catch_worker_fatal(F&& fn) {
-    if (worker_fatal_jmp) return fn();
-    jmp_buf here;
-    u32 n_undo = undo_log.n;
-    if (!setjmp(here)) {
-        worker_fatal_jmp = &here;
-        fn();
-    } else undo_log.replay(n_undo);
-    worker_fatal_jmp = nullptr;
-}
 void run_on_workers(usize extra, const Function<void()>& job) {
     if (in_job) return job();
     Pool& p = pool();
@@ -493,7 +478,6 @@ void stack_overflow(SrcLoc loc) {
     recover_jmp = nullptr;
     fatal(loc, "expressions or statements nested too deeply in this function (they exceed the compiler's stack)");
 }
-namespace {
 struct LargeStackCall {
     int (*fn)(void*);
     void* arg;
@@ -505,7 +489,6 @@ void* large_stack_entry(void* p) {
     set_stack_floor(c->bytes);
     c->result = c->fn(c->arg);
     return nullptr;
-}
 }
 void alternate_signal_stack() {
     stack_t ss{};
@@ -689,11 +672,6 @@ String current_dir() {
 
 }
 
-#include "support/diag_options.cpp"
-#include "support/diag_render.cpp"
-#include "support/diag.cpp"
-#include "support/fixit.cpp"
-
 #if defined(__SANITIZE_ADDRESS__)
 #define FTLC_SYSTEM_MALLOC 1
 #endif
@@ -702,7 +680,6 @@ String current_dir() {
 #ifdef FTLC_POISON_FREE
 #include <malloc.h>
 #endif
-namespace {
 constexpr usize small_max = 1024;
 struct FreeBlock { FreeBlock* next; };
 thread_local FreeBlock* free_list[small_max / 16 + 1];
@@ -751,7 +728,6 @@ inline void ftl_release(void* p) {
     FreeBlock* b = static_cast<FreeBlock*>(p);
     b->next = free_list[cls];
     free_list[cls] = b;
-}
 }
 void* operator new(usize n) { return ftl_allocate(n); }
 void* operator new[](usize n) { return ftl_allocate(n); }

@@ -11,7 +11,7 @@
 
 #include <unistd.h>
 
-#include "driver/cache.cpp"
+#include "driver/cache.h"
 #include "driver/semver.h"
 #include "support/diag.h"
 #include "support/sha256.h"
@@ -19,7 +19,7 @@
 
 namespace Ftl {
 
-inline String experimental_host(bool color) {
+String experimental_host(bool color) {
     return String(color ? "\x1b[1;33m" : "") + "experimental:" + (color ? "\x1b[0m" : "") + " FTLC on "
            + experimental_host_name + " is not yet tested like x86-64 Linux; see https://rysana.com/ftlc\n";
 }
@@ -50,7 +50,7 @@ inline int fail(const char* fmt, const String& a = {}, const String& b = {}) {
 
 inline constexpr const char* usage_args = "ftlc upgrade [<version>] [--check] [--force]";
 
-inline int help() {
+int help() {
     Style s = style();
     std::printf("%sUsage:  %s%s\n"
                 "  install the newest release, or <version> (newer or older)\n"
@@ -168,7 +168,7 @@ inline int fetch_failed(int status, const char* tool, const String& url) {
     return fail(connection ? "cannot reach %s (no network?)" : "cannot download %s", url);
 }
 
-inline int main(int argc, char** argv) {
+int main(int argc, char** argv) {
     bool check = false, force = false;
     const char* wanted = nullptr;
     if (int e = parse(argc, argv, check, force, wanted)) return e;
@@ -268,7 +268,7 @@ inline int main(int argc, char** argv) {
     return 0;
 }
 #else
-inline int main(int argc, char** argv) {
+int main(int argc, char** argv) {
     bool check = false, force = false;
     const char* wanted = nullptr;
     if (int e = parse(argc, argv, check, force, wanted)) return e;

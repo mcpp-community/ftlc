@@ -6,6 +6,7 @@
 #include "arch/wasm/structure.h"
 #include "arch/wasm/locals.h"
 
+#include "front/lexer.h"
 #include "ir/cfg.h"
 #include "ir/passes.h"
 #include "ir/util.h"
@@ -15,7 +16,6 @@ namespace Ftl::Backend {
 using namespace IR;
 using namespace Wasm;
 
-namespace {
 thread_local const char* codegen_fn = "?";
 
 [[nodiscard]] ValType val_type(Ty t) {
@@ -1498,8 +1498,6 @@ void generate(Function* f, const Module& m, FuncCode& out) {
     if (emit_handwritten(f, out)) return;
     if (f->naked_asm) fatal("wasm: file-scope asm defines '{}': no assembler for this target", f->name);
     FuncGen(*f, m, out).run();
-}
-
 }
 
 namespace Wasm {

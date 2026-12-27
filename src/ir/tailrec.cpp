@@ -6,7 +6,6 @@
 #include "ir/util.h"
 
 namespace Ftl::IR {
-namespace {
 
 struct TailSite {
     Block* pred;
@@ -127,8 +126,6 @@ void rotate_loop(Function& f, Block* h) {
         }
     f.cfg_changed();
     number_blocks(f);
-}
-
 }
 
 bool eliminate_tail_recursion(Function& f) {

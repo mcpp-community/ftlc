@@ -4,6 +4,7 @@
 #include "ir/builder.h"
 #include "ir/cfg.h"
 #include "ir/passes.h"
+#include "ir/util.h"
 
 namespace Ftl::IR {
 
@@ -59,8 +60,6 @@ Inst* guard_walk_trip(Function& f, Block* g, Inst* d, i64 step, i64 count, Inst*
          ib.entry_const(Ty::I64, INT64_MAX / step - count + 1)}
     );
 }
-
-namespace {
 
 constexpr int base_unroll_factor = 4;
 static bool unrollable(const Inst* i) {
@@ -1316,8 +1315,6 @@ class FullUnroller {
         return inner.empty() ? 1 : 2;
     }
 };
-
-}
 
 static bool has_back_edge(const Function& f) {
     for (const Block* b : f.blocks)

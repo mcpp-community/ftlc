@@ -10,6 +10,7 @@
 namespace Ftl::IR {
 
 enum class Ty : u8 { None, I8, I16, I32, I64, F64, V2F64, F32, V128, V256, V512 };
+const char* ty_name(Ty t);  // ir/print.cpp
 
 constexpr Ty ptr_ty = Ty::I64;
 constexpr Ty ptr_mem_ty = target_ptr_size == 4 ? Ty::I32 : Ty::I64;

@@ -2,6 +2,8 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
+#include "front/expr_kind.h"
+#include "front/lexer.h"
 #include "plugin/plugin.h"
 #include "support/common.h"
 #include "targets.h"
@@ -361,6 +363,7 @@ inline bool Type::is_vector() const { return std_vector; }
 inline bool Type::is_class() const { return kind == TypeKind::Struct && !std_vector && !std_string; }
 
 namespace Types {
+usize unnamed_ns(const String& s, usize from, usize& e);
 extern Type *void_type, *bool_type, *char_type, *uchar_type, *short_type, *ushort_type, *int_type, *uint_type,
     *long_type, *ulong_type, *float_type, *double_type;
 extern Type *string_type, *char_ptr_type, *nullptr_type;
@@ -473,21 +476,6 @@ struct Var {
     Vec<Reloc> relocs;
 };
 
-enum class ExprKind : u8 {
-    Int, Float, Str, Var, FuncRef,
-    Neg, BitNot, LogNot, Deref, AddrOf,
-    Add, Sub, Mul, Div, Rem, Shl, Shr, BitAnd, BitOr, BitXor,
-    Eq, Ne, Lt, Le, Gt, Ge, LogAnd, LogOr,
-    Assign, Cond, Call, Cast, Comma, Member,
-    PreInc, PostInc,
-    Syscall, Sqrt,
-    Fma,
-    FRound,
-    InitList,
-    Desig,
-    StmtExpr,
-    Ovf,
-};
 struct Stmt;
 inline const Vec<Expr*> no_exprs;
 inline const Vec<Stmt*> no_stmts;

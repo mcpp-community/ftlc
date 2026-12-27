@@ -2,13 +2,13 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "front/predef.cpp"
 #include "front/ident_ranges.h"
+#include "front/lexer.h"
+#include "plugin/plugin.h"
+#include "front/unsupported.h"
 #include "support/scan.h"
 
 namespace Ftl {
-
-namespace {
 
 constexpr u32 kw_base = u32(Tok::KwInt);
 enum : u8 { SufHashHash = 1 };
@@ -74,7 +74,7 @@ inline bool is_digit(char c) { return c >= '0' && c <= '9'; }
 inline u32 hex_digit(char c) { return u32(is_digit(c) ? c - '0' : (c | 32) - 'a' + 10); }
 inline bool is_id_char(char c) { return char_class.c[u8(c)] & CcIdChar; }
 static bool imag_suffix(char c) { return (c | 32) == 'i' || (c | 32) == 'j'; }
-u8 floatn_suffix(StringView s, bool c) {
+inline u8 floatn_suffix(StringView s, bool c) {
     u8 imag = 0;
     if (c && s.size() > 1 && (imag_suffix(s.back()) || imag_suffix(s.front()))) {
         imag = SufImag;
@@ -97,7 +97,7 @@ inline bool int_suffix_ok(StringView s, bool cxx) {
     if (!u && !s.empty() && (s[0] | 32) == 'u') s.remove_prefix(1);
     return s.empty();
 }
-bool c_suffix(StringView s, bool is_float) {
+inline bool c_suffix(StringView s, bool is_float) {
     if (imag_suffix(s.back())) s.remove_suffix(1);
     else if (imag_suffix(s.front())) s.remove_prefix(1);
     if (s.empty()) return true;
@@ -184,7 +184,7 @@ struct Seg {
 };
 
 //@names-reported (the library image's name filter: an expansion is lexed into the unit's tokens, which it sees)
-void template_string(const Plugin::LiteralIn& in, Plugin::Out& out) {
+inline void template_string(const Plugin::LiteralIn& in, Plugin::Out& out) {
     String fmt;
     usize holes = 0;
     for (const Plugin::LiteralIn::Part& p : in.parts) {
@@ -217,20 +217,20 @@ void template_string(const Plugin::LiteralIn& in, Plugin::Out& out) {
     out.code(")", u32(in.text.size()));
 }
 //@end
-const Plugin::Plugin template_strings{.name = "template string", .literal = template_string};
+inline const Plugin::Plugin template_strings{.name = "template string", .literal = template_string};
 
-const Plugin::Plugin* kind_of(StringView tag) { return tag.empty() ? &template_strings : Plugin::find_literal(tag); }
+inline const Plugin::Plugin* kind_of(StringView tag) { return tag.empty() ? &template_strings : Plugin::find_literal(tag); }
 
 const char* scan_body(const char* q, const char* e, u32 n, Holes style, Vec<Seg>* segs);
 
-StringView tag_before(const char* lo, const char* q) {
+inline StringView tag_before(const char* lo, const char* q) {
     const char* b = q;
     while (b > lo && is_id_char(b[-1])) --b;
     while (b < q && is_digit(*b)) ++b;
     return StringView(b, usize(q - b));
 }
 
-const char* skip_literal(const char* lo, const char* q, const char* e) {
+inline const char* skip_literal(const char* lo, const char* q, const char* e) {
     const Plugin::Plugin* pl = kind_of(tag_before(lo, q));
     Holes style = pl ? pl->holes : Holes::Dollar;
     u32 n = 0;
@@ -239,14 +239,14 @@ const char* skip_literal(const char* lo, const char* q, const char* e) {
     return c ? c + n : nullptr;
 }
 
-void drop_crlf_cr(String& s) {
+inline void drop_crlf_cr(String& s) {
     usize w = 0;
     for (usize i = 0; i < s.size(); ++i)
         if (!(s[i] == '\r' && i + 1 < s.size() && s[i + 1] == '\n')) s[w++] = s[i];
     s.resize(w);
 }
 
-const char* raw_string_open(const char* lo, const char* q, const char* e) {
+inline const char* raw_string_open(const char* lo, const char* q, const char* e) {
     if (q <= lo || q[-1] != 'R') return nullptr;
     const char* pre = q - 1;
     if (pre > lo && (pre[-1] == 'L' || pre[-1] == 'u' || pre[-1] == 'U')) --pre;
@@ -259,19 +259,19 @@ const char* raw_string_open(const char* lo, const char* q, const char* e) {
         ++o;
     return o < e && *o == '(' && o - d <= 16 ? o : nullptr;
 }
-const char* raw_string_close(const char* q, const char* o, const char* e) {
+inline const char* raw_string_close(const char* q, const char* o, const char* e) {
     String close = ")" + String(q + 1, o) + "\"";
     usize at = StringView(o, usize(e - o)).find(close);
     return at == StringView::npos ? nullptr : o + at + close.size();
 }
 
-bool digit_separator(const char* lo, const char* q) {
+inline bool digit_separator(const char* lo, const char* q) {
     const char* b = q;
     while (b > lo && (is_id_char(b[-1]) || b[-1] == '\'' || b[-1] == '.')) --b;
     return b < q && is_digit(*b);
 }
 
-const char* skip_token(const char* lo, const char* q, const char* e) {
+inline const char* skip_token(const char* lo, const char* q, const char* e) {
     char c = *q;
     if (c == '"' || (c == '\'' && !digit_separator(lo, q))) {
         if (const char* d = c == '"' ? raw_string_open(lo, q, e) : nullptr) return raw_string_close(q, d, e);
@@ -293,7 +293,7 @@ const char* skip_token(const char* lo, const char* q, const char* e) {
     return q;
 }
 
-const char* skip_hole(const char* lo, const char* q, const char* e) {
+inline const char* skip_hole(const char* lo, const char* q, const char* e) {
     int depth = 1;
     while (q < e) {
         const char* t = skip_token(lo, q, e);
@@ -310,7 +310,7 @@ const char* skip_hole(const char* lo, const char* q, const char* e) {
     return nullptr;
 }
 
-const char* scan_body(const char* q, const char* e, u32 n, Holes style, Vec<Seg>* segs) {
+inline const char* scan_body(const char* q, const char* e, u32 n, Holes style, Vec<Seg>* segs) {
     const char* lo = q;
     const char* t = q;
     auto text = [&](const char* b, const char* x) {
@@ -372,7 +372,7 @@ const char* scan_body(const char* q, const char* e, u32 n, Holes style, Vec<Seg>
     return nullptr;
 }
 
-String kinds_list() {
+inline String kinds_list() {
     String s;
     for (const Plugin::Plugin* p : Plugin::all())
         for (const char* k : p->literals)
@@ -2130,8 +2130,6 @@ struct RawLexer {
         }
     }
 };
-}
 
-const Plugin::Plugin& Plugin::template_strings() { return Lit::template_strings; }
 
 }

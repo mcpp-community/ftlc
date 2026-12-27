@@ -1,6 +1,7 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include "support/diag_state.h"
 #include "front/parser_impl.h"
 
 namespace Ftl {
@@ -73,7 +74,7 @@ String Parser::template_sig(TemplateDef* td) {
     return r + ")";
 }
 
-static SrcLoc decl_loc(Func* f) {
+SrcLoc decl_loc(Func* f) {
     SrcLoc at = f->loc;
     StringView ln;
     if (f->runtime || !at.line || !at.col || !diag_source_line(at.line, &ln) || at.col > ln.size()) return SrcLoc{};

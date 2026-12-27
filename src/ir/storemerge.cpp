@@ -10,8 +10,6 @@
 
 namespace Ftl::IR {
 
-namespace {
-
 constexpr i64 span_max = 64;
 
 struct Piece {
@@ -43,8 +41,6 @@ bool const_bits(const Inst* s, i64& w, u64& bits) {
     if (v->op != Op::Const) return false;
     bits = u64(v->imm);
     return true;
-}
-
 }
 
 bool merge_constant_stores(Function& f, bool* fresh_loads) {
@@ -533,7 +529,6 @@ bool split_reloaded_copies(Function& f) {
     return changed;
 }
 
-namespace {
 struct ByteLeaves {
     Inst* load[8] = {};
     int n = 0;
@@ -557,7 +552,6 @@ struct ByteLeaves {
         return true;
     }
 };
-}
 bool combine_byte_loads(Function& f) {
     bool changed = false;
     Vec<Pair<Inst*, usize>> ors;
@@ -619,7 +613,6 @@ bool combine_byte_loads(Function& f) {
     return changed;
 }
 
-namespace {
 struct StorePiece {
     Inst* store;
     Inst* root;
@@ -649,7 +642,6 @@ Inst* piece_root(Inst* v, i64 bytes, i64& sh) {
         }
     }
     return v;
-}
 }
 
 bool combine_byte_stores(Function& f) {

@@ -9,6 +9,7 @@
 #include <numeric>
 
 #include "containers.h"
+#include "support/common.h"
 
 namespace Ftl {
 
@@ -59,6 +60,17 @@ void run_on_workers(usize extra, const Function<void()>& job);
 
 struct SrcLoc;
 extern thread_local jmp_buf* worker_fatal_jmp;
+template <class F>
+void catch_worker_fatal(F&& fn) {
+    if (worker_fatal_jmp) return fn();
+    jmp_buf here;
+    u32 n_undo = undo_log.n;
+    if (!setjmp(here)) {
+        worker_fatal_jmp = &here;
+        fn();
+    } else undo_log.replay(n_undo);
+    worker_fatal_jmp = nullptr;
+}
 [[noreturn]] void worker_fatal(const SrcLoc* loc, const char* msg);
 void report_worker_fatal();
 

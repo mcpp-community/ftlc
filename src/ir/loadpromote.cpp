@@ -6,7 +6,6 @@
 #include "ir/passes.h"
 
 namespace Ftl::IR {
-namespace {
 
 using LpAddr = BaseOffset<Inst>;
 u32 lp_width(Ty t) { return is_vec_ty(t) ? 0 : ty_size(t); }
@@ -201,8 +200,6 @@ bool reuse_carried_loads(Function& f, Block* h, Block* pre, const Vec<Block*>& l
         changed = true;
     }
     return changed;
-}
-
 }
 
 bool promote_loop_loads(Function& f, bool reuse_only) {

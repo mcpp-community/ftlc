@@ -1,6 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "front/parser_impl.h"
 #include "support/track.h"
 #include "support/parallel.h"
@@ -32,8 +36,6 @@ bool Parser::char_array_from_string(Type* t, Expr* e) {
     if (e->kind == ExprKind::InitList && e->args().size() == 1) e = e->args()[0];
     return e->kind == ExprKind::Str;
 }
-
-namespace {
 
 static Type* builtin_int_typedef(StringView n) {
     return n == "size_t" || n == "uint64_t" ? ulong_type
@@ -9724,5 +9726,4 @@ void Parser::c_nested_tags(Type* c, SrcLoc loc) {
     for (const StructDef::Enumerator& e : c->sd->enumerators) declare(e.sym, EntryKind::EnumConst, e.ty, e.v, loc);
 }
 
-}
 }

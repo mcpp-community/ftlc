@@ -1,8 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+#include "front/sema_deduce.h"
+#include "front/parser_impl.h"
+
 namespace Ftl {
-namespace {
 
 struct OrderedParam {
     const Type* t;
@@ -277,5 +279,4 @@ void Parser::using_member_templates(Type* cls, u32 name, Vec<TemplateDef*>& tds)
     }
 }
 
-}
 }

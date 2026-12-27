@@ -7,7 +7,6 @@
 #include "ir/util.h"
 
 namespace Ftl::IR {
-namespace {
 
 struct SwitchLowering {
     Function& f;
@@ -173,8 +172,6 @@ struct SwitchLowering {
     }
 };
 
-}
-
 static bool phis_agree(const Block* s, const Block* p, const Block* q) {
     usize kp = pred_index(s, p), kq = pred_index(s, q);
     if (kp == SIZE_MAX || kq == SIZE_MAX) return false;
@@ -312,8 +309,6 @@ u32 switch_succ(const Function& f, const Inst* t, i64 x) {
         if (c->lo <= u && u <= c->hi) return c->succ;
     return 0;
 }
-
-namespace {
 
 struct BitNode {
     Inst* o = nullptr;
@@ -773,8 +768,6 @@ void SwitchFormer::rewrite(Block* root, Inst* v, i64 min, u64 range, Block* dflt
     ++uses[v->id];
     set_imm(t, i64(f.switches.size()));
     f.switches.push_back({begin, u32(cases.size()), in_range, wbegin});
-}
-
 }
 
 bool form_switches(Function& f) {

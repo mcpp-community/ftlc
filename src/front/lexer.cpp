@@ -1,8 +1,9 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include "front/preprocess.cpp"
+#include "support/parallel.h"
+#include "front/lexer.h"
+#include "front/preprocess.h"
 
 namespace Ftl {
 
@@ -401,9 +402,6 @@ static Vec<const char*> chunk_starts(const char* b, const char* e, usize size, V
     return r;
 }
 
-struct TokenBytes {
-    alignas(Token) unsigned char b[sizeof(Token)];
-};
 static bool lex_chunked(
     const char* b, const char* e, LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store,
     bool* needs, u32 line0
@@ -587,7 +585,6 @@ void lex_code(const StringView& code, SrcLoc at, LexResult& out, Vec<Token>& tok
 
 }
 
-#include "front/lexer_plugins.cpp"
 
 namespace Ftl {
 
@@ -994,4 +991,5 @@ const char* Plugin::skip_cxx_token(const char* lo, const char* q, const char* e)
 const char* Plugin::skip_cxx_hole(const char* lo, const char* q, const char* e) { return Lit::skip_hole(lo, q, e); }
 const char* Plugin::skip_cxx_literal(const char* lo, const char* q, const char* e) { return Lit::skip_literal(lo, q, e); }
 
+const Plugin::Plugin& Plugin::template_strings() { return Lit::template_strings; }
 }

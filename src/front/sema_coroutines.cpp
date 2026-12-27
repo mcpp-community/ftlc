@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 static void lex_at(StringView s, Token proto, Vec<Token>& tk) {
     LexResult lx;
@@ -374,5 +373,4 @@ Expr* Parser::co_return_expr(SrcLoc) {
     return v ? comma(a, c) : c;
 }
 
-}
 }

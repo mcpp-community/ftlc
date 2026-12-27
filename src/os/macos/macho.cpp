@@ -9,8 +9,6 @@ namespace Ftl::Backend {
 
 using namespace IR;
 
-namespace {
-
 constexpr u64 image_base = 0x100000000;
 constexpr u64 page = os_info.max_page;
 constexpr usize headers_size = 4096;
@@ -132,8 +130,6 @@ String signature(StringView file, StringView ident, u64 text_size, Vec<Array<u8,
     o += ident, o += '\0';
     for (const auto& h : hashes) o.append(reinterpret_cast<const char*>(h.data()), h.size());
     return o;
-}
-
 }
 
 void write_executable(const char* path, LinkImage& img, IR::Module& m) {

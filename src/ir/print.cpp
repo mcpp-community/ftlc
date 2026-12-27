@@ -14,7 +14,7 @@ static const char* op_names[] = {
 
 const char* op_name(Op op) { return op_names[int(op)]; }
 
-static const char* ty_name(Ty t) {
+const char* ty_name(Ty t) {
     static constexpr const char* names[] = {
         "void", "i8", "i16", "i32", "i64", "f64", "v2f64", "f32", "v128", "v256", "v512"};
     static_assert(sizeof names / sizeof *names == usize(Ty::V512) + 1);

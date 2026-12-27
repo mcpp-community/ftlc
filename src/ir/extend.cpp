@@ -11,8 +11,6 @@ namespace Ftl::IR {
 #define FTL_EXT_OPS(b) (b(Op::SExt) | b(Op::ZExt) | b(Op::SExt8) | b(Op::ZExt8) | b(Op::SExt16) | b(Op::ZExt16))
 static bool is_ext(Op op) { return op_in(op, FTL_EXT_OPS(op_bit_lo), FTL_EXT_OPS(op_bit_hi)); }
 
-namespace {
-
 class ExtFolder {
    public:
     explicit ExtFolder(Function& f) : f_(f) {}
@@ -411,8 +409,6 @@ class ExtFolder {
         return changed;
     }
 };
-
-}
 
 bool fold_extensions(Function& f) {
     return ExtFolder(f).run();

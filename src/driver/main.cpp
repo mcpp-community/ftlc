@@ -11,12 +11,20 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "arch/x64/att_asm.h"
 #include "backend/backend.h"
+#include "driver/asm_listing.h"
+#include "driver/cache.h"
+#include "driver/include_report.h"
+#include "driver/driver.h"
 #include "driver/modules.h"
+#include "front/include_expand.h"
 #include "front/libimage.h"
 #include "plugin/emit.h"
 #include "plugin/load.h"
 #include "front/parser.h"
+#include "front/preprocessed_text.h"
+#include "ir/facts.h"
 #include "ir/lower.h"
 #include "support/parallel.h"
 #include "support/scan.h"
@@ -33,7 +41,6 @@ extern const char lib_image[];
 extern const unsigned long lib_image_size;
 }
 
-namespace {
 
 using Clock = std::chrono::steady_clock;
 
@@ -201,80 +208,6 @@ WpArgs expand_wp_options(int argc, char** argv) {
     r.argv[head.size()] = nullptr;
     return r;
 }
-
-struct LinkFlags {
-    bool strict_aliasing = true;
-    bool delete_null_checks = true;
-    bool wrapv = false;
-    bool rounding_math = false;
-    bool unsigned_char = !Ftl::arch_info.char_signed;
-    bool debug = false;
-    bool ssp = false, ssp_strong = false, ssp_all = false;
-    bool hardened = false;
-    bool common = false;
-    bool frame_pointer = false;
-};
-
-struct Options {
-    const char* input = nullptr;
-    Vec<const char*> inputs;
-    Vec<String> lib_dirs;
-    Vec<String> exports;
-    Vec<Pair<usize, String>> libs;
-    String dep_file, dep_target;
-    String output = Ftl::target_os_windows ? "a.exe" : "a.out";
-    Vec<String> include_dirs;
-    Vec<String> quote_dirs, system_dirs, after_dirs;
-    String predefs;
-    Vec<Pair<String, String>> macro_prefix_map;
-    u64 isa = 0;
-    u64 max_memory = 0;
-    i64 c_stdc_version = 202311;
-    enum class Lang : i8 { ByExtension, C, Cxx, Asm, AsmCpp };
-    Vec<Lang> input_langs;
-    String facts;
-    String p1689_file, p1689_target;
-    String module_mapper;
-    bool modules = false;
-    String plugin_out;
-    String profile, pgo_train;
-    int opt_level = 0;
-    u32 quote_count = 0;
-    u32 system_from = 0;
-    bool level_default = false;
-    bool deps_only = false;
-    Lang lang = Lang::ByExtension;
-    bool cxx26 = false;
-    Ftl::FixMode fix = Ftl::FixMode::Off;
-    enum class Tri : i8 { Default, Off, On };
-    Tri contracts_on = Tri::Default;
-    u8 contracts = Ftl::ContractEnforce;
-    Tri x87_long_double = Tri::Default;
-    u8 pic = 0, pie = 0;
-    bool reactor = false;
-    bool c_before_c23 = false;
-    bool gnu89_inline = false;
-    bool compile_only = false;
-    bool syntax_only = false;
-    u8 test_crash = 0;
-    bool preprocess = false;
-    bool linemarkers = true;
-    bool dump_macros = false;
-    bool assembly = false;
-    bool output_set = false;
-    bool deps = false;
-    bool user_deps = false;
-    bool dep_phony = false;
-    u8 strict_ansi = 0;
-    bool emit_ir = false;
-    bool time_phases = false;
-    bool time_json = false;
-    bool strict_std = false;
-    LinkFlags link;
-    bool zmm = false;
-    bool plugin_trace = false;
-    enum class Pgo : u8 { None, Generate, Use } pgo = Pgo::None;
-};
 
 static void wasm_link_options(Options& o, const String& a, Vec<String>& warnings) {
     Vec<String> w;
@@ -1897,9 +1830,7 @@ Options::Lang input_lang(const Options& opt, StringView path, usize k = 0) {
     return c ? Options::Lang::C : Options::Lang::Cxx;
 }
 
-}
 int compile(Options& opt, Vec<Unit>* units, const char* object);
-namespace {
 
 String asm_for_cpp(StringView s) {
     static constexpr StringView directives[] = {"include", "include_next", "define", "undef", "if", "ifdef", "ifndef",
@@ -2835,7 +2766,6 @@ const Ftl::Plugin::Program& typed_view(const Ftl::Program& prog) {
     static const Ftl::Plugin::Program none;
     return prog.view ? *prog.view : none;
 }
-}
 
 namespace Ftl::Backend {
 FuncCodeCache* func_code_cache = nullptr;
@@ -3665,7 +3595,6 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
     return true;
 }
 
-#include "driver/run.cpp"
 
 static char crash_line[1024];
 static usize crash_at = 0, crash_len = 0;

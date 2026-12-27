@@ -14,8 +14,6 @@ namespace Ftl::Wasm {
 
 using Backend::FlowGraph;
 
-namespace {
-
 [[nodiscard]] bool has_phis(const IR::Function& f, u32 b) {
     const Vec<IR::Inst*>& insts = f.blocks[b]->insts;
     return !insts.empty() && insts[0]->op == IR::Op::Phi;
@@ -427,8 +425,6 @@ private:
             }
     }
 };
-
-}
 
 Structured structure_setjmp(const IR::Function& f) {
     FlowGraph g;

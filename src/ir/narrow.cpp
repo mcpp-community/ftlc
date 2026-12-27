@@ -6,8 +6,6 @@
 
 namespace Ftl::IR {
 
-namespace {
-
 bool exact_in_double(const Inst* i) {
     if (i->ty != Ty::I64) return true;
     switch (i->op) {
@@ -280,8 +278,6 @@ class Narrower {
         set_opcode(v, Op::FTrunc);
     }
 };
-
-}
 
 bool narrow_float_candidate(const Inst* i) {
     if (i->ty != Ty::F64) return false;

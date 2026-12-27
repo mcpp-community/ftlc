@@ -1,8 +1,8 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include "front/lexer.cpp"
+#include "front/libimage.h"
+#include "front/lexer_raw.h"
 
 namespace Ftl {
 
@@ -17,7 +17,6 @@ void lex_plugin_support(StringView text, Vec<Token>& toks, Vec<String>& strs) {
     strs = std::move(tmp.strings);
 }
 
-namespace {
 struct LexedSupport {
     Vec<Token> toks;
     Vec<String> strs;
@@ -42,7 +41,6 @@ const LexedSupport* support_of(const Plugin::Plugin* pl) {
         }
     }
     return slot.get();
-}
 }
 
 void plugin_support_tokens(const Plugin::Plugin* pl, Vec<Token>& toks, Vec<String>& strs) {
@@ -71,7 +69,7 @@ void provider_support_tokens(const Plugin::Plugin* pl, SrcLoc at, LexResult& out
     }
 }
 
-static void prepend_support(LexResult& out, Vec<Token>& raw) {
+void prepend_support(LexResult& out, Vec<Token>& raw) {
     Vec<usize> starts{0};
     if (const ProgramFiles* pf = lex_options.files; pf && !pf->units.empty()) {
         starts.clear();
@@ -209,7 +207,7 @@ static void prepend_support(LexResult& out, Vec<Token>& raw) {
     }
 }
 
-static void find_collects(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store) {
+void find_collects(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store) {
     i64 sym = interner().find("__collect");
     if (sym < 0) return;
     if (!store.empty() && !out.unit_syms.empty() && !contains(out.unit_syms, u32(sym)))
@@ -278,7 +276,7 @@ static void find_collects(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& stor
     raw.resize(w);
 }
 
-static void find_plugin_attributes(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store) {
+void find_plugin_attributes(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store) {
     Vec<Pair<u32, const Plugin::Plugin*>> names;
     for (const Plugin::Plugin* pl : Plugin::all()) {
         if (!pl->derives[0] && !pl->attributes[0] && !pl->collects[0] && !pl->named_use) continue;

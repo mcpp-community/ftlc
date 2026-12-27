@@ -8,15 +8,12 @@
 
 namespace Ftl {
 
-namespace {
 const char* diag_kind_name(DiagKind k) {
     static const char* const names[] = {"generic",          "no-matching-call",      "no-such-member",
                                         "invalid-operands", "failed-conversion",     "unsatisfied-constraint",
                                         "deleted-function", "static-assert-failure", "incomplete-type"};
     static_assert(std::size(names) == usize(DiagKind::IncompleteType) + 1, "one name per DiagKind");
     return names[int(k)];
-}
-
 }
 
 String vformat(const char* fmt, va_list ap) {
@@ -44,14 +41,6 @@ String fmt_printf(const char* fmt, ...) {
     return r;
 }
 
-namespace {
-
-struct Message {
-    const char* fmt;
-    va_list* ap;
-    InitList<FmtArg> args;
-    String text() const { return ap ? vformat(fmt, *ap) : fmt_args(fmt, args); }
-};
 
 struct FmtTestOut {
     char buf[64] = {};
@@ -94,9 +83,6 @@ static_assert(fmt_test_check<int>("%d %d") == FmtCount);
 static_assert(fmt_test_check<int, int>("%d") == FmtCount);
 static_assert(fmt_test_check<int>("%n") == FmtConversion);
 
-struct Style {
-    const char *reset, *bold, *dim, *red, *yellow, *cyan, *blue, *green, *kw, *ty, *num, *str, *com;
-};
 const Style& palette() {
     static const Style on{"\x1b[0m",    "\x1b[1m",    "\x1b[2m",    "\x1b[1;31m", "\x1b[1;33m",
                           "\x1b[1;36m", "\x1b[1;34m", "\x1b[1;32m", "\x1b[35m",   "\x1b[34m",
@@ -278,14 +264,9 @@ u32 digits(u32 n) {
 
 const Vec<LineMapEntry>* line_map = nullptr;
 const char* input_path = "<input>";
-struct ForeignLine {
-    String file;
-    u32 line;
-};
 Vec<ForeignLine> foreign_lines;
-constexpr u32 foreign_base = diag_foreign_base;
 const Vec<LineMark>* line_marks = nullptr;
-void map_line(u32 line, const char** file, u32* out_line, bool presumed = true) {
+void map_line(u32 line, const char** file, u32* out_line, bool presumed) {
     *file = input_path;
     *out_line = line;
     if (line >= foreign_base && line - foreign_base < foreign_lines.size()) {
@@ -313,9 +294,7 @@ void map_line(u32 line, const char** file, u32* out_line, bool presumed = true) 
 
 bool user_context() { return diag_state().src && (!diag_ctx.user_code || diag_ctx.user_code(diag_ctx.self)); }
 
-void gutter(
-    String& out, u32 width, StringView num, const char* bar = "\xe2\x94\x82", const char* color = palette().dim
-) {
+void gutter(String& out, u32 width, StringView num, const char* bar, const char* color) {
     out += color;
     out.append(width + 1 - min<usize>(width + 1, num.size()), ' ');
     out += num;
@@ -838,8 +817,6 @@ String render_json(Diagnostic& g, SrcLoc head) {
     }
     out += "]}\n";
     return out;
-}
-
 }
 
 void diag_driver_message(bool error, StringView text) {

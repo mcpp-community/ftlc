@@ -20,7 +20,6 @@ StringView asm_trim(StringView s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
     return s;
 }
-namespace {
 using X64::fits8;
 
 constexpr const char* const gpr64[] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"};
@@ -1631,8 +1630,6 @@ struct Assembler {
     }
 };
 
-}
-
 bool att_register(StringView name, int& num, int& cls) {
     StringView s = name;
     if (s.size() == 2 && s[0] == 'k' && s[1] >= '0' && s[1] <= '7') return num = s[1] - '0', cls = 9, true;
@@ -1697,8 +1694,6 @@ bool asm_number(StringView s, i64& v) {
     String unused;
     return Assembler(unused).number(s, v);
 }
-
-namespace {
 
 struct GasExpander {
     struct Macro {
@@ -1905,8 +1900,6 @@ struct GasExpander {
         }
     }
 };
-
-}
 
 String asm_expand(StringView text, String& out, usize* err_line) {
     GasExpander g;

@@ -11,8 +11,6 @@
 
 namespace Ftl::Plugin {
 
-namespace {
-
 constexpr StringView manifest_name = ".ftlc-outputs";
 constexpr StringView manifest_header = "ftlc-outputs 1";
 
@@ -130,8 +128,6 @@ bool read_manifest(const String& file, Vec<Entry>& entries) {
         entries.push_back({String(line.substr(0, 16)), String(line.substr(17))});
     }
     return true;
-}
-
 }
 
 void run_emitters(const Vec<const Plugin*>& emitters, const Program& p, Vec<Emitted>& out) {

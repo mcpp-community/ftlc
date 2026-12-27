@@ -1,8 +1,9 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
 
+#pragma once
+#include "plugin/plugin.h"
 #include "plugin/load.h"
 #include "support/common.h"
 

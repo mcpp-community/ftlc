@@ -10,7 +10,6 @@
 #include "ir/util.h"
 
 namespace Ftl::IR {
-namespace {
 
 struct ArmLimits {
     usize arm_insts, total_insts, selects;
@@ -275,8 +274,6 @@ bool hoist_common_arm_code(Function& f) {
     return changed;
 }
 
-}
-
 static bool score_update(const Block* j, const Inst* c, usize k_t, usize k_e) {
     if (c->op < Op::FEq || c->op > Op::FGe) return false;
     bool reads_old = false;
@@ -513,7 +510,6 @@ bool fold_branch_selects(Function& f) {
     return changed;
 }
 
-namespace {
 template <usize N, bool Dedup, class Visit> bool walk_operands(const Inst* from, Visit visit) {
     const Inst* work[N];
     usize n = 0, seen = 0;
@@ -581,7 +577,6 @@ struct LoadedStep {
         return 0;
     }
 };
-}
 
 static bool chased(const Inst* s) {
     for (int k = 1; k <= 2; ++k) {
@@ -661,7 +656,6 @@ bool branch_loaded_steps(Function& f) {
     return changed;
 }
 
-namespace {
 struct Recurrence {
     static constexpr int none = -100;
     static int depth(const Inst* x, const Inst* p, const Block* b, int budget) {
@@ -713,7 +707,6 @@ struct Recurrence {
         return side;
     }
 };
-}
 
 bool recurrent_select(const Inst* s) {
     const Block* b = s->block;
@@ -810,7 +803,6 @@ bool branch_recurrent_selects(Function& f) {
     return changed;
 }
 
-namespace {
 struct Linear {
     i64 coef, lo, hi;
 };
@@ -859,7 +851,6 @@ Optional<Linear> linear_in(const Inst* x, const Inst* p, int depth) {
         }
         default: return std::nullopt;
     }
-}
 }
 
 bool prefetch_tree_descents(Function& f) {

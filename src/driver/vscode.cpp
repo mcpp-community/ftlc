@@ -163,7 +163,7 @@ inline void make_dir(const String& d) {
     }
 }
 
-[[noreturn]] inline void emit(String dir) {
+[[noreturn]] void emit(String dir) {
     while (dir.size() > 1 && dir.back() == '/') dir.pop_back();
     if (dir.empty()) fatal("--emit-vscode=: no directory");
     if (String old; read_regular_file(dir + "/package.json", old) && !old.contains("\"name\": \"ftlc-plugins-syntax\""))

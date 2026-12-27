@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 Type* Parser::sf_type(u32 sym) {
     if (sym == S___ftl_ld && !ld_used_ && !in_runtime()) ld_used_ = true;
@@ -1541,5 +1540,4 @@ Expr* Parser::condition(Expr* e) {
     return e;
 }
 
-}
 }

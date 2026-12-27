@@ -1,8 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-
 #include <cstring>
 #include <mutex>
 
@@ -16,8 +14,6 @@
 namespace Ftl::IR::Facts {
 
 bool on = false;
-
-namespace {
 
 u32 line_of(const Function& f, const Inst* i) {
     auto id = usize(i->id);
@@ -107,8 +103,6 @@ String fallback_reason(const Function& f, const Function* g, int level) {
         return "a block copy or fill the code generator expands";
     return "not considered by the inliner (a library string call it leaves to a later rewrite, or a call made "
            "after inlining)";
-}
-
 }
 
 void inlined(const Function& f, const Function& g, const Inst* c) {
@@ -265,14 +259,12 @@ void begin(const Module& m) {
     for (const Function* f : m.funcs) ir_before[f] = u32(function_size(*f));
 }
 
-namespace {
 void put_at(String& out, u32 line) {
     const char* file;
     u32 l;
     if (!line || !diag_source_line_has(line, "") || !diag_line_file(line, &file, &l)) return;
     out += ", \"at\": ";
     out += Plugin::json_string(String(file) + ":" + std::to_string(l));
-}
 }
 
 void write(const String& path, const Module& m, int level) {

@@ -105,11 +105,6 @@ SrcLoc Parser::use_site(SrcLoc loc) const {
     return at(site_kind_ == Site::Ctor ? p - 1 : open_of(p - 1));
 }
 
-namespace {
-
-static bool has_this(const Func* f) { return f->cls && !f->is_static; }
-static usize sret_count(const Func* f) { return f->ty->base->is_aggregate() ? 1 : 0; }
-
 void Parser::named_fn(Func* f) {
     if (!w_unused_fn_ || f->runtime || !no_odr_use_fn_ || no_odr_use_fn_ != fn_) return;
     note_user_of(f);
@@ -5084,5 +5079,4 @@ Expr* Parser::user_conversion(Expr* e, Type* to, bool direct) {
     return best ? cast(conversion_call(best, e, e->loc), to) : nullptr;
 }
 
-}
 }

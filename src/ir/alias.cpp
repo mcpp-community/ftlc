@@ -359,7 +359,6 @@ void AliasInfo::compute_arg_based() const {
         fatal("internal: {}: arg_based computed late differs from the eager one", f_->name);
 }
 
-namespace {
 bool is_atomic_access(AsmOp k) {
     switch (k) {
         case AsmOp::AtomicLoad:
@@ -373,7 +372,6 @@ bool is_atomic_access(AsmOp k) {
         case AsmOp::AtomicNand: return true;
         default: return false;
     }
-}
 }
 
 void compute_no_capture(Module& m) {

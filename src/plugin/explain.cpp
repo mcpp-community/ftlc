@@ -21,8 +21,6 @@ const Diag::Entity* Diag::get(DiagEntity::Kind k, usize nth) const {
     return nullptr;
 }
 
-namespace {
-
 bool belongs(StringView name, const Diag& d) {
     if (d.expansion == name) return true;
     const Diag::Entity* e = d.primary();
@@ -89,8 +87,6 @@ void run(Diagnostic& g) {
     for (const Plugin* p : all())
         if (try_one(p->name, p->explain)) return;
     try_one("std", ExplainStd::explain);
-}
-
 }
 
 void install_explainers() { diag_add_explainer(run); }

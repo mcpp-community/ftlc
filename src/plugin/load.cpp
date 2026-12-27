@@ -72,13 +72,11 @@ String Plugin::project(StringView name) {
     return r;
 }
 
-namespace {
 bool plain_identifier(StringView s) {
     if (s.empty() || (s[0] >= '0' && s[0] <= '9')) return false;
     for (char c : s)
         if (!is_ident_char(c)) return false;
     return !is_c_cxx_keyword(s);
-}
 }
 
 String Plugin::field_name(StringView key) { return plain_identifier(key) ? String(key) : project(key); }
@@ -99,7 +97,6 @@ StringView Plugin::trim(StringView s) {
     return s;
 }
 
-namespace {
 const char* float_text(StringView text, char (&buf)[64], String& big) {
     if (!text.empty() && text[0] == '+') text.remove_prefix(1);
     if (text.size() < sizeof buf && !std::memchr(text.data(), '_', text.size())) {
@@ -132,7 +129,6 @@ bool parse_floating(StringView text, F* out) {
     *out = v;
     return float_in_range(text, v - v != 0, v == 0);
 }
-}
 
 bool Plugin::parse_double(StringView text, f64* out) { return parse_floating(text, out); }
 bool Plugin::parse_float(StringView text, f32* out) { return parse_floating(text, out); }
@@ -149,8 +145,6 @@ int Plugin::parse_number(StringView v, bool* neg, u64* mag, bool* is_float) {
     *mag = n.mag;
     return 1;
 }
-
-namespace {
 
 struct LoadFile {
     String path;
@@ -208,8 +202,6 @@ const char* read_load_file(const String& path, String& out) {
     if (fd >= 0) ::close(fd);
     out.resize(why ? 0 : n);
     return why;
-}
-
 }
 
 bool is_load_pattern(StringView p) { return p.find_first_of("*?") != StringView::npos; }
@@ -298,8 +290,6 @@ Vec<String> glob_pattern(const String& base, StringView pattern, Vec<String>& di
     sort_unique(out);
     return out;
 }
-
-namespace {
 
 using Plugin::DK;
 using Plugin::field_name;
@@ -1745,5 +1735,4 @@ Var* Parser::load_variable(u32 name, Type* ty, bool is_auto, bool is_const, SrcL
     return g;
 }
 
-}
 }

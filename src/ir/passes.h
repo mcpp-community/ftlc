@@ -235,5 +235,29 @@ void for_each_function(Module& m, const Vec<Function*>& funcs, F&& fn, bool reco
 void signed_magic(i64 d, int bits, i64* M, int* shift);
 void unsigned_magic64(u64 d, int bits, u64* m, int* s, bool* add, int* pre = nullptr);
 bool unsigned_magic32(u32 d, u64* m, int* p);
+bool combine_sincos(Function& f, Function* const* both);
+template <class Pieces>
+int reg_words(const Pieces& ps, Ty* ty, bool* pair) {
+    for (int w = 0; w < 4; ++w) ty[w] = Ty::None, pair[w] = false;
+    if (ps.size() == 1 && ps[0].mem == Ty::V128) return ty[0] = Ty::V128, 1;
+    int n = 0, nf32[4] = {}, nf64[4] = {}, nint[4] = {};
+    bool wide[4] = {}, f32_odd[4] = {};
+    for (const Function::RetPiece& p : ps) {
+        int w = p.offset / 8;
+        n = max(n, w + 1);
+        if (p.mem == Ty::F32) ++nf32[w], f32_odd[w] |= p.offset % 8 != 0;
+        else if (p.mem == Ty::F64) ++nf64[w];
+        else ++nint[w];
+        wide[w] |= p.offset % 8 + ty_size(p.mem) > 4;
+    }
+    for (int w = 0; w < n; ++w) {
+        if (!nint[w] && nf64[w] == 1 && !nf32[w]) ty[w] = Ty::F64;
+        else if (!nint[w] && !nf64[w] && nf32[w] == 1 && !f32_odd[w]) ty[w] = Ty::F32;
+        else if (target_has_x86_vector_ops && !nint[w] && !nf64[w] && nf32[w] == 2) ty[w] = Ty::F64, pair[w] = true;
+        else if (!nf32[w] && !nf64[w] && !nint[w]) ty[w] = Ty::I64;
+        else ty[w] = wide[w] ? Ty::I64 : Ty::I32;
+    }
+    return n;
+}
 
 }

@@ -35,7 +35,6 @@ Expr* Parser::with_temps(usize mark, Expr* e) {
 static void ascii_lower(String& s) {
     for (char& c : s) c = char(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c);
 }
-namespace {
 
 Stmt* Parser::asm_bit_idiom(const String& t, const Vec<AsmOperand>& outs, const Vec<AsmOperand>& ins,
                             const Vec<String>& clobbers, SrcLoc loc) {
@@ -4104,7 +4103,6 @@ void Parser::discarded_volatile_call(Stmt* s, usize e_from) {
         s->expr = x->a;
 }
 
-namespace {
 StringView std_family(const Type* t) {
     if (!t) return {};
     if (t->kind == TypeKind::Ref) t = t->base;
@@ -4162,7 +4160,6 @@ bool std_free_nodiscard(StringView n, usize nargs) {
                       "cbegin cend crbegin crend data empty end rbegin rend size ssize launder back_inserter "
                       "front_inserter inserter make_move_iterator make_reverse_iterator to_string to_wstring "
                       "duration_cast time_point_cast is_eq is_neq is_lt is_lteq is_gt is_gteq async");
-}
 }
 
 bool Parser::std_nodiscard(Func* fn, usize nargs) {
@@ -4864,5 +4861,4 @@ Stmt* Parser::scoped_statement() {
     return close_scope_after(s, s->loc);
 }
 
-}
 }

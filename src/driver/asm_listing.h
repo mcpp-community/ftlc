@@ -7,7 +7,7 @@
 
 #include <map>
 
-#include "driver/cache.cpp"
+#include "driver/cache.h"
 #include "support/common.h"
 
 namespace Ftl {

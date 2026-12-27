@@ -5,7 +5,6 @@
 #include "plugin/plugin.h"
 
 namespace Ftl {
-namespace {
 
 struct ViewMaker {
     Parser& p;
@@ -841,5 +840,4 @@ Unique<Plugin::Program> Parser::build_view() {
     return prog;
 }
 
-}
 }

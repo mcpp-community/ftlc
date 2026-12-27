@@ -8,8 +8,6 @@
 
 namespace Ftl::IR {
 
-namespace {
-
 constexpr usize max_leaves = 64;
 
 bool assoc_vop(i64 enc) {
@@ -129,8 +127,6 @@ bool reaches(const Inst* x, const Inst* target, int& budget, Vec<u32>& seen, u32
     for (const Inst* o : x->ops)
         if (reaches(o, target, budget, seen, stamp)) return true;
     return false;
-}
-
 }
 
 bool reassociate_loop_chains(Function& f, bool self_loops) {

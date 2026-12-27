@@ -318,7 +318,10 @@ struct HeaderInt {
 const HeaderInt* find_header_int(StringView name);
 bool builtin_header(StringView name, bool cxx, bool angled = false);
 bool gnu_type_trait_name(StringView name);
+bool pp_header_name(StringView name);
+bool pp_header_gated_name(StringView name);
 int tgmath_generic(StringView name);
+extern u32 first_ident_id;
 u32 first_non_keyword_sym();
 void set_first_non_keyword_sym(u32 n);
 void init_keywords();
@@ -408,4 +411,11 @@ void lex_lazy_body(LexResult& lx, u32 idx, Vec<Token>& dst);
 void decode_lazy_tokens(LexResult& lx, const LexResult::LazySpan& sp, Vec<Token>& dst);
 LexResult::LazySpan image_lazy_span(const LexResult& lx, u32 idx);
 
+
+struct TokenBytes {
+    alignas(Token) unsigned char b[sizeof(Token)];
+};
+void prepend_support(LexResult& out, Vec<Token>& raw);
+void find_collects(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store);
+void find_plugin_attributes(LexResult& out, Vec<Token>& raw, Vec<TokenBytes>& store);
 }

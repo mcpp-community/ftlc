@@ -4,7 +4,6 @@
 #include "front/parser_impl.h"
 
 namespace Ftl {
-namespace {
 
 static bool owns_var(Func* f, Var* v) { return contains(f->locals, v); }
 static u8 lambda_ret_cv(const Type* r, bool trailing, u8 decl) {
@@ -1554,6 +1553,5 @@ bool Parser::adl_finds_own(u32 name) {
         return (!f->runtime || (f->hidden_in && contains(as.classes, f->hidden_in->sd, &Type::sd)))
             && f->ty->params.size() > f->hidden && converts(a, f->ty->params[f->hidden]);
     });
-}
 }
 }
