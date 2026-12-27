@@ -3,9 +3,9 @@
 
   run.py FTLC
 
-Acceleration may change when something is reported, never the program built. tests/cppiso/run.py checks that over
-the module tests; these check what it does not: static libraries, what the link reports, what makes a unit stale,
-dependency files, and FTLC_ACCEL=off.
+Acceleration may change when something is reported, never what is accepted or the program built.
+tests/cppiso/run.py checks that over the module tests; these check what it does not: static libraries, what the link
+reports, a missing #include, what is checked again, what makes a unit stale, dependency files, and FTLC_ACCEL=off.
 """
 import os
 import pathlib
@@ -28,6 +28,11 @@ FILES = {
     "bad.cpp": "int bad() { return nope; }\n",
     "warns.cpp": "int warns() { int never; return 0; }\n",
     "calls.cpp": "int warns();\nint main() { return warns(); }\n",
+    # other.cpp lacks the #include that gives.cpp has: -c rejects it, and a link that only parses the whole program
+    # does not notice when gives.cpp comes first.
+    "helper.h": "inline int helper() { return 0; }\n",
+    "gives.cpp": '#include "helper.h"\nint other();\nint main() { return helper() + other(); }\n',
+    "other.cpp": "int other() { return helper(); }\n",
 }
 MODULE_UNITS = ["m.cppm", "twice.cpp", "unused.cpp", "main.cpp"]
 
@@ -111,6 +116,51 @@ with tempfile.TemporaryDirectory(prefix="ftlc-accel.") as tmp:
         p = deferred.run(FTLC, "warns.o", "calls.o", "-o", "warned")
         heard = said in p.stderr if said else "never" not in p.stderr
         expect(f"the link applies {' '.join(flags)}", bool(p.returncode) == fails and heard, p.stderr)
+
+# A missing #include that another unit supplies.
+with tempfile.TemporaryDirectory(prefix="ftlc-accel.") as tmp:
+    tree = Tree(pathlib.Path(tmp) / "t")
+    for mode, rejected in (("-fdefer-check", True), ("-fdefer-check=fast", False)):
+        tree.compile("gives.cpp", mode), tree.compile("other.cpp", mode)
+        p = tree.run(FTLC, "gives.o", "other.o", "-o", "app")
+        expect(f"{mode} {'finds' if rejected else 'does not look for'} a missing #include",
+               bool(p.returncode) == rejected and ("other.cpp:1:22: error" in p.stderr) == rejected, p.stderr)
+
+# What passed is not checked again: one summary is kept for each unit checked, and only a changed unit adds one.
+with tempfile.TemporaryDirectory(prefix="ftlc-accel.") as tmp:
+    tree = Tree(pathlib.Path(tmp) / "t")
+    cached = dict(FTLC_CACHE_DIR=str(pathlib.Path(tmp) / "cache"), FTLC_NOCACHE="0")
+    kept = lambda: sum(1 for f in pathlib.Path(cached["FTLC_CACHE_DIR"]).glob("k/*/*") if f.is_file())
+
+    def link():
+        return tree.run(FTLC, "m.o", "twice.o", "unused.o", "main.o", "-o", "app", **cached)
+
+    for unit in MODULE_UNITS:
+        tree.compile(unit, "-fdefer-check")
+    first, second = link(), None
+    after_first = kept()
+    second = link()
+    expect("a link keeps what it checked", not first.returncode and not second.returncode and after_first == 4
+           and kept() == 4, f"{after_first}, {kept()} kept\n{first.stderr}{second.stderr}")
+    (tree.dir / "unused.cpp").write_text("int unused_thing() { return 8; }\n")
+    tree.compile("unused.cpp", "-fdefer-check")
+    p = link()
+    expect("only what changed is checked", not p.returncode and kept() == 5, f"{kept()} kept\n{p.stderr}")
+    (tree.dir / "unused.cpp").write_text("int unused_thing() { return nope; }\n")
+    tree.compile("unused.cpp", "-fdefer-check")
+    p, again = link(), link()
+    expect("a failure is not kept", p.returncode and again.returncode and "nope" in again.stderr and kept() == 5,
+           again.stderr)
+    # With libraries the symbols are kept too, to choose members without checking again.
+    (tree.dir / "unused.cpp").write_text(FILES["unused.cpp"])
+    tree.compile("unused.cpp", "-fdefer-check")
+    tree.run("ar", "rcs", "libx.a", "twice.o", "unused.o")
+    for n in (1, 2):
+        p = tree.run(FTLC, "m.o", "main.o", "-L.", "-lx", "-o", "from-library", **cached)
+        out = tree.run("./from-library").stdout if not p.returncode else ""
+        expect(f"a library links with the cache ({n})", out == "24\n", p.stderr)
+    p = tree.run(FTLC, "--cache=clear", **cached)
+    expect("--cache=clear removes them", not p.returncode and kept() == 0, p.stderr)
 
 print(f"accel: {len(failures)} failures")
 sys.exit(bool(failures))

@@ -7,6 +7,7 @@ basic.link/static-in-partition              # U1: internal names are removed bef
 basic.lookup/default-argument               # U1
 module.glob.frag/not-visible                # U4
 module.import/after-declaration             # C1
+module.import/export-needs-import           # U4: one command, when the exporting unit comes first
 module.import/not-reexported                # U2
 module.import/partition-from-outside        # C1
 module.interface/export-in-implementation   # C1

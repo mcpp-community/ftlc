@@ -327,7 +327,7 @@ inline u64 pack_cap(const Config& c) { return c.max_bytes / 8; }
 
 template <class F>
 void for_each_entry(const Config& c, F fn) {
-    for (char kind : {'m', 'r', 'p'}) {
+    for (char kind : {'k', 'm', 'r', 'p'}) {
         String top = c.dir + "/" + kind;
         DIR* d = opendir(top.c_str());
         if (!d) continue;
@@ -486,7 +486,7 @@ inline int stats_or_clear_command(const Config& c, StringView what, StringView u
                          c.dir.c_str());
             return 1;
         }
-        for (const char* sub : {"m", "r", "p", "id", "run"})
+        for (const char* sub : {"k", "m", "r", "p", "id", "run"})
             remove_tree(c.dir + "/" + sub), rmdir((c.dir + "/" + sub).c_str());
         unlink((c.dir + "/stats").c_str());
         unlink((c.dir + "/stats-total").c_str());
@@ -496,7 +496,7 @@ inline int stats_or_clear_command(const Config& c, StringView what, StringView u
     u64 n[3] = {}, bytes = 0, pack_bytes = 0;
     for_each_entry(c, [&](char kind, StringView name, const String&, const struct stat& st) {
         if (name[0] == '.') return;
-        ++n[kind == 'm' ? 0 : kind == 'r' ? 1 : 2];
+        if (kind != 'k') ++n[kind == 'm' ? 0 : kind == 'r' ? 1 : 2];
         bytes += u64(st.st_size);
         if (kind == 'p') pack_bytes += u64(st.st_size);
     });

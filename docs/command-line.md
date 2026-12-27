@@ -77,6 +77,22 @@ Installed as `g++`, ftlc answers a build system as GCC does, so [mcpp](https://g
 can use it as a toolchain: `tools/toolchain.py <ftlc> <dir>` makes the directory, and
 `MCPP_TOOLCHAIN=path:<dir>` or `[toolchain] default = { path = "<dir>" }` selects it.
 
+### Deferred checks
+
+A build checks each file when `-c` compiles it, then parses all of them again at the link. To build faster, `-c`
+can leave the check to the link:
+
+```sh
+ftlc -fdefer-check -c app.cpp        # preprocess only: writes the object, the .d file and the compiled interface
+ftlc -fdefer-check=fast -c app.cpp   # and do not check it by itself at the link either
+```
+
+With `-fdefer-check` the link checks each such file by itself, several at once, so it accepts and rejects what
+`-c` would have, and a file that passed is not checked again until something its check reads changes. Errors and
+warnings come from the link. With `-fdefer-check=fast` a file is only checked as part of the program: faster,
+but what another file happens to supply, such as a declaration whose `#include` this file lacks, goes unreported.
+`FTLC_ACCEL=off` turns deferred checks off; the program built is the same either way.
+
 ## Warnings and diagnostics
 
 ```sh
