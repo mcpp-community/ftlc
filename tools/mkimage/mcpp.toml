@@ -1,6 +1,6 @@
 [package]
 name    = "mkimage"
-version = "0.4.25"
+version = "0.4.28"
 
 [language]
 standard = "c++23"

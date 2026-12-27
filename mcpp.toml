@@ -1,7 +1,7 @@
 # FTLC built by mcpp for x86-64 Linux, as C++ modules, after two generators have run. docs/build.md describes the steps without mcpp, and for other targets.
 [package]
 name    = "ftlc"
-version = "0.4.25"
+version = "0.4.28"
 
 [language]
 standard = "c++23"
