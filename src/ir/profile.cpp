@@ -1,13 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/builder.h"
-#include "ir/passes.h"
-#include "support/hash.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
-
-namespace {
 
 bool counted(const Function* f) { return !f->is_runtime && !f->blocks.empty() && !f->naked_asm; }
 
@@ -32,8 +48,6 @@ String describe(const Module& m, StringView digest, u64& counters) {
         + std::to_string(counters) + "\n" + fns;
     d.resize((d.size() + 7) / 8 * 8, ' ');
     return d;
-}
-
 }
 
 void instrument_profile(Module& m, const String& path, StringView digest) {
@@ -122,3 +136,5 @@ int attach_profile(Module& m, const String& path, StringView digest) {
 }
 
 }
+
+}  // extern "C++"

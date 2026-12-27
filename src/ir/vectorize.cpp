@@ -1,14 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/cfg.h"
-#include "ir/facts.h"
-#include "ir/passes.h"
-#include "ir/util.h"
-#include "ir/x86_vops.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
-namespace {
 
 constexpr int unroll = 2;
 
@@ -3061,8 +3076,6 @@ class IntVectorizer : public LoopDriver<IntVectorizer> {
     }
 };
 
-}
-
 bool collapse_nests(Function& f) {
     bool changed = false;
     auto users = [&](const Inst* v, Vec<Inst*>& out) {
@@ -4314,7 +4327,6 @@ class SearchVectorizer {
     }
 };
 
-namespace {
 class InterleaveVectorizer {
    public:
     explicit InterleaveVectorizer(Function& f) : f_(f) {}
@@ -4782,7 +4794,6 @@ class InterleaveVectorizer {
         join_exit(f_, c, m, {r1_}, {folded});
     }
 };
-}
 
 struct Narrowed {
     Block* b;
@@ -5219,3 +5230,5 @@ bool align_fill_loops(Function& f) {
 }
 
 }
+
+}  // extern "C++"

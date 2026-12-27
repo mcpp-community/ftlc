@@ -1,7 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -104,11 +127,6 @@ SrcLoc Parser::use_site(SrcLoc loc) const {
     if (last != Tok::RParen && !(last == Tok::RBrace && site_kind_ == Site::Ctor)) return site_loc_;
     return at(site_kind_ == Site::Ctor ? p - 1 : open_of(p - 1));
 }
-
-namespace {
-
-static bool has_this(const Func* f) { return f->cls && !f->is_static; }
-static usize sret_count(const Func* f) { return f->ty->base->is_aggregate() ? 1 : 0; }
 
 void Parser::named_fn(Func* f) {
     if (!w_unused_fn_ || f->runtime || !no_odr_use_fn_ || no_odr_use_fn_ != fn_) return;
@@ -421,6 +439,10 @@ void Parser::note_fn_view(Func* f, u32 sym, SrcLoc loc, bool first) {
     note_fn_place(sym, loc);
     if (!view_filter_ || !cxx() || f->cls || in_runtime() || f->runtime || ((f->extern_c || f->c_linkage) && !decl_internal_)) return;
     if (first && (depth() != 0 || class_body_depth_ || cur_class_)) return;
+    if (module_exports_) {
+        tu_view_decls_[f].push_back({view_all, 0});
+        return;
+    }
     if (FnPlace& p = fn_places_[sym]; p.unit != ~0u) {
         if (first) fn_pending_.push_back({f, p.pending}), p.pending = u32(fn_pending_.size());
         return;
@@ -5150,4 +5172,5 @@ Expr* Parser::user_conversion(Expr* e, Type* to, bool direct) {
 }
 
 }
-}
+
+}  // extern "C++"

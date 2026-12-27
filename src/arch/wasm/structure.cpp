@@ -1,20 +1,34 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "arch/wasm/structure.h"
+module;
 
+#include <climits>
 #include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <unistd.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "backend/flowgraph.h"
+module ftlc.ir;
+
+import std.compat;
+
+#if FTL_STRUCTURE
+
+extern "C++" {
 
 namespace Ftl::Wasm {
 
 using Backend::FlowGraph;
-
-namespace {
 
 [[nodiscard]] bool has_phis(const IR::Function& f, u32 b) {
     const Vec<IR::Inst*>& insts = f.blocks[b]->insts;
@@ -428,8 +442,6 @@ private:
     }
 };
 
-}
-
 Structured structure_setjmp(const IR::Function& f) {
     FlowGraph g;
     g.build(f);
@@ -455,3 +467,7 @@ Structured structure(const IR::Function& f, const Vec<u8>* early) {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

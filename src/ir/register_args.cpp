@@ -1,38 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/passes.h"
+module;
 
-#include "ir/util.h"
-#include "ir/x86_vops.h"
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
-template <class Pieces>
-static int reg_words(const Pieces& ps, Ty* ty, bool* pair) {
-    for (int w = 0; w < 4; ++w) ty[w] = Ty::None, pair[w] = false;
-    if (ps.size() == 1 && ps[0].mem == Ty::V128) return ty[0] = Ty::V128, 1;
-    int n = 0, nf32[4] = {}, nf64[4] = {}, nint[4] = {};
-    bool wide[4] = {}, f32_odd[4] = {};
-    for (const Function::RetPiece& p : ps) {
-        int w = p.offset / 8;
-        n = max(n, w + 1);
-        if (p.mem == Ty::F32) ++nf32[w], f32_odd[w] |= p.offset % 8 != 0;
-        else if (p.mem == Ty::F64) ++nf64[w];
-        else ++nint[w];
-        wide[w] |= p.offset % 8 + ty_size(p.mem) > 4;
-    }
-    for (int w = 0; w < n; ++w) {
-        if (!nint[w] && nf64[w] == 1 && !nf32[w]) ty[w] = Ty::F64;
-        else if (!nint[w] && !nf64[w] && nf32[w] == 1 && !f32_odd[w]) ty[w] = Ty::F32;
-        else if (target_has_x86_vector_ops && !nint[w] && !nf64[w] && nf32[w] == 2) ty[w] = Ty::F64, pair[w] = true;
-        else if (!nf32[w] && !nf64[w] && !nint[w]) ty[w] = Ty::I64;
-        else ty[w] = wide[w] ? Ty::I64 : Ty::I32;
-    }
-    return n;
-}
-
-namespace {
 Inst* float_lane(IRBuilder& ib, Inst* x) {
     Inst* s = ib.make(Op::Splat, Ty::V128, {x});
     s->mem = x->ty;
@@ -112,7 +104,6 @@ void pack_words(
     }
     for (int k = 0; k < 4; ++k)
         if (!w[k] && wty[k] != Ty::None) w[k] = ib.constant(wty[k], 0);
-}
 }
 
 static bool only_addressed(const Function& f, usize k) {
@@ -417,3 +408,5 @@ void return_in_registers(Module& m) {
 }
 
 }
+
+}  // extern "C++"

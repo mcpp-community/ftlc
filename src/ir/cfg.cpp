@@ -1,7 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/cfg.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -192,8 +211,6 @@ void UseLists::build(const Function& f) {
     }
 }
 
-namespace {
-
 struct AnalysisSnapshot {
     Vec<Block*> order, idom;
     Vec<i32> id, rpo, depth;
@@ -227,8 +244,6 @@ bool analysis_is_current(Function& f, u32& stamp, void (*compute)(Function&), co
     return true;
 }
 
-}
-
 void compute_rpo(Function& f) {
     if (analysis_is_current(f, f.rpo_epoch, compute_rpo_now, "the RPO")) return;
     compute_rpo_now(f);
@@ -249,8 +264,6 @@ void compute_loop_depth(Function& f) {
     compute_loop_depth_now(f);
     f.loop_epoch = f.cfg_epoch;
 }
-
-namespace {
 
 void compute_rpo_now(Function& f) {
     usize nb = f.blocks.size();
@@ -359,8 +372,6 @@ void compute_dominators_now(Function& f) {
     }
     for (usize i = 1; i < nb; ++i) blocks[i]->idom->dom_children.push_back(blocks[i]);
     ++f.dom_trees;
-}
-
 }
 
 void number_dominators(Function& f) {
@@ -598,7 +609,6 @@ void compact_ids(Function& f) {
     f.next_id = next;
 }
 
-namespace {
 void compute_loop_depth_now(Function& f) {
     for (Block* b : f.blocks) b->loop_depth = 0;
     auto retreating = [](const Block* h, const Block* p) { return p->rpo >= h->rpo; };
@@ -625,9 +635,7 @@ void compute_loop_depth_now(Function& f) {
         for (Block* x : body) ++x->loop_depth, mark[x->id] = 0;
     }
 }
-}
 
-namespace {
 [[maybe_unused]] bool unlikely_block(const Block* b) { return b->cold || (!b->insts.empty() && b->insts.back()->op == Op::Unreachable); }
 [[maybe_unused]] f32 branch_weight(const Block* s) {
     if (unlikely_block(s)) return 1.0f / 16;
@@ -653,7 +661,6 @@ bool measured_weights(const Function& f, const Block* b, f32 (&w)[2]) {
     if (m < 0) return false;
     w[0] = max(m, 1.0f / 16), w[1] = max(1 - m, 1.0f / 16);
     return true;
-}
 }
 
 f32 measured_share(const Function& f, const Block* b, const Block* s) {
@@ -734,3 +741,5 @@ void compute_block_freq(Function& f) {
 }
 
 }
+
+}  // extern "C++"

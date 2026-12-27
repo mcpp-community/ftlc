@@ -1,11 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/cfg.h"
-#include "ir/passes.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
-namespace {
 
 constexpr usize min_chain = 3;
 
@@ -61,8 +79,6 @@ bool bound_pairs(Function& f) {
         }
     }
     return false;
-}
-
 }
 
 bool merge_equality_chains(Function& f) {
@@ -246,3 +262,5 @@ bool fold_branch_conditions(Function& f, bool one_bit_ranges_only) {
 }
 
 }
+
+}  // extern "C++"

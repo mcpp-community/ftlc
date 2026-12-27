@@ -1,17 +1,32 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
+module;
+
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "plugin/emit.h"
-#include "support/diag.h"
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Plugin {
-
-namespace {
 
 constexpr StringView manifest_name = ".ftlc-outputs";
 constexpr StringView manifest_header = "ftlc-outputs 1";
@@ -132,8 +147,6 @@ bool read_manifest(const String& file, Vec<Entry>& entries) {
     return true;
 }
 
-}
-
 void run_emitters(const Vec<const Plugin*>& emitters, const Program& p, Vec<Emitted>& out) {
     for (const Plugin* pl : emitters) {
         Files f;
@@ -233,3 +246,5 @@ void write_outputs(const String& dir, const Vec<Emitted>& files, bool trace, Vec
 }
 
 }
+
+}  // extern "C++"

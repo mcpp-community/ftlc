@@ -1,11 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/passes.h"
+module;
 
-#include "ir/alias.h"
-#include "ir/cfg.h"
-#include "ir/util.h"
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -1389,7 +1405,6 @@ bool merge_select_diamonds(Function& f) {
     return merged || sunk;
 }
 
-namespace {
 struct ThreeWay {
     static bool gt(const Inst* x, Inst*& a, Inst*& b, bool& sgn) {
         if (x->op == Op::Sgt || x->op == Op::Ugt) a = x->ops[0], b = x->ops[1];
@@ -1422,7 +1437,6 @@ struct ThreeWay {
         return IRBuilder(f).at_index(s->block, s->block->index_of(s) + 1).make(r, Ty::I32, {a, b});
     }
 };
-}
 
 bool fold_three_way_compares(Function& f) {
     Vec<u32> uses, tests;
@@ -1470,3 +1484,5 @@ bool fold_three_way_compares(Function& f) {
     return changed;
 }
 }
+
+}  // extern "C++"

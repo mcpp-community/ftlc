@@ -1,8 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include "plugin/plugin.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.lex;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Plugin {
 
@@ -166,7 +184,6 @@ const Plugin* find_provider(StringView path, const char** ext) {
     return best;
 }
 
-namespace {
 struct WarnState {
     Vec<String> flags;
     Vec<u8> off;
@@ -183,7 +200,6 @@ WarnState& warn_state() {
 usize index_of(const Plugin* p) {
     List v = all();
     return usize(std::find(v.begin(), v.end(), p) - v.begin());
-}
 }
 
 bool set_warnings(StringView name, bool on) {
@@ -217,3 +233,5 @@ const Plugin* find_collect(StringView plugin, StringView attr, const char** entr
 }
 
 }
+
+}  // extern "C++"

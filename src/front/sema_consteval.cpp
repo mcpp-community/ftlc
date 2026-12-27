@@ -1,14 +1,33 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include <cmath>
-#include <cstdarg>
+module;
 
-#include "front/parser_impl.h"
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 String float_text(f64 d, bool single);
-namespace {
 
 String cfmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 String cfmt(const char* f, ...) {
@@ -2400,4 +2419,5 @@ void Parser::parse_lazy_for_eval(Func* f) {
 }
 
 }
-}
+
+}  // extern "C++"

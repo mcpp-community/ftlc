@@ -1,10 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "arch/x64/att_asm.h"
-#include "arch/x64/x64_asm.h"
+module;
 
 #include <cctype>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -20,7 +36,6 @@ StringView asm_trim(StringView s) {
     while (!s.empty() && (s.back() == ' ' || s.back() == '\t' || s.back() == '\r')) s.remove_suffix(1);
     return s;
 }
-namespace {
 using X64::fits8;
 
 constexpr const char* const gpr64[] = {"rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi"};
@@ -1639,8 +1654,6 @@ struct Assembler {
     }
 };
 
-}
-
 bool att_register(StringView name, int& num, int& cls) {
     StringView s = name;
     if (s.size() == 2 && s[0] == 'k' && s[1] >= '0' && s[1] <= '7') return num = s[1] - '0', cls = 9, true;
@@ -1705,8 +1718,6 @@ bool asm_number(StringView s, i64& v) {
     String unused;
     return Assembler(unused).number(s, v);
 }
-
-namespace {
 
 struct GasExpander {
     struct Macro {
@@ -1914,8 +1925,6 @@ struct GasExpander {
     }
 };
 
-}
-
 String asm_expand(StringView text, String& out, usize* err_line) {
     GasExpander g;
     usize n = 0;
@@ -1943,3 +1952,5 @@ String asm_expand(StringView text, String& out, usize* err_line) {
 }
 
 }
+
+}  // extern "C++"

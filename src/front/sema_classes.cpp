@@ -1,7 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -62,8 +85,7 @@ usize Parser::initializer_end(usize k) {
     }
 }
 
-enum class SpecialMember : u8 { None, CopyCtor, MoveCtor, CopyAssign, MoveAssign };
-static SpecialMember special_member_kind(const StructDef* sd, const Func* m) {
+SpecialMember special_member_kind(const StructDef* sd, const Func* m) {
     usize h = m->hidden + (m->xobj ? 1 : 0);
     if (m->tmpl_inst || !m->ty || (!m->is_ctor && m->method != S_assign) || m->ty->params.size() <= h)
         return SpecialMember::None;
@@ -714,8 +736,6 @@ Expr* Parser::conversion_call(Func* f, Expr* obj, SrcLoc loc) {
     Vec<Expr*> a{obj};
     return f->is_virtual && !in_runtime() ? virtual_call(f, a, loc) : call_func(f, std::move(a), loc);
 }
-
-namespace {
 
 bool Parser::scan_for_virtual() {
     auto [it, fresh] = virtual_scans_.try_emplace(pos_, false);
@@ -8182,7 +8202,6 @@ String Parser::mangle_plain(Type* t) {
     }
 }
 
-namespace {
 struct ItaniumSubst {
     StringView p;
     Vec<StringView> table;
@@ -8367,7 +8386,6 @@ struct ItaniumSubst {
         return nested ? (k_const ? "NK" : "N") + r + "E" : r;
     }
 };
-}
 
 String Parser::mangle(Type* t) {
     String plain = mangle_plain(t);
@@ -9353,7 +9371,8 @@ Pair<Var*, Var*>* Parser::field_static() {
         return nullptr;
     return &field_statics_[{field_init_at_.f, pos_}];
 }
-}
 
 bool trivially_copyable(Type* t) { return trivial_copy(t); }
 }
+
+}  // extern "C++"

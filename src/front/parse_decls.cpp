@@ -1,9 +1,35 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
-#include "support/track.h"
-#include "support/parallel.h"
+module;
+
+#include <cerrno>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <setjmp.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -32,8 +58,6 @@ bool Parser::char_array_from_string(Type* t, Expr* e) {
     if (e->kind == ExprKind::InitList && e->args().size() == 1) e = e->args()[0];
     return e->kind == ExprKind::Str;
 }
-
-namespace {
 
 static Type* builtin_int_typedef(StringView n) {
     return n == "size_t" || n == "uint64_t" ? ulong_type
@@ -1503,7 +1527,7 @@ Type* Parser::struct_spec() {
             slot = nullptr;
         }
     if (view_filter_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
-        tu_view_decls_[slot].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
+        tu_view_decls_[slot].push_back({view_unit(), read_of_line(loc.line)});
     if (tu_main_lines_ && (!anon || td_anon) && depth() == 0 && !nested_outer_ && in_tu_main(loc))
         if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && (!slot || slot == prev->second.t)) {
             bool def = is(Tok::LBrace) || (cxx() && is(Tok::Colon) && peek(1).kind != Tok::Colon);
@@ -1564,7 +1588,7 @@ Type* Parser::struct_spec() {
     }
     Type* st = slot;
     if (view_filter_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
-        tu_view_decls_[st].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
+        tu_view_decls_[st].push_back({view_unit(), read_of_line(loc.line)});
     if (!anon && !lx_.attrs.empty()) {
         auto it = std::ranges::lower_bound(lx_.attrs, name_pos, {}, &LexResult::AttrRec::at);
         if (it != lx_.attrs.end() && it->at == name_pos && it->cls) {
@@ -2009,7 +2033,7 @@ Type* Parser::enum_spec(StructDef* owner) {
         if (member_def && member_cls) pop_scope(), cur_class_ = sv_cls;
         if (view_filter_ && cxx() && !name && !scoped && !member_def && enum_ty->is_enum && !in_runtime()
             && depth() == 0 && class_body_depth_ == 0)
-            tu_view_enums_[enum_ty].push_back({static_cast<u32>(tu_count_), read_of_line(name_at.line)});
+            tu_view_enums_[enum_ty].push_back({view_unit(), read_of_line(name_at.line)});
         if (cxx() && !scoped && !member_def && enum_ty->is_enum && !in_runtime()) {
             auto own = [&](u32 sym) {
                 return sym < table_.size() && !table_[sym].empty() && table_[sym].back().kind == EntryKind::EnumConst;
@@ -4458,7 +4482,7 @@ void Parser::using_directive() {
         forget_all_lookups();
         usize at = in_runtime() || pos_ < user_start_ ? 0 : pos_;
         if (at && view_filter_)
-            using_views_[at] = {static_cast<u32>(tu_count_), read_of_line(toks_[at - 1].loc().line)};
+            using_views_[at] = {view_unit(), read_of_line(toks_[at - 1].loc().line)};
         for (u32 n = cur_ns_;; n = nss_[n].parent) {
             bool known = false;
             for (usize i = 0; i < nss_[n].usings.size() && !known; ++i)
@@ -5486,21 +5510,76 @@ void Parser::file_scope_asm() {
         }
 }
 
-bool Parser::import_std() {
-    bool import = is_ident(sym_import_kw_);
-    if (!import && !is_ident(sym_export_) && !is_ident(sym_module_)) return false;
-    if (lookup(peek().sym)) return false;
-    Tok k = peek(1).kind;
-    if (import && k == Tok::Ident && peek(1).sym == S_std) {
-        usize n = peek(2).kind == Tok::Dot && is_ident(sym_compat_, 3) ? 4 : 2;
+// A module or import declaration, or `export`. Without -fmodules only `import std;` is taken.
+// With it, FTLC still parses a program's units together, in the order their imports need: what an
+// interface unit declares stays visible to the units after it. Export visibility and module
+// linkage are not enforced, so code GCC would reject for using an unexported name is accepted.
+bool Parser::module_decl() {
+    bool exp = is_ident(sym_export_);
+    usize at = exp ? 1 : 0;
+    bool mod = is_ident(sym_module_, at), imp = is_ident(sym_import_kw_, at);
+    if (!exp && !mod && !imp) return false;
+    if (!exp && lookup(peek().sym)) return false;
+    Tok k = peek(at + 1).kind;
+    if (imp && k == Tok::Ident && peek(at + 1).sym == S_std) {
+        usize n = at + (peek(at + 2).kind == Tok::Dot && is_ident(sym_compat_, at + 3) ? 4 : 2);
         if (peek(n).kind == Tok::Semi) {
             pos_ += n + 1;
             return true;
         }
     }
     bool name_next = k == Tok::Ident || k == Tok::Colon;
-    if (import ? !name_next && k != Tok::Lt && k != Tok::StrLit : is_ident(sym_module_) && !name_next && k != Tok::Semi) return false;
-    fatal_unsupported(peek().loc(), Unsupported::modules);
+    if (!exp && (imp ? !name_next && k != Tok::Lt && k != Tok::StrLit : !name_next && k != Tok::Semi)) return false;
+    if (!lex_options.modules || (imp && (k == Tok::Lt || k == Tok::StrLit)))
+        fatal_unsupported(peek().loc(), Unsupported::modules);
+    SrcLoc loc = peek().loc();
+    if (!mod && !imp) {
+        next();
+        if (!accept(Tok::LBrace)) return true;  // the declaration that follows is exported
+        while (!accept(Tok::RBrace)) {
+            if (is(Tok::Eof)) fatal(loc, "unterminated export block");
+            top_level();
+        }
+        return true;
+    }
+    pos_ += at + 1;
+    if (mod && accept(Tok::Semi)) return true;  // the global module fragment
+    if (mod && is(Tok::Colon) && is_ident(S_private, 1)) {
+        pos_ += 2;
+        expect(Tok::Semi);
+        return true;
+    }
+    String name;
+    while (is(Tok::Ident) || is(Tok::Dot) || is(Tok::Colon)) {
+        Tok part = peek().kind;
+        u32 sym = next().sym;
+        if (part == Tok::Ident) name += interner().name(sym);
+        else name += part == Tok::Dot ? '.' : ':';
+    }
+    expect(Tok::Semi);
+    if (mod) declare_module(name, exp, loc);
+    else {
+        if (name.starts_with(':')) name = module_name_ + name;
+        if (!modules_.contains(name))
+            unknown_module(name, loc, "is not declared by any unit before this one: add its interface unit");
+    }
+    return true;
+}
+
+void Parser::declare_module(const String& name, bool exported, SrcLoc loc) {
+    module_name_ = name.substr(0, name.find(':'));
+    if (exported || name.find(':') != String::npos) {
+        if (!modules_.insert(name).second) fatal(loc, "module '{}' is declared by two units", name);
+        module_exports_ = true, module_pos_ = pos_;
+    } else if (!modules_.contains(name))
+        unknown_module(name, loc, "has no interface unit before this one");
+}
+
+void Parser::unknown_module(const String& name, SrcLoc loc, const char* why) {
+    if (auto* missing = parse_setup.missing_interfaces)
+        if (auto it = missing->find(name); it != missing->end())
+            fatal(loc, "module '{}' has no compiled interface '{}': compile its interface unit first", name, it->second);
+    fatal(loc, "module '{}' {}", name, why);
 }
 
 bool Parser::import_decl() {
@@ -5593,7 +5672,7 @@ void Parser::top_level() {
     if (is(Tok::Ident) && pos_ >= user_start_) {
         u32 sym = peek().sym;
         if ((sym == sym_imported_ || sym == sym_import_) && import_decl()) return;
-        if (cxx() && import_std()) return;
+        if (cxx() && module_decl()) return;
     }
     if ((is_ident(S_asm) || is_ident(S___asm__) || is_ident(S___asm)) && peek(1).kind == Tok::LParen
         && peek(2).kind == Tok::StrLit) {
@@ -5945,7 +6024,7 @@ void Parser::top_level() {
             }
             if (view_filter_ && !in_runtime() && cxx()) {
                 auto& v = tu_view_decls_[ns_view_key(cur_ns_)];
-                Pair<u32, u32> at = {static_cast<u32>(tu_count_), read_of_line(peek().loc().line)};
+                Pair<u32, u32> at = {view_unit(), read_of_line(peek().loc().line)};
                 if (v.empty() || v.back() != at) v.push_back(at);
             }
             if (!accept(Tok::ColonColon)) break;
@@ -6499,7 +6578,8 @@ void Parser::top_level() {
             decl_internal_ = depth() == 0
                 && ((ds.is_static && (ds.static_kw || !ds.is_tls))
                     || (!cxx() && ds.is_constexpr)
-                    || (cxx() && !ds.is_extern && !ds.is_inline && ty->kind != TypeKind::Ref
+                    // [basic.link]: const is not internal in a module interface or partition
+                    || (cxx() && !module_exports_ && !ds.is_extern && !ds.is_inline && ty->kind != TypeKind::Ref
                         && (ty->elem()->is_ptr() ? (ds.is_constexpr && !ds.is_constinit) || (gcv & Var::obj_const)
                                          : ds.is_const && !((spec_cv_ | ty->cv) & Type::cv_volatile))
                         && !declared_extern()));
@@ -9695,27 +9775,6 @@ usize Parser::targs_end(usize k) const {
     return 0;
 }
 
-[[gnu::always_inline]] Parser::ParamExtent Parser::param_ellipsis() {
-    usize e = pos_;
-    for (int d = 0; toks_[e].kind != Tok::Eof; ++e) {
-        Tok k = toks_[e].kind;
-        if (d == 0 && (k == Tok::Comma || k == Tok::RParen)) break;
-        if (usize ae = k == Tok::Lt && e > pos_ && toks_[e - 1].kind == Tok::Ident ? targs_end(e) : 0) e = ae - 1;
-        else if (opens(k)) ++d;
-        else if (closes(k)) --d;
-    }
-    usize ell = toks_[e - 1].kind == Tok::Ellipsis ? e - 1
-        : e >= 2 && toks_[e - 1].kind == Tok::Ident && toks_[e - 2].kind == Tok::Ellipsis ? e - 2
-                                                                                          : 0;
-    if (ell) return {ell, e, ell};
-    for (usize k = pos_ + 2; k < e; ++k)
-        if (Tok b = toks_[k - 1].kind;
-            toks_[k].kind == Tok::Ellipsis && (b == Tok::Amp || b == Tok::AmpAmp || b == Tok::Star)
-            && toks_[k - 2].kind == Tok::LParen)
-            return {k, e, e};
-    return {0, e, 0};
-}
-
 void Parser::c_nested_tags(Type* c, SrcLoc loc) {
     for (const auto& [ns, nt] : c->sd->nested)
         if (nt->is_struct() && nt->sd->outer == c) {
@@ -9732,4 +9791,5 @@ void Parser::c_nested_tags(Type* c, SrcLoc loc) {
 }
 
 }
-}
+
+}  // extern "C++"

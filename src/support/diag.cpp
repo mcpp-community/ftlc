@@ -1,13 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <climits>
+#include <csetjmp>
 #include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
 #include <signal.h>
 #include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "support/common.h"
-#include "support/parallel.h"
-#include "support/diag_state.h"
+module ftlc.base;
+
+import std.compat;
+
+extern "C++" {
 
 #define DIAG_FORMAT_ARGS(msg) va_list ap; va_start(ap, fmt); String msg = vformat(fmt, ap); va_end(ap)
 #define DIAG_ENTRIES(name, P, A)                                                                             \
@@ -24,8 +39,6 @@
     void name(FTL_DIAG_UNPAREN P const char* fmt) { name##_printf(FTL_DIAG_UNPAREN A fmt); }
 
 namespace Ftl {
-
-namespace {
 
 DiagState global_diag_state = [] {
     DiagState s;
@@ -304,8 +317,6 @@ void finish_at_limit() {
     if (!diag_error_limit_reached()) return;
     diag_state().limit_hit = true;
     diag_finish();
-}
-
 }
 
 void diag_drain_held() { drain(true); }
@@ -695,7 +706,6 @@ static void warning_text(Warn w, SrcLoc loc, const Message& m) {
 }
 DIAG_ENTRIES(warning, (Warn w, SrcLoc loc,), (w, loc,))
 
-namespace {
 struct WorkerFatal {
     Mutex mu;
     Atomic<bool> any{false};
@@ -706,7 +716,6 @@ struct WorkerFatal {
 WorkerFatal& worker_fatal_state() {
     static WorkerFatal w;
     return w;
-}
 }
 void worker_fatal(const SrcLoc* loc, const char* msg) {
     WorkerFatal& w = worker_fatal_state();
@@ -878,3 +887,5 @@ void Suggester::consider(const char* cand, usize n, int bias) {
 }
 
 }
+
+}  // extern "C++"

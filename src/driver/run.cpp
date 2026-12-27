@@ -1,16 +1,37 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include <signal.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+module;
 
+#include <time.h>
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "config.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "driver/cache.cpp"
-#include "support/hash.h"
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Run {
 
@@ -51,7 +72,7 @@ inline void evict_runs(const String& run_dir, const String& keep) {
     }
 }
 
-inline int exit_status(int ws) {
+int exit_status(int ws) {
     if (ws < 0) return 127;
     return WIFEXITED(ws) ? WEXITSTATUS(ws) : 128 + WTERMSIG(ws);
 }
@@ -96,7 +117,7 @@ inline int help(bool diff) {
     return 0;
 }
 
-inline int main(int argc, char** argv, int first, bool diff) {
+int main(int argc, char** argv, int first, bool diff) {
     for (int k = first; k < argc && argv[k][0] == '-'; ++k)
         if (!std::strcmp(argv[k], "--help") || !std::strcmp(argv[k], "-h")) return help(diff);
     if constexpr (!Ftl::target_runs_here)
@@ -336,3 +357,5 @@ inline int main(int argc, char** argv, int first, bool diff) {
 }
 
 }
+
+}  // extern "C++"

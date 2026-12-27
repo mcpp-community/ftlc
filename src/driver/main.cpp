@@ -1,29 +1,47 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <cerrno>
 #include <cctype>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-#include <chrono>
 #include <cstring>
+#include <dirent.h>
+#if ((defined(__x86_64__)))
+#include <emmintrin.h>
+#endif
+#include <fcntl.h>
 #include <glob.h>
+#include <poll.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "backend/backend.h"
-#include "front/libimage.h"
-#include "plugin/emit.h"
-#include "plugin/load.h"
-#include "front/parser.h"
-#include "ir/lower.h"
-#include "support/parallel.h"
-#include "support/scan.h"
-#include "support/track.h"
-#include "ir/passes.h"
+#include "config.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 #include "version.h"
 
-extern char** environ;
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
+
+
+extern "C" char** environ;
 
 namespace Ftl {
 extern const char* const runtime_source;
@@ -32,7 +50,6 @@ extern const char lib_image[];
 extern const unsigned long lib_image_size;
 }
 
-namespace {
 
 using Clock = std::chrono::steady_clock;
 
@@ -208,78 +225,6 @@ WpArgs expand_wp_options(int argc, char** argv) {
     return r;
 }
 
-struct LinkFlags {
-    bool strict_aliasing = true;
-    bool delete_null_checks = true;
-    bool wrapv = false;
-    bool rounding_math = false;
-    bool unsigned_char = !Ftl::arch_info.char_signed;
-    bool debug = false;
-    bool ssp = false, ssp_strong = false, ssp_all = false;
-    bool hardened = false;
-    bool common = false;
-    bool frame_pointer = false;
-};
-
-struct Options {
-    const char* input = nullptr;
-    Vec<const char*> inputs;
-    Vec<String> lib_dirs;
-    Vec<String> exports;
-    Vec<Pair<usize, String>> libs;
-    String dep_file, dep_target;
-    String output = Ftl::target_os_windows ? "a.exe" : "a.out";
-    Vec<String> include_dirs;
-    Vec<String> quote_dirs, system_dirs, after_dirs;
-    String predefs;
-    Vec<Pair<String, String>> macro_prefix_map;
-    u64 isa = 0;
-    u64 max_memory = 0;
-    i64 c_stdc_version = 202311;
-    enum class Lang : i8 { ByExtension, C, Cxx, Asm, AsmCpp };
-    Vec<Lang> input_langs;
-    String facts;
-    String p1689_file, p1689_target;
-    String plugin_out;
-    String profile, pgo_train;
-    int opt_level = 0;
-    u32 quote_count = 0;
-    u32 system_from = 0;
-    bool level_default = false;
-    bool deps_only = false;
-    Lang lang = Lang::ByExtension;
-    bool cxx26 = false;
-    Ftl::FixMode fix = Ftl::FixMode::Off;
-    enum class Tri : i8 { Default, Off, On };
-    Tri contracts_on = Tri::Default;
-    u8 contracts = Ftl::ContractEnforce;
-    Tri x87_long_double = Tri::Default;
-    u8 pic = 0, pie = 0;
-    bool reactor = false;
-    bool c_before_c23 = false;
-    bool gnu89_inline = false;
-    bool compile_only = false;
-    bool syntax_only = false;
-    u8 test_crash = 0;
-    bool preprocess = false;
-    bool linemarkers = true;
-    bool dump_macros = false;
-    bool assembly = false;
-    bool output_set = false;
-    bool deps = false;
-    bool user_deps = false;
-    bool dep_phony = false;
-    u8 strict_ansi = 0;
-    bool emit_ir = false;
-    bool time_phases = false;
-    bool time_json = false;
-    bool strict_std = false;
-    LinkFlags link;
-    bool zmm = false;
-    bool plugin_trace = false;
-    enum class Pgo : u8 { None, Generate, Use } pgo = Pgo::None;
-};
-
 static void wasm_link_options(Options& o, const String& a, Vec<String>& warnings) {
     Vec<String> w;
     for (usize at = 4, e; at < a.size(); at = e + 1) e = min(a.find(',', at), a.size()), w.push_back(a.substr(at, e - at));
@@ -337,11 +282,23 @@ static u64 target_attr_isa_x64(StringView spec) {
     return s.bits();
 }
 
+#include "ftlc_src_digest.h"
 #if __has_include("ftlc_version.h")
 #include "ftlc_version.h"
 #else
 #define FTLC_VERSION_FULL ""
 #endif
+
+// Named g++, gcc or c++ (or <triple>-g++ ...), as a build system's compiler is: the driver then
+// answers and accepts what such a caller expects of GCC. An mcpp toolchain is a directory whose
+// bin/g++ is this ftlc.
+bool invoked_as_gcc(StringView argv0) {
+    StringView base = argv0.substr(argv0.rfind('/') + 1);
+    for (StringView name : {"g++", "gcc", "c++"})
+        if (base.ends_with(name) && (base.size() == name.size() || base[base.size() - name.size() - 1] == '-'))
+            return true;
+    return false;
+}
 
 String target_triple() {
     const char* wasm = Ftl::target_ptr_size == 8 ? "wasm64" : "wasm32";
@@ -503,6 +460,7 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "\tor under $XDG_CACHE_HOME)\n"
      "FTLC_CACHE_SIZE\tthe cache's largest size (default: 2G)\n"
      "FTLC_JOBS\tthe default thread count (as -j)\n"
+     "FTLC_ACCEL=off\tturn off what only makes builds faster\n"
      "FTLC_RUN_CACHE_MAX\thow many programs 'ftlc run' keeps (default: 256)\n"
      "FTLC_DIFF_TIMEOUT\tseconds each --diff-opt run may take\n"
      "SOURCE_DATE_EPOCH\tsets __DATE__ and __TIME__\n"
@@ -857,6 +815,7 @@ Options parse_args(int argc, char** argv) {
     Options o;
     IsaState isa;
     if (argc < 2) help();
+    const bool gcc_driver = invoked_as_gcc(argv[0]);
     bool raw_diagnostics = false;
     Vec<String> ignored_hardening;
     Vec<String> no_effect;
@@ -934,8 +893,9 @@ Options parse_args(int argc, char** argv) {
             o.preprocess = o.deps = o.deps_only = true, o.user_deps = a == "-MM";
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
-        else if (a == "-fmodules-ts" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
-            continue;
+        else if (a == "-fmodules" || a == "-fmodules-ts" || a == "-fno-modules") o.modules = a != "-fno-modules";
+        else if (a.starts_with("-fmodule-mapper=")) o.module_mapper = a.substr(16);
+        else if (a.starts_with("-fdeps-format=")) continue;
         else if (Ftl::target_os_macos && a == "-arch" && i + 1 < argc) {
             if (StringView(argv[++i]) != "arm64")
                 option_error("'-arch %s': this ftlc builds arm64 programs only", argv[i]);
@@ -944,16 +904,24 @@ Options parse_args(int argc, char** argv) {
         else if (!Ftl::target_is_x64 && a.starts_with("-mbranch-protection=")) {
             if (a != "-mbranch-protection=none" && !contains(ignored_hardening, a)) ignored_hardening.push_back(a);
         } else if (a == "-dumpmachine" || a == "-dumpversion" || a == "-dumpfullversion") {
-            if (a == "-dumpmachine") std::puts(target_triple().c_str());
+            String triple = target_triple();
+            // The programs are static and carry their own C library: not a glibc target.
+            if (gcc_driver && triple.ends_with("-linux-gnu")) triple.replace(triple.size() - 3, 3, "musl");
+            if (a == "-dumpmachine") std::puts(triple.c_str());
             else std::puts(a == "-dumpversion" ? "16" : "16.2.0");
             std::exit(0);
         } else if (a.starts_with("-print-prog-name=") || a.starts_with("-print-file-name=")) {
             std::puts(a.c_str() + 17);
             std::exit(0);
+        } else if (a == "-print-sysroot") {
+            std::puts("");
+            std::exit(0);
         } else if (a == "-print-search-dirs") {
             std::puts("install: \nprograms: \nlibraries: ");
             std::exit(0);
         }
+        else if (gcc_driver && i + 1 < argc && (a == "-isysroot" || a == "-dumpdir" || a == "-dumpbase" || a == "-B")) ++i;
+        else if (gcc_driver && a.starts_with("-B")) continue;
         else if (a == "-include" && i + 1 < argc) {
             String f = argv[++i];
             if (struct stat st; stat(f.c_str(), &st) == 0 && S_ISREG(st.st_mode) && f[0] != '/')
@@ -1132,6 +1100,8 @@ Options parse_args(int argc, char** argv) {
             help(t);
         }
         else if (a == "--version" || a == "-V") {
+            // A build system reads the compiler family from the first line, and keys caches on it.
+            if (gcc_driver) std::printf("g++ (ftlc %s, source %.12s) 16.2.0\n", ftlc_public_version, FTLC_SRC_DIGEST);
             print_version(stdout);
             if constexpr (Ftl::host_is_experimental)
                 std::fputs(Ftl::experimental_host(Ftl::diag_color()).c_str(), stdout);
@@ -1815,6 +1785,7 @@ struct Unit {
     String target = Ftl::target_name();
     String predefs;
     Vec<String> include_dirs;
+    Vec<String> after_dirs;  // those of include_dirs given by -idirafter
     u64 isa = 0;
     i64 c_stdc_version = 202311;
     Vec<Pair<String, String>> macro_prefix_map;
@@ -1833,6 +1804,8 @@ struct Unit {
     LinkFlags link;
     bool summarized = false;
     bool member = false;
+    bool modules = false;   // compiled with -fmodules
+    bool imported = false;  // read from a compiled interface, to compile the unit that imports it
 };
 
 struct LinkFlagField {
@@ -1882,9 +1855,7 @@ Options::Lang input_lang(const Options& opt, StringView path, usize k = 0) {
     return c ? Options::Lang::C : Options::Lang::Cxx;
 }
 
-}
 int compile(Options& opt, Vec<Unit>* units, const char* object);
-namespace {
 
 String asm_for_cpp(StringView s) {
     static constexpr StringView directives[] = {"include", "include_next", "define", "undef", "if", "ifdef", "ifndef",
@@ -2024,6 +1995,7 @@ Unit unit_from_source(const Options& opt, const char* path, const Vec<String>* d
     if (dirs) u.include_dirs = *dirs;
     else
         for (const String& d : opt.include_dirs) u.include_dirs.push_back(canonical_path(d));
+    for (const String& d : opt.after_dirs) u.after_dirs.push_back(canonical_path(d));
     u.quote_count = opt.quote_count;
     Options::Lang lang = input_lang(opt, in, k);
     u.cxx = lang == Options::Lang::Cxx;
@@ -2034,6 +2006,7 @@ Unit unit_from_source(const Options& opt, const char* path, const Vec<String>* d
     u.c_stdc_version = opt.c_stdc_version, u.c_before_c23 = opt.c_before_c23, u.gnu89_inline = opt.gnu89_inline;
     u.x87_long_double = i8(opt.x87_long_double), u.zmm = opt.zmm, u.macro_prefix_map = opt.macro_prefix_map;
     u.strict_std = opt.strict_std;
+    u.modules = opt.modules && u.cxx;
     u.cxx26 = opt.cxx26, u.contracts = u.cxx ? opt.contracts : 0;
     u.opt_level = opt.opt_level;
     u.isa = opt.isa;
@@ -2058,6 +2031,7 @@ String serialize_unit(const Unit& u) {
     put_field(out, "strict", u.strict_std ? "1" : "0");
     if (u.no_warnings) put_field(out, "nowarn", "1");
     if (u.cxx26) put_field(out, "cxx26", "1");
+    if (u.modules) put_field(out, "modules", "1");
     if (u.contracts) put_field(out, "contracts", std::to_string(u.contracts));
     for (const LinkFlagField& f : link_flag_fields)
         if (u.link.*f.flag != LinkFlags{}.*f.flag) put_field(out, f.key, u.link.*f.flag != f.inverted ? "1" : "0");
@@ -2065,6 +2039,7 @@ String serialize_unit(const Unit& u) {
         put_field(out, "san", std::to_string(Ftl::sanitize.checks) + " " + std::to_string(Ftl::sanitize.abort) + " "
                                   + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0"));
     for (const String& d : u.include_dirs) put_field(out, "incdir", d);
+    for (const String& d : u.after_dirs) put_field(out, "afterdir", d);
     for (const String& d : embed_dirs) put_field(out, "embeddir", d);
     put_field(out, "mode", std::to_string(u.c_stdc_version) + " " + (u.c_before_c23 ? "1" : "0") + (u.gnu89_inline ? "1" : "0")
                                + std::to_string(u.x87_long_double) + (u.zmm ? "1" : "0"));
@@ -2098,6 +2073,8 @@ bool deserialize_unit(StringView in, Unit& u) {
         else if (key == "strict") u.strict_std = v == "1";
         else if (key == "nowarn") u.no_warnings = v == "1";
         else if (key == "cxx26") u.cxx26 = v == "1";
+        else if (key == "modules") u.modules = v == "1";
+        else if (key == "afterdir") u.after_dirs.push_back(std::move(v));
         else if (key == "contracts") u.contracts = u8(std::atoi(v.c_str()));
         else if (auto f = std::ranges::find(link_flag_fields, key, &LinkFlagField::key); f != std::end(link_flag_fields))
             u.link.*f->flag = (v == "1") != f->inverted;
@@ -2155,6 +2132,50 @@ void lines(StringView t, auto&& each) {
     for (usize a = 0, b; a < t.size(); a = b + 1) b = min(t.find('\n', a), t.size()), each(t.substr(a, b - a));
 }
 
+constexpr StringView module_symbol = "module:";
+
+Ftl::ModuleDecls unit_modules(const Unit& u) {
+    Ftl::ModuleDecls d;
+    if (!u.modules) return d;
+    if (!u.summarized) return Ftl::scan_module_decls(u.src);
+    lines(u.defs, [&](StringView n) {
+        if (n.starts_with(module_symbol)) d.name = n.substr(module_symbol.size()), d.exported = true;
+    });
+    lines(u.undefs, [&](StringView n) {
+        if (n.starts_with(module_symbol)) d.imports.push_back(String(n.substr(module_symbol.size())));
+    });
+    return d;
+}
+
+// Units reordered so that each follows the interface units it imports; others keep their order.
+void order_by_imports(Vec<Unit>& units) {
+    if (none_of(units, &Unit::modules)) return;
+    Vec<Ftl::ModuleDecls> decls;
+    UnorderedMap<String, usize> provider;
+    auto name = [&](usize k) { return (units[k].shown.empty() ? units[k].path : units[k].shown).c_str(); };
+    for (usize k = 0; k < units.size(); ++k) {
+        decls.push_back(unit_modules(units[k]));
+        if (!decls[k].importable()) continue;
+        if (auto [it, fresh] = provider.try_emplace(decls[k].name, k); !fresh)
+            Ftl::fatal("module '%s' is declared by both '%s' and '%s'", decls[k].name.c_str(), name(it->second), name(k));
+    }
+    Vec<u8> state(units.size());
+    Vec<usize> order;
+    auto visit = [&](this auto&& self, usize k) -> void {
+        if (state[k] == 2) return;
+        if (state[k] == 1) Ftl::fatal("'%s': module imports form a cycle", name(k));
+        state[k] = 1;
+        for (const String& m : decls[k].imports)
+            if (auto it = provider.find(m); it != provider.end() && it->second != k) self(it->second);
+        state[k] = 2;
+        order.push_back(k);
+    };
+    for (usize k = 0; k < units.size(); ++k) visit(k);
+    Vec<Unit> sorted;
+    for (usize k : order) sorted.push_back(std::move(units[k]));
+    units.swap(sorted);
+}
+
 void select_members(Vec<Unit>& units) {
     if (none_of(units, &Unit::member)
         || any_of(units, [](const Unit& u) { return !u.summarized; }))
@@ -2194,6 +2215,49 @@ void select_members(Vec<Unit>& units) {
     units.resize(w);
 }
 
+void check_unit_files(const Unit& u, const String& what) {
+    static UnorderedMap<String, u64> hashes;
+    for (const String& h : u.headers) {
+        String file = h.substr(h.find(' ') + 1);
+        auto [it, fresh] = hashes.try_emplace(file, 0);
+        if (fresh && !file_exists(file))
+            Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
+        if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
+        if (std::strtoull(h.c_str(), nullptr, 16) != it->second)
+            Ftl::fatal("'%s' changed after '%s' was compiled: compile it again", file.c_str(), what.c_str());
+    }
+}
+
+Ftl::ModuleMapper module_mapper(const Options& opt) {
+    Ftl::ModuleMapper m;
+    if (!opt.module_mapper.empty()) m.read(read_file(opt.module_mapper.c_str()));
+    return m;
+}
+
+// The interface units `decls` imports, directly and indirectly, each after what it imports. A missing one is an error
+// only where the parser reaches the import: the scan does not evaluate conditional directives.
+void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls, StringSet& seen, Vec<Unit>& units) {
+    for (const String& name : decls.imports) {
+        if (Ftl::is_std_module(name) || !seen.insert(name).second) continue;
+        String path = mapper.path(name), data;
+        if (!Ftl::read_regular_file(path, data)) {
+            static UnorderedMap<String, String> missing;
+            missing.emplace(name, path);
+            Ftl::parse_setup.missing_interfaces = &missing;
+            continue;
+        }
+        Unit u;
+        if (!deserialize_unit(data, u))
+            Ftl::fatal("'%s' is not a module interface written by this ftlc", path.c_str());
+        if (u.target != Ftl::target_name())
+            Ftl::fatal("'%s' was compiled for %s", path.c_str(), u.target.c_str());
+        check_unit_files(u, path);
+        load_imports(mapper, unit_modules(u), seen, units);
+        u.imported = true;
+        units.push_back(std::move(u));
+    }
+}
+
 void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
     usize first = units.size();
     String foreign;
@@ -2217,16 +2281,7 @@ void read_objects(const char* path, Vec<Unit>& units, bool runtime = false) {
                 "'%s' was compiled for %s: this ftlc links %s objects only", what.c_str(), u.target.c_str(),
                 Ftl::target_name().c_str()
             );
-        static UnorderedMap<String, u64> hashes;
-        for (const String& h : u.headers) {
-            String file = h.substr(h.find(' ') + 1);
-            auto [it, fresh] = hashes.try_emplace(file, 0);
-            if (fresh && !file_exists(file))
-                Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
-            if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
-            if (std::strtoull(h.c_str(), nullptr, 16) != it->second)
-                Ftl::fatal("'%s' changed after '%s' was compiled: compile it again", file.c_str(), what.c_str());
-        }
+        check_unit_files(u, what);
         u.member = d.starts_with("!<");
         units.push_back(std::move(u));
     };
@@ -2744,11 +2799,6 @@ const Ftl::Plugin::Program& typed_view(const Ftl::Program& prog) {
     static const Ftl::Plugin::Program none;
     return prog.view ? *prog.view : none;
 }
-}
-
-namespace Ftl::Backend {
-FuncCodeCache* func_code_cache = nullptr;
-}
 
 struct CacheSession {
     Ftl::Backend::FuncCodeCache funcs;
@@ -2809,6 +2859,26 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
                    args[0].c_str() + link_want_flag.size(), std::strerror(errno));
 }
 
+// The P1689 dependency file of one translation unit.
+String p1689_rules(StringView target, const Ftl::ModuleDecls& decls) {
+    auto quoted = [](StringView s) {
+        String q = "\"";
+        for (char ch : s) {
+            if (ch == '"' || ch == '\\') q += '\\';
+            q += ch;
+        }
+        return q + "\"";
+    };
+    String out = "{\"rules\":[{\"primary-output\":" + quoted(target);
+    if (decls.importable())
+        out += ",\"provides\":[{\"logical-name\":" + quoted(decls.name)
+             + ",\"is-interface\":" + (decls.exported ? "true" : "false") + "}]";
+    for (usize k = 0; k < decls.imports.size(); ++k)
+        out += (k ? "," : ",\"requires\":[") + String("{\"logical-name\":") + quoted(decls.imports[k]) + "}";
+    if (!decls.imports.empty()) out += "]";
+    return out + "}],\"version\":0,\"revision\":0}\n";
+}
+
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     Vec<Unit>* front_units = object && units && units->size() == 1 ? nullptr : units;
     using namespace Ftl;
@@ -2841,6 +2911,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     bool hygiene = false;
     bool every_header = false;
     Ftl::unit_base_files.clear();
+    Ftl::lex_options.modules = opt.modules || (units && any_of(*units, [](const Unit& u) { return u.modules; }));
+    Vec<String>& after = Ftl::lex_options.after_dirs = opt.after_dirs;
+    for (const String& d : opt.after_dirs) after.push_back(canonical_path(d));
+    if (units)
+        for (const Unit& u : *units) after.insert(after.end(), u.after_dirs.begin(), u.after_dirs.end());
     if (front_units) {
         opt.isa = 0;
         for (const Unit& u : *units) mixed |= u.cxx != (*units)[0].cxx;
@@ -2851,6 +2926,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                     if (u.cxx == (c == 1)) by_lang.push_back(std::move(u));
             units->swap(by_lang);
         }
+        order_by_imports(*units);  // the unit being compiled, if any, depends on the others: it stays last
         const Unit* first_c = nullptr;
         for (const Unit& u : *units)
             if (!u.cxx && !first_c) first_c = &u;
@@ -2884,7 +2960,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 if (u.link.*f.flag != LinkFlags{}.*f.flag) opt.link.*f.flag = u.link.*f.flag;
         }
         code_flags(opt);
-        opt.input = (u0.shown.empty() ? u0.path : u0.shown).c_str();
+        const Unit& main_unit = object ? units->back() : u0;
+        opt.input = (main_unit.shown.empty() ? main_unit.path : main_unit.shown).c_str();
+        if (object) {
+            Vec<String> quiet;  // an imported interface was diagnosed when it was compiled
+            for (const Unit& u : *units)
+                if (u.imported) quiet.push_back(u.shown.empty() ? u.path : u.shown);
+            Ftl::diag_set_quiet_files(std::move(quiet));
+        }
         every_header = !pull_units(*units, plan, main_lines);
         bool may = any_of(plan.units, [](const auto& u) { return u.intrinsics; });
         if (may && (every_header || includes_intrinsics(plan.text, include_offsets(plan.text)))) {
@@ -3089,15 +3172,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             write_deps((opt.dep_target.empty() ? make_quote(obj) : opt.dep_target) + ": " + make_quote(opt.input), deps,
                        opt.output_set && opt.output != "-" ? StringView(opt.output) : StringView(obj));
         }
-        if (!opt.p1689_file.empty()) {
-            String t;
-            for (char ch : opt.p1689_target) {
-                if (ch == '"' || ch == '\\') t += '\\';
-                t += ch;
-            }
+        if (!opt.p1689_file.empty())
             write_whole(opt.p1689_file,
-                        "{\"rules\":[{\"primary-output\":\"" + t + "\"}],\"version\":0,\"revision\":0}\n");
-        }
+                        p1689_rules(opt.p1689_target, opt.modules ? Ftl::scan_module_decls(pp_text.out)
+                                                                  : Ftl::ModuleDecls{}));
         diag_summary();
         return diag_errors() ? 1 : 0;
     }
@@ -3170,7 +3248,9 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     if (object) {
         if (cache_session) cache_session->inputs_done();
-        Unit& u = (*units)[0];
+        Unit& u = units->back();
+        for (const Unit& i : *units)
+            if (i.imported) deps.push_back(i.path);
         UnorderedSet<StringView> seen;
         char hex[24];
         for (const Vec<String>* list : {&deps, &load_deps})
@@ -3181,6 +3261,18 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                     u.headers.push_back(hex + canonical_path(h));
                 }
         link_summary(prog, cxx, u);
+        Ftl::ModuleDecls decls;
+        if (u.modules) decls = Ftl::scan_module_decls(u.src);
+        if (decls.importable()) u.defs += String(module_symbol) + decls.name + "\n";
+        for (const String& m : decls.imports)
+            if (!Ftl::is_std_module(m)) u.undefs += String(module_symbol) + m + "\n";
+        if (decls.importable()) {
+            String path = module_mapper(opt).path(decls.name), bmi = serialize_unit(u), old;
+            // Unchanged, it keeps its time stamp, so a build system need not rebuild its importers.
+            if (!Ftl::read_regular_file(path, old) || old != bmi)
+                if (Ftl::write_file_atomically(path, bmi, true) != 0)
+                    Ftl::fatal("cannot write '%s': %s", path.c_str(), std::strerror(errno));
+        }
         String obj = Ftl::Backend::object_file(serialize_unit(u));
         write_whole(object, obj);
         if (cache_session) cache_session->wrote('f', object, std::move(obj));
@@ -3293,7 +3385,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     IR::optimize(mod, opt.opt_level, opt.emit_ir ? nullptr : &exe);
     if (exe.memo_on && memo.verify)
         std::fprintf(stderr, "ftlc: runtime memo: %zu functions verified\n", memo.hits.load());
-    if (facts) IR::Facts::write(opt.facts, mod, opt.opt_level);
+    if (facts)
+        IR::Facts::write(opt.facts, mod, opt.opt_level, [](const IR::Function& f) {
+            auto code = Backend::Executable::code_facts(f);
+            return IR::Facts::CodeSize{code.bytes, code.frame, code.spills};
+        });
     if (inline_notes) report_inline_notes(prog, IR::take_inline_notes());
     for (const IR::Function* f : mod.funcs)
         if (u64 at = f->asm_impossible_at)
@@ -3481,7 +3577,7 @@ StringView uncached_variable() {
     static constexpr StringView same_output[] = {"FTLC_CACHE=", "FTLC_CACHE_DIR=", "FTLC_CACHE_SIZE=",
         "FTLC_CACHE_VERIFY=", "FTLC_NOCACHE=", "FTLC_JOBS=", "FTLC_MIN_PARALLEL_WORK=",
         "FTLC_VERIFY_IR=", "FTLC_RUN_CACHE_MAX=", "FTLC_DIFF_TIMEOUT=", "FTLC_REQUIRE_LEVEL=",
-        "FTLC_LINK_AGAIN="};
+        "FTLC_LINK_AGAIN=", "FTLC_ACCEL="};
     for (char** e = environ; *e; ++e) {
         StringView v(*e);
         if (v.starts_with("FTLC_") && none_of(same_output, [&](StringView a) { return v.starts_with(a); }))
@@ -3502,7 +3598,7 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
         if (in[0] == '-' && !in[1]) return false;
         sources += !is_object_path(in);
     }
-    if (opt.compile_only && sources != 1) return false;
+    if (opt.compile_only && (sources != 1 || opt.modules)) return false;
     if (!uncached_variable().empty()) return Ftl::BuildCache::count_outcome(cfg, 2), false;
     String id = Ftl::BuildCache::build_id(cfg);
     if (id.empty()) return false;
@@ -3533,7 +3629,6 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
     return true;
 }
 
-#include "driver/run.cpp"
 
 static char crash_line[1024];
 static usize crash_at = 0, crash_len = 0;
@@ -3571,6 +3666,15 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 #endif
 }
 
+// How many front ends at once keep huge pages (see main_on_large_stack).
+constexpr int huge_page_slots = 4;
+
+// FTLC_ACCEL=off turns off what only makes builds faster.
+static bool accel_off() {
+    const char* v = std::getenv("FTLC_ACCEL");
+    return v && std::strcmp(v, "off") == 0;
+}
+
 int main_on_large_stack(int argc, char** argv) {
     using namespace Ftl;
     auto [rsp_argc, rsp_argv] = expand_response_files(argc, argv);
@@ -3598,6 +3702,12 @@ int main_on_large_stack(int argc, char** argv) {
     }
     WpArgs wp = expand_wp_options(argc, argv);
     Options opt = parse_args(wp.argc, wp.argv);
+    // A build runs many compiles that make no code at once, and the kernel compacting memory for all their huge
+    // pages costs far more than the pages save: beyond the first few running, they go without while free memory is
+    // fragmented. Where it is not, huge pages cost nothing extra and they stay.
+    if ((opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly && !accel_off()
+        && !Ftl::claim_huge_page_slot(huge_page_slots) && Ftl::huge_page_memory_is_scarce())
+        Ftl::disable_huge_pages();
 #if defined(__ftl_windows__)
     if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
         && opt.output.find('.', opt.output.rfind('/') + 1) == String::npos && !opt.output.starts_with("/dev/")
@@ -3764,7 +3874,12 @@ int compile_main(Options& opt) {
             String out = opt.output_set ? opt.output : source_stem(in) + ".o";
             auto one = [&] {
                 Vec<Unit> units;
-                units.push_back(unit_from_source(opt, in));
+                Unit unit = unit_from_source(opt, in);
+                if (unit.modules) {
+                    StringSet seen;
+                    load_imports(module_mapper(opt), Ftl::scan_module_decls(unit.src), seen, units);
+                }
+                units.push_back(std::move(unit));
                 opt.input = in;
                 if (sources.size() > 1) catch_crashes({in});
                 return compile(opt, &units, out.c_str());
@@ -4016,7 +4131,7 @@ extern "C" __attribute__((noinline)) void __ftl_cpu_gate(const long* sp) {
 extern "C" long __ftl_chunks_all;
 extern "C" __attribute__((weak)) long __ftl_vec_floor;
 #endif
-int main(int argc, char** argv) {
+int ftlc_main(int argc, char** argv) {
 #if defined(__ftl_windows__)
     static Vec<char*> words;
     for (int i = 0; i < argc; ++i) {
@@ -4055,3 +4170,5 @@ int main(int argc, char** argv) {
         return main_on_large_stack(a->argc, a->argv);
     }, &args);
 }
+
+}  // extern "C++"

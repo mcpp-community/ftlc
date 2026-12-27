@@ -28,7 +28,10 @@ does not support gives one error (the few noted below throw at run time instead)
 - Every `-std=c++` value below `c++26` compiles C++23: no `std::auto_ptr`, `register` or `throw(...)`.
 - C89 forms (implicit `int`, undeclared functions) are errors with every `-std`; GCC 14 accepts them with
   `-std=gnu89`.
-- Modules: only `import std;` and `import std.compat;`.
+- Modules: `import std;` and `import std.compat;` always; named modules with `-fmodules`
+  (see [command line](command-line.md#c-modules)). No header units. Export visibility and module linkage are not
+  enforced: code that uses an unexported name compiles, and two modules that each define the same unexported name
+  collide. Module names are not mangled, so objects cannot be mixed with GCC's or Clang's.
 - No decimal floats, nested functions, `.intel_syntax` or `ms_abi`.
 - No `ifunc`, `target` multiversioning, `weakref` or `#pragma weak`.
 - `_BitInt` is at most 128 bits.

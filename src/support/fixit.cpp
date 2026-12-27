@@ -1,11 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "support/hash.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#include <setjmp.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.base;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
-
-namespace {
 
 struct ResolvedEdit {
     String file;
@@ -448,8 +467,6 @@ void fix_hint(String& out) {
         + std::to_string(f.fixes.size()) + s.reset;
 }
 
-}
-
 void diag_fix_set_macro_starts(const Vec<SrcLoc>* starts) { macro_starts = starts; }
 void diag_fix_replace(SrcLoc at, u32 len, const char* text) {
     diag_state().pend.d.fix.push_back({FixEdit::At, at, len, text});
@@ -599,3 +616,5 @@ void diag_fix_finish() {
 }
 
 }
+
+}  // extern "C++"

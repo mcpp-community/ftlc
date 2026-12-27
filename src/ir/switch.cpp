@@ -1,13 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/builder.h"
-#include "ir/cfg.h"
-#include "ir/passes.h"
-#include "ir/util.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
-namespace {
 
 struct SwitchLowering {
     Function& f;
@@ -173,8 +189,6 @@ struct SwitchLowering {
     }
 };
 
-}
-
 static bool phis_agree(const Block* s, const Block* p, const Block* q) {
     usize kp = pred_index(s, p), kq = pred_index(s, q);
     if (kp == SIZE_MAX || kq == SIZE_MAX) return false;
@@ -312,8 +326,6 @@ u32 switch_succ(const Function& f, const Inst* t, i64 x) {
         if (c->lo <= u && u <= c->hi) return c->succ;
     return 0;
 }
-
-namespace {
 
 struct BitNode {
     Inst* o = nullptr;
@@ -775,8 +787,6 @@ void SwitchFormer::rewrite(Block* root, Inst* v, i64 min, u64 range, Block* dflt
     f.switches.push_back({begin, u32(cases.size()), in_range, wbegin});
 }
 
-}
-
 bool form_switches(Function& f) {
     SwitchFormer s{f};
     Vec<const Inst*> tested;
@@ -841,3 +851,5 @@ bool form_switches(Function& f) {
 }
 
 }
+
+}  // extern "C++"

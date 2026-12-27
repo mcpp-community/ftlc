@@ -1,9 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/cfg.h"
-#include "ir/passes.h"
-#include "ir/util.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -111,8 +129,6 @@ bool decision_op(Op op) {
     return (op >= Op::Add && op <= Op::Shr) || is_int_compare(op) || op == Op::Select || op == Op::ZExt
         || op == Op::SExt || op == Op::Trunc || op == Op::Const || op == Op::Not;
 }
-
-namespace {
 
 bool defined_in(const Block* b, const Inst* v) { return v->block == b; }
 
@@ -247,8 +263,6 @@ void add_edge_through(Block* b, usize k, Block* s, Vec<u32>& uses) {
 
 void drop_phi_uses(const Block* b, usize k, Vec<u32>& uses) {
     for (const Inst* p : b->phis()) --uses[p->ops[k]->id];
-}
-
 }
 
 static bool pinned_on_edge(const Function& f, const Block* b, const Block* q, const Inst* v, i64& out) {
@@ -927,3 +941,5 @@ bool thread_decided_branches(Function& f, bool copy_joins) {
 }
 
 }
+
+}  // extern "C++"

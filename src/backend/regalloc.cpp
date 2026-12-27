@@ -1,7 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "backend/regalloc.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.codegen;
+
+import std.compat;
+
+#if defined(FTL_ARCH_X64) || defined(FTL_ARCH_A64)
+
+extern "C++" {
 
 namespace Ftl::Backend {
 
@@ -53,8 +75,6 @@ void split_ranges(const Vec<LiveRange>& r, const Vec<LiveRange>& lr, Vec<LiveRan
     }
     keep.insert(keep.end(), at, r.end());
 }
-
-namespace {
 
 f32 weight_per_length(f32 weight, i32 len) { return weight / (f32(len) * 0.5f + 25.0f); }
 
@@ -1420,8 +1440,6 @@ class LinearScan {
     }
 };
 
-}
-
 i32 linear_scan(Vec<LiveInterval>& ivs, const RegAllocConfig& cfg, Vec<i32>& loc) {
     return LinearScan(ivs, cfg, loc).run();
 }
@@ -1632,3 +1650,7 @@ void undo_splits(Vec<LiveInterval>& ivs, usize n) {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

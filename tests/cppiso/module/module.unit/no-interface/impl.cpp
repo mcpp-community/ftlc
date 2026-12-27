@@ -1,0 +1,2 @@
+module ghost;
+int main() {}

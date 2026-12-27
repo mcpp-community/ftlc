@@ -1,7 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -73,7 +96,7 @@ String Parser::template_sig(TemplateDef* td) {
     return r + ")";
 }
 
-static SrcLoc decl_loc(Func* f) {
+SrcLoc decl_loc(Func* f) {
     SrcLoc at = f->loc;
     StringView ln;
     if (f->runtime || !at.line || !at.col || !diag_source_line(at.line, &ln) || at.col > ln.size()) return SrcLoc{};
@@ -565,3 +588,5 @@ void Parser::bad_operands(ExprKind op, Expr* l, Expr* r, SrcLoc loc) {
 }
 
 }
+
+}  // extern "C++"

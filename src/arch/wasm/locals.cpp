@@ -1,8 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "arch/wasm/locals.h"
-#include "backend/liveness.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.codegen;
+
+import std.compat;
+
+#if defined(FTL_ARCH_WASM)
+
+extern "C++" {
 
 namespace Ftl::Wasm {
 
@@ -122,3 +142,7 @@ Vec<i32> share_locals(
 }
 
 }
+
+}  // extern "C++"
+
+#endif

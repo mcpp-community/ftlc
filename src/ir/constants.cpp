@@ -1,14 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/passes.h"
+module;
 
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "ir/alias.h"
-#include "ir/cfg.h"
-#include "ir/util.h"
-#include "ir/x86_vops.h"
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -1473,7 +1486,6 @@ bool count_up_loops(Function& f) {
     return did;
 }
 
-namespace {
 struct ConstImage {
     u8 v[64] = {}, known[64] = {};
 };
@@ -1552,7 +1564,6 @@ bool image_before(Addressed& ad, const Inst* x, const Inst* at, const Inst* cons
         }
     }
     return true;
-}
 }
 
 static void propagate_constant_copies(Module& m, const Vec<Vec<Inst*>>& calls) {
@@ -1728,7 +1739,6 @@ void propagate_constant_arguments(Module& m) {
     });
 }
 
-namespace {
 struct ValueTree {
     Inst* v = nullptr;
     i64 lo = 0, hi = 0;
@@ -1810,7 +1820,6 @@ bool small_domain(const Inst* v, i64& lo, i64& hi) {
         return true;
     }
     return false;
-}
 }
 
 bool form_value_tables(const Module& m, Function& f) {
@@ -2161,3 +2170,5 @@ bool constant_local_tables(const Module& m, Function& f) {
 }
 
 }
+
+}  // extern "C++"

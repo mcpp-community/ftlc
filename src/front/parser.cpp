@@ -1,7 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -1455,7 +1478,7 @@ bool Parser::unseen_exact(const void* p) const {
     if (it == tu_view_decls_.end() || pos_ < tu_start_ || tu_count_ >= parse_setup.exact_reads->size()) return false;
     const Vec<u32>& reads = (*parse_setup.exact_reads)[tu_count_];
     return none_of(it->second, [&](Pair<u32, u32> e) {
-        return e.first == tu_count_ || (e.second && reads_have(reads, e.second));
+        return e.first == tu_count_ || e.first == view_all || (e.second && reads_have(reads, e.second));
     });
 }
 
@@ -1487,7 +1510,8 @@ bool Parser::view_hides(const void* p, bool enums) const {
     if (it == views.end()) return false;
     const Vec<u32>& reads = (*parse_setup.unit_reads)[tu_count_];
     for (usize i = it->second.size(); i--;)
-        if (auto [unit, read] = it->second[i]; unit == tu_count_ || (read && reads_have(reads, read)))
+        if (auto [unit, read] = it->second[i];
+            unit == tu_count_ || unit == view_all || (read && reads_have(reads, read)))
             return false;
     return true;
 }
@@ -1568,7 +1592,8 @@ void Parser::end_translation_unit() {
                 break;
             }
     }
-    undo_unit_edits(unit_undo_);
+    if (module_exports_) unit_undo_.clear();  // an interface unit keeps what it declared
+    else undo_unit_edits(unit_undo_);
     if (group_end) undo_unit_edits(group_undo_);
     for (const HdrExtern& h : tu_hdr_externs_)
         if (!any_of(table_[h.sym], [&](const Entry& e) {
@@ -1576,6 +1601,7 @@ void Parser::end_translation_unit() {
             }))
             outer_var(h.sym, h.ns, h.ty, h.tls, h.is_const, SrcLoc{}, true);
     tu_hdr_externs_.clear();
+    if (module_exports_) tu_tags_.clear();
     for (auto& [key, t] : tu_tags_) {
         if (auto it = tags_.find(key); it != tags_.end() && it->second == t) tags_.erase(it);
         auto p = tu_tag_pos_.find(t);
@@ -1597,6 +1623,8 @@ void Parser::end_translation_unit() {
     }
     tu_enums_.clear();
     tu_unit_defs_built_ = false;
+    module_exports_ = false;
+    module_name_.clear();
     ++tu_count_;
     tu_start_ = pos_;
     for (usize k = 1; k < nss_.size(); ++k)
@@ -1663,7 +1691,8 @@ void Parser::unit_weak_end() {
 
 void Parser::unit_usings_end() {
     auto own = [&](usize at) {
-        return at > tu_start_ && in_tu_main(toks_[at - 1].loc()) && !in_group_header(toks_[at - 1].loc());
+        return at > tu_start_ && !(module_exports_ && at > module_pos_) && in_tu_main(toks_[at - 1].loc())
+            && !in_group_header(toks_[at - 1].loc());
     };
     erase_if(using_std_at_, own);
     bool any = using_std_ && using_std_at_.empty();
@@ -1744,7 +1773,7 @@ void Parser::unit_funcs_end() {
     for (auto& [sym, f] : tu_main_funcs_) {
         bool gone = (f->attrs & FnAttr::Internal) || (deleted_templates_ && deleted_specs_.contains(f));
         if ((!gone && (tu_hdr_redeclared_.contains(f) || f->extern_c || f->c_linkage)) || f->cls || f->runtime
-            || f->inst_of || f->tmpl_inst)
+            || f->inst_of || f->tmpl_inst || (module_exports_ && !gone))
             continue;
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;) {
@@ -1940,3 +1969,5 @@ void Parser::define_decl_only_instances() {
 }
 
 }
+
+}  // extern "C++"

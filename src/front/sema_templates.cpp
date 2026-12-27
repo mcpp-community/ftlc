@@ -1,12 +1,34 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
-#include "support/hash.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
-static usize skip_group(const Vec<Token>& toks, usize k) {
+usize skip_group(const Vec<Token>& toks, usize k) {
     Tok t = toks[k].kind;
     if (opens(t)) {
         usize c = bracket_close(toks.data(), toks.size(), k);
@@ -131,7 +153,7 @@ template <class F> static usize signature_tokens(const Vec<Token>& toks, usize k
     return ps.size();
 }
 
-static usize tparam_index(const TemplateDef* t, u32 sym) {
+usize tparam_index(const TemplateDef* t, u32 sym) {
     if (t)
         for (usize i = 0; i < t->params.size(); ++i)
             if (t->params[i].sym == sym) return i;
@@ -175,8 +197,6 @@ static u32 instance_name(const TemplateDef* td, const String& key) {
     name += '>';
     return interner().intern(name);
 }
-
-namespace {
 
 void Parser::bind_template_param(u32 sym, const TArg& a) {
     if (a.obj) {
@@ -11488,4 +11508,5 @@ void Parser::check_declared_slow(u32 sym, const Entry* e, SrcLoc loc) {
 }
 
 }
-}
+
+}  // extern "C++"

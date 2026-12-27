@@ -1,8 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/cfg.h"
-#include "ir/ir.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -14,7 +32,7 @@ static const char* op_names[] = {
 
 const char* op_name(Op op) { return op_names[int(op)]; }
 
-static const char* ty_name(Ty t) {
+const char* ty_name(Ty t) {
     static constexpr const char* names[] = {
         "void", "i8", "i16", "i32", "i64", "f64", "v2f64", "f32", "v128", "v256", "v512"};
     static_assert(sizeof names / sizeof *names == usize(Ty::V512) + 1);
@@ -189,3 +207,5 @@ bool verify_enabled() {
 }
 
 }
+
+}  // extern "C++"

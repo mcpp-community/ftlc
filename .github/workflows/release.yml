@@ -1,10 +1,9 @@
 # The release of the pushed commit: FTLC and its build tools built from src/ by the previous release's compiler, or
-# by g++ when there is none or it fails; it must build itself to the same bytes and reproduce every SHA-256 of
-# checksums.txt.
+# by one that mcpp and LLVM build when there is none or it does not compile C++ modules; it must build itself to the
+# same bytes and reproduce every SHA-256 of checksums.txt.
 name: release
+# Manual only in this fork: its source tree differs from the upstream release that checksums.txt describes.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 permissions: {}
 concurrency: {group: release, queue: max}
@@ -51,7 +50,7 @@ jobs:
     permissions:
       contents: write
     env:
-      FLAGS: -std=c++23 -O3 -Wall -Wextra -Wno-unused-parameter
+      FLAGS: -std=c++23 -fmodules -O3 -Wall -Wextra -Wno-unused-parameter
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -68,26 +67,28 @@ jobs:
           path: seed
           key: ftlc-${{ env.VERSION }}
           restore-keys: ftlc-
-      # The tools and stage 1: each built by the seed when it works, else by g++-14 (a tool to a temporary name first).
+      - name: Install xlings
+        uses: openxlings/setup-xlings@cc88ad23fc3c620964a7219575528a8c83434e1f # v1
+      - name: A compiler for stage 1
+        run: |
+          echo 'export module probe;' > probe.cppm
+          if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -fmodules -c probe.cppm -o probe.o; }; then
+            xlings install mcpp -y
+            MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
+            install -D "$(find target -type f -path '*/bin/ftlc')" seed/ftlc
+          fi
+          rm -rf probe.cppm probe.o gcm.cache
       - name: Generated sources
         run: |
           mkdir -p build/gen
-          if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed.new; }; then
-            g++-14 -std=c++23 -O2 src/tools/mkembed.cpp -o build/mkembed.new
-          fi
-          mv build/mkembed.new build/mkembed
+          seed/ftlc -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed
           build/mkembed src build/gen
-          if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -O3 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage.new; }; then
-            g++-14 -std=c++23 -O1 -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage.new
-          fi
-          mv build/mkimage.new build/mkimage
+          seed/ftlc $FLAGS -DFTLC_MKIMAGE -Isrc -Ibuild/gen $(tools/sources.sh lex) src/tools/mkimage.cpp -o build/mkimage
           build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
       - name: Stage 1
         run: |
-          if ! { test -x seed/ftlc && seed/ftlc $FLAGS -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1; }; then
-            g++-14 -std=c++23 -O0 -w -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage0
-            build/stage0 $FLAGS -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage1
-          fi
+          sources="$(tools/sources.sh) build/gen/runtime_embed.cpp build/gen/libimage_embed.cpp"
+          seed/ftlc $FLAGS -Isrc -Ibuild/gen $sources -static -o build/stage1
       # Stage 1 compiles src/tools/train/ at -O0 and -O3, recording the runtime's code; stages 2 and 3 carry the memo.
       - name: The runtime memo
         run: |
@@ -102,8 +103,9 @@ jobs:
           echo "MEMO=-DFTLC_RTMEMO_IMAGE=$(sha256sum build/gen/rtmemo.inc | cut -c1-64)" >> "$GITHUB_ENV"
       - name: Stages 2 and 3, the same bytes
         run: |
-          build/stage1 $FLAGS $MEMO -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage2
-          build/stage2 $FLAGS $MEMO -Isrc -Ibuild/gen src/unity.cpp -static -o build/stage3
+          sources="$(tools/sources.sh) build/gen/runtime_embed.cpp build/gen/libimage_embed.cpp"
+          build/stage1 $FLAGS $MEMO -Isrc -Ibuild/gen $sources -static -o build/stage2
+          build/stage2 $FLAGS $MEMO -Isrc -Ibuild/gen $sources -static -o build/stage3
           cmp build/stage2 build/stage3
       - name: The binaries for every target
         run: |
@@ -114,16 +116,18 @@ jobs:
             arch=${target%%-*} os=${target#*-} gen=build/gen/$target
             defines="-DFTL_ARCH_${arch^^} -DFTL_OS_${os^^}"
             build/mkembed src "$gen" "$target"
-            build/stage2 $FLAGS $defines -Isrc -I"$gen" src/tools/mkimage.cpp -o "build/mkimage-$target"
+            build/stage2 $FLAGS -DFTLC_MKIMAGE $defines -Isrc -I"$gen" $(tools/sources.sh lex) src/tools/mkimage.cpp \
+              -o "build/mkimage-$target"
             "build/mkimage-$target" "$gen/libimage.bin" "$gen/libimage_embed.cpp"
-            build/stage2 $FLAGS $defines -Isrc -I"$gen" src/unity.cpp -static -o "build/cross-$target"
+            sources="$(tools/sources.sh) $gen/runtime_embed.cpp $gen/libimage_embed.cpp"
+            build/stage2 $FLAGS $defines -Isrc -I"$gen" $sources -static -o "build/cross-$target"
             mkdir -p "build/$target"
             case "$target" in  # (the flags each hosted build needs: see docs/build.md)
               a64-linux) hosted=-fsigned-char ;;  # (the plain char FTLC assumes)
               wasm64-wasi) hosted=-Wno-unused-function ;;
               *) hosted= ;;
             esac
-            "build/cross-$target" $FLAGS $hosted $defines -Isrc -I"$gen" src/unity.cpp -o "build/$target/ftlc"
+            "build/cross-$target" $FLAGS $hosted $defines -Isrc -I"$gen" $sources -o "build/$target/ftlc"
             cp "build/$target/ftlc" "dist/$name"
           done < checksums.txt
       # dist/ holds exactly the files checksums.txt names, each one non-empty, with those SHA-256s.

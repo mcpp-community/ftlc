@@ -1,7 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "plugin/plugin.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::ExplainStd {
 void explain(const Plugin::Diag& d, Plugin::Explain& e);
@@ -20,8 +39,6 @@ const Diag::Entity* Diag::get(DiagEntity::Kind k, usize nth) const {
         if (e.kind == k && nth-- == 0) return &e;
     return nullptr;
 }
-
-namespace {
 
 bool belongs(StringView name, const Diag& d) {
     if (d.expansion == name) return true;
@@ -91,8 +108,8 @@ void run(Diagnostic& g) {
     try_one("std", ExplainStd::explain);
 }
 
-}
-
 void install_explainers() { diag_add_explainer(run); }
 
 }
+
+}  // extern "C++"

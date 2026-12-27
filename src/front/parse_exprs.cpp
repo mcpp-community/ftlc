@@ -1,10 +1,32 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
-namespace {
 
 Expr* Parser::expression() {
     Expr* e = assignment();
@@ -1398,22 +1420,6 @@ Expr* Parser::binary_expr(int min_prec, bool spaceship_rhs, int fold) {
         Expr* r = fold == 2 ? binary_expr(p, false, 2) : fold ? pm_expr() : binary_expr(p + 1);
         l = finish_binary(op, l, r, {loc, l_start, op_at, r0, temps_.size()});
     }
-}
-
-[[gnu::always_inline]] inline void Parser::operand_warnings(ExprKind op, Expr* l, Expr* r, usize l_start, usize op_at) {
-    if (w_sign_ && op >= ExprKind::Eq && op <= ExprKind::Ge) check_sign_compare(l, r, l_start, op_at);
-    if ((r->kind == ExprKind::Int || l->kind == ExprKind::Int) && w_tlim_ && op >= ExprKind::Eq
-        && op <= ExprKind::Ge) [[unlikely]]
-        check_type_limits(op, l, r, l_start, op_at);
-    if (w_intdiv_ && op == ExprKind::Div) [[unlikely]]
-        note_int_division(l, r, l_start, op_at);
-}
-
-[[gnu::always_inline]] inline void Parser::redundant_warning(ExprKind op, Expr* l, Expr* r, usize l_start, usize op_at) {
-    if (w_redundant_) [[unlikely]]
-        if (op == ExprKind::LogAnd || op == ExprKind::LogOr || op == ExprKind::Eq || op == ExprKind::Ne
-            || op == ExprKind::Sub || op == ExprKind::BitXor || op == ExprKind::BitAnd)
-            warn_redundant_expr(op, l, r, l_start, op_at);
 }
 
 Expr* Parser::finish_binary(ExprKind op, Expr* l, Expr* r, const BinarySyntax& syntax) {
@@ -5923,4 +5929,5 @@ Expr* Parser::header_constant(StringView name, SrcLoc loc) {
 }
 
 }
-}
+
+}  // extern "C++"

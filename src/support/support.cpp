@@ -1,26 +1,49 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <cerrno>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#if ((defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)) && (defined(FTLC_POISON_FREE)))
+#include <malloc.h>
+#endif
 #include <pthread.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
-#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#endif
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include <thread>
+module ftlc.base;
 
-#include "support/common.h"
-#include "support/parallel.h"
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
 thread_local Arena thread_arena;
 Arena& arena() { return thread_arena; }
-namespace {
 char* map_aligned_chunks(usize n) {
     constexpr usize size = arena_chunk_size;
     usize len = n * size;
@@ -79,9 +102,61 @@ void* chunk_prefetcher(void*) {
         c.ready.push_back(m);
     }
 }
-}
 
 void enable_arena_chunk_prefault() { prefetching = true; }
+void disable_huge_pages() {
+#if defined(__linux__)
+    prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
+#endif
+}
+
+// A slot is an abstract socket name, which the kernel frees when the process that bound it ends.
+bool claim_huge_page_slot(int slots) {
+#if defined(__linux__)
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return true;
+    sockaddr_un name{};
+    name.sun_family = AF_UNIX;
+    for (int k = 0; k < slots; ++k) {
+        int n = std::snprintf(name.sun_path + 1, sizeof name.sun_path - 1, "ftlc-huge-pages-%u-%d", unsigned(getuid()), k);
+        if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
+            return true;  // bound until the process ends
+        if (errno != EADDRINUSE) return true;  // no way to count: keep them
+    }
+    close(fd);
+    return false;
+#else
+    static_cast<void>(slots);
+    return true;
+#endif
+}
+
+// /proc/buddyinfo lists each zone's free blocks by order, a block being one page << order.
+bool huge_page_memory_is_scarce() {
+#if defined(__linux__)
+    std::FILE* f = std::fopen("/proc/buddyinfo", "r");
+    if (!f) return false;
+    const u64 page = u64(sysconf(_SC_PAGESIZE));
+    u64 free = 0;  // in blocks that hold a 2 MB page without compaction
+    for (char line[512]; std::fgets(line, sizeof line, f);) {
+        char* p = std::strstr(line, "zone");
+        if (!p) continue;
+        for (p += 4; *p == ' ';) ++p;
+        while (*p && *p != ' ') ++p;  // the zone's name
+        for (u64 block = page;; block *= 2) {
+            char* end = p;
+            u64 count = std::strtoull(p, &end, 10);
+            if (end == p) break;
+            if (block >= arena_chunk_size) free += count * block;
+            p = end;
+        }
+    }
+    std::fclose(f);
+    return free < u64(sysconf(_SC_NPROCESSORS_ONLN)) << 27;  // 128 MB per CPU
+#else
+    return false;
+#endif
+}
 
 void release_arena_chunk(void* m, usize size) {
     if (size == arena_chunk_size) {
@@ -110,7 +185,6 @@ void* new_arena_chunk() {
     return map_chunk();
 }
 
-namespace {
 struct Pool {
     std::condition_variable start, done;
     const Function<void()>* job = nullptr;
@@ -192,7 +266,6 @@ bool place_front_end(Pool& p) {
 #else
 bool place_front_end(Pool&) { return false; }
 #endif
-}
 
 void front_end_cache_group(bool on) {
     if (front_group != 2) front_group = on;
@@ -204,17 +277,6 @@ void front_end_cache_group(bool on) {
 }
 bool in_parallel_job() { return in_job; }
 thread_local jmp_buf* worker_fatal_jmp = nullptr;
-template <class F>
-static void catch_worker_fatal(F&& fn) {
-    if (worker_fatal_jmp) return fn();
-    jmp_buf here;
-    u32 n_undo = undo_log.n;
-    if (!setjmp(here)) {
-        worker_fatal_jmp = &here;
-        fn();
-    } else undo_log.replay(n_undo);
-    worker_fatal_jmp = nullptr;
-}
 void run_on_workers(usize extra, const Function<void()>& job) {
     if (in_job) return job();
     Pool& p = pool();
@@ -498,7 +560,6 @@ void stack_overflow(SrcLoc loc) {
     recover_jmp = nullptr;
     fatal(loc, "expressions or statements nested too deeply in this function (they exceed the compiler's stack)");
 }
-namespace {
 struct LargeStackCall {
     int (*fn)(void*);
     void* arg;
@@ -510,7 +571,6 @@ void* large_stack_entry(void* p) {
     set_stack_floor(c->bytes);
     c->result = c->fn(c->arg);
     return nullptr;
-}
 }
 void alternate_signal_stack() {
     stack_t ss{};
@@ -694,20 +754,10 @@ String current_dir() {
 
 }
 
-#include "support/diag_options.cpp"
-#include "support/diag_render.cpp"
-#include "support/diag.cpp"
-#include "support/fixit.cpp"
-
 #if defined(__SANITIZE_ADDRESS__)
 #define FTLC_SYSTEM_MALLOC 1
 #endif
 #if defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)
-#include <new>
-#ifdef FTLC_POISON_FREE
-#include <malloc.h>
-#endif
-namespace {
 constexpr usize small_max = 1024;
 struct FreeBlock { FreeBlock* next; };
 thread_local FreeBlock* free_list[small_max / 16 + 1];
@@ -757,7 +807,6 @@ inline void ftl_release(void* p) {
     b->next = free_list[cls];
     free_list[cls] = b;
 }
-}
 void* operator new(usize n) { return ftl_allocate(n); }
 void* operator new[](usize n) { return ftl_allocate(n); }
 void* operator new(usize n, const std::nothrow_t&) noexcept {
@@ -776,3 +825,5 @@ void operator delete[](void* p, const std::nothrow_t&) noexcept { ftl_release(p)
 #pragma GCC diagnostic pop
 #endif
 #endif
+
+}  // extern "C++"

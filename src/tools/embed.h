@@ -7,8 +7,26 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
-#include "../support/containers.h"
+// The names the compiler uses, without its modules: this tool is built before them.
+using String = std::string;
+using StringView = std::string_view;
+template <class T> using Vec = std::vector<T>;
+using u8 = std::uint8_t;
+using u64 = std::uint64_t;
+using usize = std::size_t;
+inline Vec<StringView> split(StringView s, char sep) {
+    Vec<StringView> r;
+    for (usize b = 0;;) {
+        usize e = s.find(sep, b);
+        r.push_back(s.substr(b, e == StringView::npos ? StringView::npos : e - b));
+        if (e == StringView::npos) return r;
+        b = e + 1;
+    }
+}
 
 namespace Embed {
 

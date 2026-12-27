@@ -1,10 +1,32 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser_impl.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "front/saved_state.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
-namespace {
 
 void Parser::track_constructed(Expr*& seq, Expr* obj, Type* t, SrcLoc loc, bool sub) {
     if (!has_exc_ || !cxx() || !fn_) return;
@@ -173,12 +195,6 @@ void Parser::restore(const SavedState& st) {
     FTL_SAVED_STATE(X)
 #undef X
     peek_lim_ = 0;
-}
-
-[[gnu::always_inline]] bool Parser::in_runtime() const {
-    if (pos_ < user_start_) return true;
-    if (pos_ - rt_memo_lo_ < rt_memo_len_) return rt_memo_;
-    return in_runtime_slow();
 }
 
 [[gnu::noinline]] bool Parser::in_runtime_slow() const {
@@ -412,32 +428,11 @@ Expr* Parser::arg_at(const Vec<Expr*>& args, usize i) {
     return args[i];
 }
 
-[[gnu::always_inline]] const Token& Parser::peek(usize k) const {
-    if (pos_ + k >= peek_lim_) [[unlikely]]
-        return peek_slow(pos_ + k);
-    check_peek_lim();
-    return toks_[pos_ + k];
-}
-
-void Parser::check_peek_lim() const {
-#ifdef FTL_CHECKED
-    if (peek_lim_ > peek_limit())
-        fatal(toks_[min(pos_, toks_.size() - 1)].loc(), "internal: peek_lim_ beyond a marked token position");
-#endif
-}
-
 [[gnu::noinline]] const Token& Parser::peek_slow(usize p) const {
     if (p == split_pos_) return gt_tok_;
     if (p == rename_pos_) return rename_tok_;
     peek_lim_ = peek_limit();
     return toks_[min(p, toks_.size() - 1)];
-}
-
-[[gnu::always_inline]] const Token& Parser::next() {
-    if (pos_ >= peek_lim_) [[unlikely]]
-        return next_slow();
-    check_peek_lim();
-    return toks_[pos_++];
 }
 
 [[gnu::noinline]] const Token& Parser::next_slow() {
@@ -455,12 +450,6 @@ void Parser::check_peek_lim() const {
         fatal(toks_.back().loc(), "unexpected end of file");
     peek_lim_ = peek_limit();
     return toks_[pos_++];
-}
-
-[[gnu::always_inline]] bool Parser::accept(Tok k) {
-    if (!is(k)) return false;
-    ++pos_;
-    return true;
 }
 
 const Token& Parser::expect(Tok k) {
@@ -610,6 +599,7 @@ bool Parser::using_visible(usize at) const {
     if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !class_inst_depth_ && !(fn_ && fn_->inst_depth)
         && tu_count_ < parse_setup.unit_reads->size())
         if (auto it = using_views_.find(at); it != using_views_.end() && it->second.first != tu_count_
+            && it->second.first != view_all
             && !(it->second.second && reads_have((*parse_setup.unit_reads)[tu_count_], it->second.second)))
             return false;
     if (at <= pos_ || class_inst_depth_ || (fn_ && fn_->inst_depth)) return true;
@@ -799,7 +789,7 @@ void Parser::note_deleted_template(TemplateDef* td, usize semi) {
     if (semi >= 2 && toks_[semi - 2].kind == Tok::Assign && toks_[semi - 1].kind == Tok::Ident
         && toks_[semi - 1].sym == S_delete) {
         td->deleted = deleted_templates_ = true;
-        if (view_filter_) tu_view_decls_[td].push_back({static_cast<u32>(tu_count_), read_of_line(toks_[semi].loc().line)});
+        if (view_filter_) tu_view_decls_[td].push_back({view_unit(), read_of_line(toks_[semi].loc().line)});
     }
 }
 
@@ -1003,11 +993,11 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
     if (member_shadow) member_shadows_.push_back({sym, p});
     if (view_filter_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
         && static_cast<Type*>(p)->is_class())
-        tu_view_decls_[p].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line ? loc.line : peek().loc().line)});
+        tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
     if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0) {
         SrcLoc at = loc.line ? loc : peek().loc();
         if ((kind != EntryKind::Namespace || p) && in_tu_main(at)
-            && ((kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
+            && ((!module_exports_ && kind != EntryKind::Func && kind != EntryKind::Var) || decl_internal_)) {
             tu_local(sym, p, at);
             if (Type* ty = cxx() ? nullptr : kind == EntryKind::Type ? static_cast<Type*>(p)
                                    : kind == EntryKind::Var ? static_cast<Var*>(p)->ty
@@ -1207,14 +1197,6 @@ bool Parser::hidden_locally(u32 sym) const {
     return !class_frames_.empty() && frame_entry(sym, true);
 }
 
-const Entry* Parser::lookup_table(u32 sym) const {
-    if (sym >= table_.size() || table_[sym].empty()) return nullptr;
-    const auto& st = table_[sym];
-    if (st.back().depth != 0 && st.back().depth >= floor_ && !type_lookup_hides(st.back()))
-        return &st.back();
-    return lookup_global(st, sym);
-}
-
 [[gnu::noinline]] const Entry* Parser::lookup_global(const Vec<Entry>& st, u32 sym) const {
     const Entry* e = nss_.size() > 1 ? lookup_ns_memo(st, sym) : lookup_global_entry(st);
     if (e && (cur_class_ || body_class_)) [[unlikely]]
@@ -1340,4 +1322,5 @@ bool Parser::foreign_outer_auto(const Entry& e) const {
 }
 
 }
-}
+
+}  // extern "C++"
