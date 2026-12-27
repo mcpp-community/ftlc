@@ -1,28 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <fcntl.h>
-#include <unistd.h>
-#include <cerrno>
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include <sys/stat.h>
-#include "config.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.driver;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -176,8 +158,8 @@ inline void make_dir(const String& d) {
     for (usize i = 1; i <= d.size(); ++i) {
         if (i < d.size() && d[i] != '/') continue;
         String part = d.substr(0, i);
-        if (::mkdir(part.c_str(), 0777) != 0 && errno != EEXIST)
-            fatal("cannot create directory '{}': {}", part, std::strerror(errno));
+        if (::mkdir(part.c_str(), 0777) != 0 && Sys::error() != Sys::EExist)
+            fatal("cannot create directory '{}': {}", part, std::strerror(Sys::error()));
     }
 }
 

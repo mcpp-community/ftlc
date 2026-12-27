@@ -1,24 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include <unistd.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.base;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -35,7 +21,7 @@ const char* diag_kind_name(DiagKind k) {
 String vformat(const char* fmt, va_list ap) {
     char buf[4096];
     va_list again;
-    va_copy(again, ap);
+    __builtin_va_copy(again, ap);
     int n = std::vsnprintf(buf, sizeof buf, fmt, ap);
     if (n < 0) n = 0;
     String r;
@@ -46,14 +32,14 @@ String vformat(const char* fmt, va_list ap) {
         std::vsnprintf(r.data(), r.size(), fmt, again);
         r.resize(usize(n));
     }
-    va_end(again);
+    __builtin_va_end(again);
     return r;
 }
 String fmt_printf(const char* fmt, ...) {
     va_list ap;
-    va_start(ap, fmt);
+    __builtin_va_start(ap, fmt);
     String r = vformat(fmt, ap);
-    va_end(ap);
+    __builtin_va_end(ap);
     return r;
 }
 

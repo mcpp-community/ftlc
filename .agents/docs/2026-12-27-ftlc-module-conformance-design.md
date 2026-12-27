@@ -218,8 +218,8 @@ tests/
 | C 标准头 | 1428 处 | 删掉，用 `import std.compat`；宏见下 |
 | 项目宏头 | 755 处 | 多余引用删掉；`X(...)` 清单改成 `.def`，只在展开它的 2–4 个文件里引入 |
 | 系统头 | 22 个文件 | 收进 `ftlc.sys` |
-| 单一使用者的私有头 | `codegen_check.h`、`isa.h`、`win64.h`、`pe.h`、`sha256.h` | 改成分区 |
-| 生成的 `version.h` | 2 处 | 改成生成模块单元或并入分区 |
+| 在模块正文里包含的私有头 | `codegen_check.h`、`isa.h`、`win64.h`、`pe.h`、生成的摘要和版本头 | 保留：它们是所在单元的一部分，不往全局模块加声明（`codegen_check.h` 是类体片段，`win64.h` 依赖单元内部声明） |
+| 全局模块片段里的项目头 | `sha256.h`、`version.h` | 分区 `ftlc.base:sha256`、`ftlc.driver:version` 在模块正文里包含；头文件保留（`mkembed` 共用前者，上游每次发版改写后者） |
 
 宏的替换：
 
@@ -229,11 +229,14 @@ tests/
 | `errno`、`stderr`、`stdout`、`SIG*`、`E*`（约 200 处） | `ftlc.sys` 的函数和常量 |
 | `offsetof`、`va_*` | 编译器内建 |
 | `NULL`、`assert` | `nullptr`、项目检查函数 |
-| `config.h` 派生宏、`sanity.h` 的静态检查 | `-D` 预定义加 `ftlc.base:targets` 常量；检查放进一个单元 |
+| `config.h` 的默认值和派生宏 | 删掉 `config.h`：构建命令用 `-DFTL_ARCH_<架构> -DFTL_OS_<系统>` 指明目标（原生 x86-64 Linux 也要写），缺了由 `support.cpp` 报 `#error`；派生宏在使用处展开 |
+| `sanity.h` 的宿主检查 | 只在 `support.cpp` 里包含一次 |
 
-允许保留的 `#include`：`ftlc.sys`；使用 `setjmp` 的 5 个文件（宏，无法封装）；`.def` 清单。不在范围内：`src/rt`（交付给用户程序的 C/C++ 库，标准要求可 `#include`）和插件接口头。
+全局模块片段里允许保留的 `#include`（由 `tools/check_headers.py` 在 CI 里检查）：`ftlc.sys`；使用 `setjmp` 的单元（宏，无法封装）；`.def` 清单；`support.cpp` 的 `sanity.h`。不在范围内：`src/rt`（交付给用户程序的 C/C++ 库，标准要求可 `#include`）和插件接口头。
 
 **验证必须用 LLVM。** FTLC 目前经 `import std` 带出宏，还会跨单元泄漏声明：把 C 标准头全部删掉，FTLC 也能零错误编过。
+
+内建函数 `_mm_*` 在 Clang 下是内部链接，不能 `export using`，`ftlc.sys:simd` 在 `Ftl` 里提供同名函数。
 
 好处：全局模块里的重复声明减少，隔离时要合并的实体变少。这项工作排在隔离之前。
 

@@ -1,28 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <setjmp.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.lex;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 

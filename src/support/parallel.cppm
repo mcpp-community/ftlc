@@ -3,18 +3,8 @@
 
 module;
 
-#include <climits>
 #include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <setjmp.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 export module ftlc.base:parallel;
 

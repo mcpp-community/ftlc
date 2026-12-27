@@ -1,34 +1,13 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <setjmp.h>
-#include <sys/stat.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 export module ftlc.driver:include_expand;
 
 import std.compat;
 import ftlc.base;
 import ftlc.lex;
 import :include_report;
+import ftlc.sys;
 
 export extern "C++" {
 

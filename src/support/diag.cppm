@@ -3,15 +3,7 @@
 
 module;
 
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "support/diag_macros.h"
-#include "support/sanity.h"
+#include "support/diag_macros.def"
 
 export module ftlc.base:diag;
 

@@ -1,20 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include "config.h"
-#include "support/sanity.h"
-
 export module ftlc.base:targets;
 
 import std.compat;
 import :containers;
+import :limits;
 
 export extern "C++" {
 

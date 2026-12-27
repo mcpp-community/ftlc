@@ -3,35 +3,23 @@
 
 module;
 
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include <signal.h>
-#include <unistd.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
+#include "support/diag_macros.def"
 
 module ftlc.base;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
-#define DIAG_FORMAT_ARGS(msg) va_list ap; va_start(ap, fmt); String msg = vformat(fmt, ap); va_end(ap)
+#define DIAG_FORMAT_ARGS(msg) va_list ap; __builtin_va_start(ap, fmt); String msg = vformat(fmt, ap); __builtin_va_end(ap)
 #define DIAG_ENTRIES(name, P, A)                                                                             \
     void name##_printf(FTL_DIAG_UNPAREN P const char* fmt, ...) {                                            \
         va_list ap;                                                                                          \
-        va_start(ap, fmt);                                                                                   \
+        __builtin_va_start(ap, fmt);                                                                                   \
         Message m{fmt, &ap, {}};                                                                             \
         name##_text(FTL_DIAG_UNPAREN A m);                                                                   \
-        va_end(ap);                                                                                          \
+        __builtin_va_end(ap);                                                                                          \
     }                                                                                                        \
     void name##_fmt(FTL_DIAG_UNPAREN P const char* fmt, InitList<FmtArg> args) {                             \
         name##_text(FTL_DIAG_UNPAREN A Message{fmt, nullptr, args});                                         \
@@ -244,9 +232,9 @@ void drain(bool final) {
 
 void drain_at_exit() { drain(true); }
 
-const int drain_signals[] = {SIGSEGV, SIGBUS, SIGABRT, SIGFPE, SIGILL, SIGINT, SIGTERM, SIGHUP};
+const int drain_signals[] = {Sys::SigSegv, Sys::SigBus, Sys::SigAbrt, Sys::SigFpe, Sys::SigIll, Sys::SigInt, Sys::SigTerm, Sys::SigHup};
 void drain_on_signal(int sig) {
-    for (int s : drain_signals) signal(s, SIG_DFL);
+    for (int s : drain_signals) signal(s, Sys::SigDfl);
 #if !defined(__wasi__)
     alarm(2);
 #endif
@@ -256,7 +244,7 @@ void drain_on_signal(int sig) {
 void drain_at_signal() {
     for (int s : drain_signals) {
         struct sigaction old {};
-        if (sigaction(s, nullptr, &old) == 0 && old.sa_handler == SIG_DFL && !(old.sa_flags & SA_SIGINFO))
+        if (sigaction(s, nullptr, &old) == 0 && Sys::handler(old) == Sys::SigDfl && !(old.sa_flags & Sys::SaSiginfo))
             signal(s, drain_on_signal);
     }
 }

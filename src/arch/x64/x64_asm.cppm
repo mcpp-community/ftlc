@@ -1,20 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 export module ftlc.x64enc:x64_asm;
 
 import std.compat;

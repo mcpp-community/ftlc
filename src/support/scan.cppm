@@ -1,22 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include "support/sanity.h"
-
 export module ftlc.base:scan;
 
 import std.compat;
 import :containers;
+import ftlc.sys;
 
 export extern "C++" {
 
@@ -76,7 +65,7 @@ inline usize count_byte(const char* p, const char* e, char c) {
         __m128i lo = zero, hi = zero;
         for (; p < stop; p += 32) lo = _mm_sub_epi8(lo, hits(p)), hi = _mm_sub_epi8(hi, hits(p + 16));
         __m128i sums = _mm_add_epi64(_mm_sad_epu8(lo, zero), _mm_sad_epu8(hi, zero));
-        n += usize(_mm_cvtsi128_si32(sums)) + usize(_mm_extract_epi16(sums, 4));
+        n += usize(_mm_cvtsi128_si32(sums)) + usize(extract_epi16<4>(sums));
     }
     return n + usize(std::count(p, e, c));
 #else

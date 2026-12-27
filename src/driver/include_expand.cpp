@@ -1,34 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cerrno>
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <dirent.h>
-#if ((defined(__x86_64__)))
-#include <emmintrin.h>
-#endif
-#include <fcntl.h>
-#include <setjmp.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.driver;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -37,7 +13,7 @@ long read_or_fail(int fd, char* to, usize n, const char* path) {
     for (;;) {
         long k = read(fd, to, n);
         if (k >= 0) return k;
-        if (errno != EINTR) Ftl::fatal("cannot read '%s': %s", path, std::strerror(errno));
+        if (Ftl::Sys::error() != Ftl::Sys::EIntr) Ftl::fatal("cannot read '%s': %s", path, std::strerror(Ftl::Sys::error()));
     }
 }
 
@@ -51,14 +27,14 @@ long read_or_fail(int fd, char* to, usize n, const char* path) {
 
 String read_file(const char* path) {
     bool std_in = path[0] == '-' && !path[1];
-    int fd = std_in ? 0 : open(path, O_RDONLY);
-    if (fd < 0) Ftl::fatal("cannot open '%s': %s", path, std::strerror(errno));
+    int fd = std_in ? 0 : open(path, Ftl::Sys::ORdOnly);
+    if (fd < 0) Ftl::fatal("cannot open '%s': %s", path, std::strerror(Ftl::Sys::error()));
     struct stat st;
     bool stat_ok = fstat(fd, &st) == 0;
-    if (!std_in && stat_ok && S_ISDIR(st.st_mode)) Ftl::fatal("'%s' is a directory", path);
+    if (!std_in && stat_ok && Ftl::S_ISDIR(st.st_mode)) Ftl::fatal("'%s' is a directory", path);
     String s;
-    long start = std_in ? lseek(fd, 0, SEEK_CUR) : 0;
-    long size = stat_ok && S_ISREG(st.st_mode) && start >= 0 ? st.st_size - start : -1;
+    long start = std_in ? lseek(fd, 0, Ftl::Sys::SeekCur) : 0;
+    long size = stat_ok && Ftl::S_ISREG(st.st_mode) && start >= 0 ? st.st_size - start : -1;
     usize n = 0;
     if (size > 0) {
         usize want = usize(size);
@@ -77,7 +53,7 @@ String read_file(const char* path) {
                 if (o < e) short_read = true;
             });
             if (!short_read) n = want;
-            lseek(fd, static_cast<off_t>(n), SEEK_SET);
+            lseek(fd, static_cast<off_t>(n), Ftl::Sys::SeekSet);
         }
         for (long k; n < s.size() && (k = read_or_fail(fd, s.data() + n, s.size() - n, path)) > 0;) n += usize(k);
         s.resize(n);
@@ -104,14 +80,14 @@ String read_source(const char* path) {
 }
 
 StringView read_included_file(const char* path, String& owned) {
-    if (int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC); fd >= 0) {
+    if (int fd = open(path, Ftl::Sys::ORdOnly | Ftl::Sys::ONonblock | Ftl::Sys::OCloexec); fd >= 0) {
         struct stat st;
         bool known = fstat(fd, &st) == 0;
-        if (known && !S_ISREG(st.st_mode) && !S_ISCHR(st.st_mode)) {
+        if (known && !Ftl::S_ISREG(st.st_mode) && !Ftl::S_ISCHR(st.st_mode)) {
             close(fd);
             Ftl::fatal("cannot include '%s': not a regular file", path);
         }
-        if (known && S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (1 << 20)) {
+        if (known && Ftl::S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (1 << 20)) {
             usize want = usize(st.st_size), n = 0;
             char* buf = static_cast<char*>(Ftl::arena().alloc(want, 1));
             for (long k; n < want && (k = read(fd, buf + n, want - n)) > 0;) n += usize(k);
@@ -149,7 +125,7 @@ String canonical_path(const String& path) {
 String file_id(const String& path) {
     Ftl::Track::probe(path);
     struct stat st;
-    if (stat(path.c_str(), &st) != 0 || S_ISDIR(st.st_mode)) return "";
+    if (stat(path.c_str(), &st) != 0 || Ftl::S_ISDIR(st.st_mode)) return "";
     return std::to_string(st.st_dev) + ':' + std::to_string(st.st_ino);
 }
 bool file_exists(const String& path) { return !file_id(path).empty(); }

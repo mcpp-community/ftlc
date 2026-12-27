@@ -14,6 +14,7 @@ sources      = [
     "../../src/ftlc.base.cppm",
     "../../src/ftlc.lex.cppm",
     "../../src/targets.cppm",
+    "../../src/ext/sys/*.cppm",
     "../../src/support/*.cppm",
     "../../src/support/*.cpp",
     "../../src/lex/*.cppm",
@@ -23,7 +24,7 @@ sources      = [
     "../../src/tools/mkimage.cpp",
 ]
 include_dirs = ["../../src"]
-cxxflags     = ["-w", "-DFTLC_MKIMAGE"]
+cxxflags     = ["-w", "-DFTLC_MKIMAGE", "-DFTL_ARCH_X64", "-DFTL_OS_LINUX"]
 
 [targets.mkimage]
 kind = "bin"

@@ -1,27 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <fcntl.h>
-#include <setjmp.h>
-#include <unistd.h>
-#include "config.h"
-#include "ir/ops.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.codegen;
 
 import std.compat;
+import ftlc.sys;
 
 #if defined(FTL_ARCH_X64)
 
@@ -8552,7 +8535,7 @@ static CodeRefs memo_refs_mem(const MemoPending& p) {
 
 static String read_memo_file(const String& path) {
     String out;
-    int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    int fd = ::open(path.c_str(), Sys::ORdOnly | Sys::OCloexec);
     if (fd < 0) return out;
     char buf[65536];
     for (isize n; (n = ::read(fd, buf, sizeof buf)) > 0;) out.append(buf, usize(n));

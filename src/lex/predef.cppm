@@ -1,22 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 export module ftlc.lex:predef;
 
 import std.compat;
@@ -349,7 +333,7 @@ __ARM_SIZEOF_MINIMAL_ENUM 4
 __ARM_SIZEOF_WCHAR_T 4
 )";
 inline const char arch_int_macro[] = "__aarch64__";
-#elif defined(FTL_ARCH_WASM)
+#elif defined(FTL_ARCH_WASM32) || defined(FTL_ARCH_WASM64)
 inline const char arch_macros[] = R"(__WCHAR_MAX__ 0x7fffffff
 __WCHAR_MIN__ (-__WCHAR_MAX__ - 1)
 __WCHAR_TYPE__ int

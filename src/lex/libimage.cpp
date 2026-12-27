@@ -3,25 +3,13 @@
 
 module;
 
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
+#include "lex/keywords.def"
 
 module ftlc.lex;
 
 import std.compat;
 import :preprocess;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -161,7 +149,7 @@ struct Reader {
     }
     [[gnu::noinline]] static const u8* token_fields(Token* x, usize n, const u8* kinds, const u8* metas,
                                                     const u8* deltas, u32 line, const u8* escs, const u8* esc_end) {
-        static_assert(sizeof(Token) == 24 && offsetof(Token, line) == 4 && offsetof(Token, col) == 8);
+        static_assert(sizeof(Token) == 24 && __builtin_offsetof(Token, line) == 4 && __builtin_offsetof(Token, col) == 8);
         for (usize i = 0; i < n; ++i, ++x) {
             i8 d = i8(deltas[i]);
             if (d == -128) [[unlikely]] {

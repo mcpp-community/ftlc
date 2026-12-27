@@ -1,28 +1,13 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "ir/ops.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 export module ftlc.codegen:eh;
 
 import std.compat;
 import ftlc.front;
 import :wasm;
 
-#if defined(FTL_ARCH_WASM)
+#if defined(FTL_ARCH_WASM32) || defined(FTL_ARCH_WASM64)
 export extern "C++" {
 
 namespace Ftl::Backend::Wasm::Eh {

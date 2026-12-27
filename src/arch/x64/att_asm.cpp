@@ -1,21 +1,6 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cctype>
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.front;
 
 import std.compat;

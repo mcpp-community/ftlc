@@ -3,18 +3,7 @@
 
 module;
 
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "ir/ops.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
+#include "ir/ops.def"
 
 export module ftlc.ir:ir;
 
@@ -358,7 +347,7 @@ struct alignas(64) Block {
         return k;
     }
 };
-static_assert(offsetof(Block, succs) + sizeof(Block::succs) <= 64, "Block: the walks' fields in line 0");
+static_assert(__builtin_offsetof(Block, succs) + sizeof(Block::succs) <= 64, "Block: the walks' fields in line 0");
 
 struct BodyFreeLists {
     Inst* insts = nullptr;
@@ -614,7 +603,7 @@ inline void touch(Inst* i) {
     if (Block* b = i->block) b->fn->stamp(i);
 }
 template <bool Succs> inline Function* EdgeListT<Succs>::fn() const {
-    constexpr usize at = Succs ? offsetof(Block, succs) : offsetof(Block, preds);
+    constexpr usize at = Succs ? __builtin_offsetof(Block, succs) : __builtin_offsetof(Block, preds);
     return reinterpret_cast<const Block*>(reinterpret_cast<const char*>(this) - at)->fn;
 }
 template <bool Succs> inline void EdgeListT<Succs>::bump() { ++fn()->cfg_epoch; }

@@ -47,7 +47,8 @@ class Side:
 
     def __init__(self, tree: pathlib.Path, modules: bool):
         self.tree = tree
-        self.flags = f"-std=c++23 {'-fmodules ' if modules else ''}-O3 {WARN}"
+        native = "-fmodules -DFTL_ARCH_X64 -DFTL_OS_LINUX " if modules else ""  # upstream takes its target from config.h
+        self.flags = f"-std=c++23 {native}-O3 {WARN}"
         self.lex = "$(tools/sources.sh lex) src/tools/mkimage.cpp" if modules else "src/tools/mkimage.cpp"
         self.image_define = "-DFTLC_MKIMAGE" if modules else ""
         self.sources = "$(tools/sources.sh)" if modules else "src/unity.cpp"

@@ -5,12 +5,13 @@ source, or LLVM through [mcpp](#with-mcpp). From the top directory:
 
 ```sh
 flags="-std=c++23 -fmodules -O3 -Wall -Wextra -Wno-unused-parameter"
+native="-DFTL_ARCH_X64 -DFTL_OS_LINUX"  # the target being built for
 mkdir -p build/gen
 ftlc -std=c++23 -O3 src/tools/mkembed.cpp -o build/mkembed && build/mkembed src build/gen
-ftlc $flags -DFTLC_MKIMAGE -Isrc -Ibuild/gen $(tools/sources.sh lex) src/tools/mkimage.cpp -o build/mkimage
+ftlc $flags $native -DFTLC_MKIMAGE -Isrc -Ibuild/gen $(tools/sources.sh lex) src/tools/mkimage.cpp -o build/mkimage
 build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
 sources="$(tools/sources.sh) build/gen/runtime_embed.cpp build/gen/libimage_embed.cpp"
-ftlc $flags -Isrc -Ibuild/gen $sources -static -o build/stage1
+ftlc $flags $native -Isrc -Ibuild/gen $sources -static -o build/stage1
 ```
 
 `build/stage1` is a working compiler. `tools/sources.sh` lists the translation units: one command compiles them
@@ -23,8 +24,8 @@ for f in src/tools/train/*.c src/tools/train/*.cpp; do for o in -O0 -O3; do n=$(
   (cd build/rtmemo && FTLC_RTMEMO_RECORD="$PWD/$n" FTLC_NOCACHE=1 "$top/build/stage1" $o "$top/$f" -o /dev/null); done; done
 build/mkembed --rtmemo build/rtmemo build/gen
 memo=-DFTLC_RTMEMO_IMAGE=$(sha256sum build/gen/rtmemo.inc | cut -c1-64)
-build/stage1 $flags $memo -Isrc -Ibuild/gen $sources -static -o build/stage2
-build/stage2 $flags $memo -Isrc -Ibuild/gen $sources -static -o build/stage3 && cmp build/stage2 build/stage3
+build/stage1 $flags $native $memo -Isrc -Ibuild/gen $sources -static -o build/stage2
+build/stage2 $flags $native $memo -Isrc -Ibuild/gen $sources -static -o build/stage3 && cmp build/stage2 build/stage3
 ```
 
 `build/stage2` is `ftlc-x64-linux`. Without an `ftlc` that compiles modules, build the first one with mcpp and

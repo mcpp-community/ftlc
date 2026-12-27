@@ -1,34 +1,11 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <time.h>
-#include <signal.h>
-#include <cerrno>
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <dirent.h>
-#include <fcntl.h>
-#include <poll.h>
-#include <setjmp.h>
-#include <sys/stat.h>
-#include <sys/syscall.h>
-#include <sys/wait.h>
-#include <unistd.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 export module ftlc.driver:cache;
 
 import std.compat;
 import ftlc.base;
+import ftlc.sys;
 
 export extern "C++" {
 
@@ -68,10 +45,10 @@ inline Config config(int flag , bool always_dir = false) {
 }
 
 inline bool put_atomic(const String& path, StringView bytes) { return write_file_atomically(path, bytes, true) == 0; }
-inline void touch(const String& path) { utimensat(AT_FDCWD, path.c_str(), nullptr, 0); }
+inline void touch(const String& path) { utimensat(Sys::AtFdcwd, path.c_str(), nullptr, 0); }
 
 inline String tag_path(const Config& c) { return c.dir + "/CACHEDIR.TAG"; }
-inline bool marked(const Config& c) { return access(tag_path(c).c_str(), F_OK) == 0; }
+inline bool marked(const Config& c) { return access(tag_path(c).c_str(), Sys::FOk) == 0; }
 inline void mark(const Config& c) {
     if (marked(c)) return;
     for (usize at = 1; at < c.dir.size(); ++at)
@@ -140,7 +117,7 @@ inline String entry_path(const Config& c, char kind, const Hash128& h) {
 inline String build_id(const Config& c) {
     static String memo;
     if (!memo.empty()) return memo;
-    int fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC);
+    int fd = open("/proc/self/exe", Sys::ORdOnly | Sys::OCloexec);
     struct stat st;
     if (fd < 0) return {};
     if (fstat(fd, &st) != 0) return close(fd), String();
@@ -442,7 +419,7 @@ inline bool record_lock(int fd, short type, bool wait) {
         int pid = 0, pad = 0;
     } fl{type};
     int r;
-    while ((r = fcntl(fd, wait ? 7 : 6 , &fl)) < 0 && wait && errno == EINTR) {}
+    while ((r = fcntl(fd, wait ? 7 : 6 , &fl)) < 0 && wait && Sys::error() == Sys::EIntr) {}
     return r == 0;
 }
 
@@ -455,7 +432,7 @@ inline void stats_totals(const Config& c, u64 (&v)[3]) {
 
 inline void count_outcome(const Config& c, int which ) {
     String path = c.dir + "/stats";
-    int fd = open(path.c_str(), O_RDWR | O_APPEND | O_CREAT | O_CLOEXEC, 0666);
+    int fd = open(path.c_str(), Sys::ORdWr | Sys::OAppend | Sys::OCreat | Sys::OCloexec, 0666);
     if (fd < 0) return;
     record_lock(fd, 0, true);
     if (write(fd, &"hmu"[which], 1) != 1) {}
@@ -504,7 +481,7 @@ inline int stats_or_clear_command(const Config& c, StringView what, StringView u
         return 1;
     }
     if (what == "clear") {
-        if (!marked(c) && access(c.dir.c_str(), F_OK) == 0) {
+        if (!marked(c) && access(c.dir.c_str(), Sys::FOk) == 0) {
             std::fprintf(stderr, "ftlc: error: %s has no CACHEDIR.TAG: not a cache directory ftlc made; nothing removed\n",
                          c.dir.c_str());
             return 1;
@@ -557,7 +534,7 @@ inline pid_t fork_child() {
     Ftl::fatal("not available on Windows yet");
 #else
     pid_t pid = fork();
-    if (pid < 0) Ftl::fatal("cannot run a child process: %s", std::strerror(errno));
+    if (pid < 0) Ftl::fatal("cannot run a child process: %s", std::strerror(Sys::error()));
     return pid;
 #endif
 }
@@ -599,27 +576,27 @@ inline int spawn(
     bool killed = false;
     int ws = 0;
 #if defined(__linux__)
-    if (int pfd = timeout ? int(syscall(SYS_pidfd_open, pid, 0)) : -1; pfd >= 0) {
-        pollfd p{pfd, POLLIN, 0};
-        if (poll(&p, 1, int(timeout * 1000 + 1000)) == 0) killed = kill(pid, SIGKILL) == 0;
+    if (int pfd = timeout ? int(syscall(Sys::SysPidfdOpen, pid, 0)) : -1; pfd >= 0) {
+        pollfd p{pfd, Sys::PollIn, 0};
+        if (poll(&p, 1, int(timeout * 1000 + 1000)) == 0) killed = kill(pid, Sys::SigKill) == 0;
         close(pfd);
     }
 #else
     for (unsigned ms = 0; timeout && ms <= timeout * 1000 + 1000; ms += 5) {
-        if (waitpid(pid, &ws, WNOHANG) == pid) return ws;
+        if (waitpid(pid, &ws, Sys::WNoHang) == pid) return ws;
         usleep(5000);
     }
-    if (timeout) killed = kill(pid, SIGKILL) == 0;
+    if (timeout) killed = kill(pid, Sys::SigKill) == 0;
 #endif
     while (waitpid(pid, &ws, 0) < 0)
-        if (errno != EINTR) return -1;
-    return killed ? SIGALRM : ws;
+        if (Sys::error() != Sys::EIntr) return -1;
+    return killed ? Sys::SigAlrm : ws;
 #endif
 }
 
 inline String read_whole_fd(int fd) {
     String s;
-    lseek(fd, 0, SEEK_SET);
+    lseek(fd, 0, Sys::SeekSet);
     read_fd(fd, s);
     return s;
 }

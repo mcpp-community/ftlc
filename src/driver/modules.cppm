@@ -5,8 +5,6 @@
 // every unit of a program together when it links, so importing a module is parsing its interface
 // unit again, before the importer.
 
-module;
-
 export module ftlc.driver:modules;
 
 import std.compat;

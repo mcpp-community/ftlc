@@ -14,7 +14,7 @@ mkimage = { path = "tools/mkimage", tools = ["mkimage"] }
 # build.mcpp adds the generated sources. Files for other targets are empty when built for this one.
 sources      = ["src/**/*.cpp", "src/**/*.cppm", "!src/tools/**"]
 include_dirs = ["src"]
-cxxflags     = ["-w"]
+cxxflags     = ["-w", "-DFTL_ARCH_X64", "-DFTL_OS_LINUX"]
 
 [targets.ftlc]
 kind = "bin"

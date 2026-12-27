@@ -1,25 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
-#include "config.h"
-#include "ir/ops.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.ir;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -827,7 +812,7 @@ static u64 facts_key(const Function& f) {
     return h.finish().lo;
 }
 
-static_assert(offsetof(Inst, id) + sizeof(Inst::id) == 16, "an instruction's small fields and id: two words");
+static_assert(__builtin_offsetof(Inst, id) + sizeof(Inst::id) == 16, "an instruction's small fields and id: two words");
 static u64 inst_word(const Inst* i, int k) {
     u64 w;
     std::memcpy(&w, reinterpret_cast<const char*>(i) + 8 * k, 8);

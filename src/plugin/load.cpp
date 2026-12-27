@@ -1,33 +1,10 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-module;
-
-#include <cerrno>
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <dirent.h>
-#include <fcntl.h>
-#include <setjmp.h>
-#include <sys/stat.h>
-#include <unistd.h>
-#include "config.h"
-#include "front/saved_state.h"
-#include "ir/ops.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
-
 module ftlc.front;
 
 import std.compat;
+import ftlc.sys;
 
 extern "C++" {
 
@@ -168,15 +145,15 @@ struct LoadFile {
 bool load_file_exists(const String& p) {
     Track::probe(p);
     struct stat st;
-    return ::stat(p.c_str(), &st) == 0 || (errno != ENOENT && errno != ENOTDIR);
+    return ::stat(p.c_str(), &st) == 0 || (Sys::error() != Sys::ENoEnt && Sys::error() != Sys::ENotDir);
 }
 
 constexpr usize load_max_bytes = usize{1} << 31;
 
 const char* load_errno(int e) {
-    if (e == ELOOP) return "too many levels of symbolic links";
-    if (e == EACCES) return "permission denied";
-    if (e == ENOENT) return "no such file";
+    if (e == Sys::ELoop) return "too many levels of symbolic links";
+    if (e == Sys::EAcces) return "permission denied";
+    if (e == Sys::ENoEnt) return "no such file";
     return std::strerror(e);
 }
 const char* read_load_file(const String& path, String& out) {
@@ -184,10 +161,10 @@ const char* read_load_file(const String& path, String& out) {
     struct stat st;
     const char* why = nullptr;
     int fd = -1;
-    if (::stat(path.c_str(), &st) != 0) why = load_errno(errno);
-    else if (S_ISREG(st.st_mode) && (fd = ::open(path.c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC)) < 0)
-        why = load_errno(errno);
-    else if (fd >= 0 && ::fstat(fd, &st) != 0) why = load_errno(errno);
+    if (::stat(path.c_str(), &st) != 0) why = load_errno(Sys::error());
+    else if (S_ISREG(st.st_mode) && (fd = ::open(path.c_str(), Sys::ORdOnly | Sys::ONonblock | Sys::OCloexec)) < 0)
+        why = load_errno(Sys::error());
+    else if (fd >= 0 && ::fstat(fd, &st) != 0) why = load_errno(Sys::error());
     if (why) return why;
     if (S_ISDIR(st.st_mode)) why = "it is a directory";
     else if (S_ISFIFO(st.st_mode)) why = "it is a FIFO (named pipe), not a regular file";
@@ -207,8 +184,8 @@ const char* read_load_file(const String& path, String& out) {
                 out.resize(min(n * 2, load_max_bytes + 1));
             }
             ssize_t k = ::read(fd, out.data() + n, out.size() - n);
-            if (k < 0 && errno == EINTR) continue;
-            if (k < 0) why = load_errno(errno);
+            if (k < 0 && Sys::error() == Sys::EIntr) continue;
+            if (k < 0) why = load_errno(Sys::error());
             if (k <= 0) break;
             n += usize(k);
         }
@@ -425,9 +402,9 @@ struct Loader {
     }
     [[noreturn]] __attribute__((format(printf, 3, 4))) void fail(u32 off, const char* fmt, ...) const {
         va_list ap;
-        va_start(ap, fmt);
+        __builtin_va_start(ap, fmt);
         String buf = vformat(fmt, ap);
-        va_end(ap);
+        __builtin_va_end(ap);
         String msg = path.empty() && root.empty() ? buf : "in " + path_text() + column_note() + ": " + buf;
         fail_at(off, msg);
     }
