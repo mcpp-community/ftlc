@@ -155,10 +155,9 @@ bool merge_constant_stores(Function& f, bool* fresh_loads) {
                 continue;
             }
             default:
-#define FTL_BARRIER(b) \
-    (b(Op::Call) | b(Op::Syscall) | b(Op::MemCopy) | b(Op::VMem) | b(Op::VOp) | b(Op::Br) | b(Op::CondBr) | b(Op::Ret))
-                if (gbase && op_in(i->op, FTL_BARRIER(op_bit_lo), FTL_BARRIER(op_bit_hi))) flush(b);
-#undef FTL_BARRIER
+                static constexpr OpSet barrier_ops{
+                    Op::Call, Op::Syscall, Op::MemCopy, Op::VMem, Op::VOp, Op::Br, Op::CondBr, Op::Ret};
+                if (gbase && barrier_ops.has(i->op)) flush(b);
                 continue;
             }
         }

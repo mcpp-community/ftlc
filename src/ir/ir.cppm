@@ -68,27 +68,29 @@ constexpr u64 op_bit_hi(Op o) { return u32(o) >= 64 ? u64{1} << (u32(o) - 64) : 
     return (k < 64 ? lo : hi) >> (k & 63) & 1;
 }
 static_assert(u32(Op::Unreachable) < 128, "op_in: two 64-bit words");
+// A set of operations, tested in constant time.
+struct OpSet {
+    u64 lo, hi;
+    template <class... Ops>
+    constexpr OpSet(Ops... ops) : lo((op_bit_lo(ops) | ...)), hi((op_bit_hi(ops) | ...)) {}
+    [[nodiscard, gnu::always_inline]] bool has(Op op) const { return op_in(op, lo, hi); }
+};
 [[nodiscard]] inline bool is_int_alu(Op op) {
-#define FTL_ALU(b) \
-    (b(Op::Add) | b(Op::Sub) | b(Op::And) | b(Op::Or) | b(Op::Xor) | b(Op::Shl) | b(Op::Shr) | b(Op::Sar) \
-     | b(Op::Neg) | b(Op::Not) | b(Op::SExt) | b(Op::ZExt) | b(Op::Trunc) | b(Op::SExt8) | b(Op::ZExt8) \
-     | b(Op::SExt16) | b(Op::ZExt16))
-    return is_int_compare(op) || op_in(op, FTL_ALU(op_bit_lo), FTL_ALU(op_bit_hi));
-#undef FTL_ALU
+    static constexpr OpSet alu_ops{
+        Op::Add, Op::Sub, Op::And, Op::Or, Op::Xor, Op::Shl, Op::Shr, Op::Sar, Op::Neg, Op::Not, Op::SExt, Op::ZExt,
+        Op::Trunc, Op::SExt8, Op::ZExt8, Op::SExt16, Op::ZExt16};
+    return is_int_compare(op) || alu_ops.has(op);
 }
 [[nodiscard]] inline bool is_commutative(Op op) {
-#define FTL_COMM(b) \
-    (b(Op::Add) | b(Op::Mul) | b(Op::And) | b(Op::Or) | b(Op::Xor) | b(Op::Eq) | b(Op::Ne) | b(Op::FAdd) \
-     | b(Op::FMul) | b(Op::FEq) | b(Op::FNe))
-    return op_in(op, FTL_COMM(op_bit_lo), FTL_COMM(op_bit_hi));
-#undef FTL_COMM
+    static constexpr OpSet comm_ops{
+        Op::Add, Op::Mul, Op::And, Op::Or, Op::Xor, Op::Eq, Op::Ne, Op::FAdd, Op::FMul, Op::FEq, Op::FNe};
+    return comm_ops.has(op);
 }
 [[nodiscard]] inline bool has_side_effects(Op op) {
-#define FTL_SIDE(b) \
-    (b(Op::Store) | b(Op::Call) | b(Op::Syscall) | b(Op::MemCopy) | b(Op::VMem) | b(Op::Br) \
-     | b(Op::CondBr) | b(Op::Switch) | b(Op::Ret) | b(Op::Unreachable))
-    return op_in(op, FTL_SIDE(op_bit_lo), FTL_SIDE(op_bit_hi));
-#undef FTL_SIDE
+    static constexpr OpSet side_ops{
+        Op::Store, Op::Call, Op::Syscall, Op::MemCopy, Op::VMem, Op::Br, Op::CondBr, Op::Switch, Op::Ret,
+        Op::Unreachable};
+    return side_ops.has(op);
 }
 
 struct Block;
