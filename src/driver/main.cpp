@@ -78,8 +78,15 @@ String make_quote(StringView s) {
 }
 String (*plan_find)(void*, u32, StringView, bool) = nullptr;
 Vec<String> embed_deps;
+Vec<String> embed_dirs;
 String find_noting_embeds(void* plan, u32 file, StringView name, bool angled) {
     String path = plan_find(plan, file, name, angled);
+    if (path.empty() && !name.starts_with("/"))
+        for (const String& d : embed_dirs)
+            if (struct stat st; stat((d + "/" + String(name)).c_str(), &st) == 0 && !S_ISDIR(st.st_mode)) {
+                path = d + "/" + String(name);
+                break;
+            }
     if (!path.empty()) embed_deps.push_back(path);
     return path;
 }
@@ -785,7 +792,8 @@ bool takes_value(StringView a) {
     return a == "-o" || a == "-x" || a == "-I" || a == "-j" || a == "-l" || a == "-L" || a == "-MF" || a == "-MT" || a == "-MQ"
         || a == "-isystem" || a == "-iquote" || a == "-idirafter" || a == "-D" || a == "-U" || a == "-include"
         || a == "--color" || a == "--colour" || a == "-Xlinker" || a == "-Xassembler" || a == "--param"
-        || a == "--pgo-train" || (Ftl::target_os_macos && (a == "-arch" || a == "-isysroot"));
+        || a == "--pgo-train" || a == "--embed-directory"
+        || (Ftl::target_os_macos && (a == "-arch" || a == "-isysroot"));
 }
 
 int asm_extension(StringView path) {
@@ -1027,7 +1035,10 @@ Options parse_args(int argc, char** argv) {
                  && a != "-gpubnames")
             o.link.debug = a != "-g0";
         else if (a.starts_with("-mtls-dialect=") || a == "-momit-leaf-frame-pointer"
-                 || a == "-mno-omit-leaf-frame-pointer")
+                 || a == "-mno-omit-leaf-frame-pointer"
+                 || (Ftl::target_is_x64 && (a == "-mavx256-split-unaligned-load" || a == "-mavx256-split-unaligned-store"
+                                            || a == "-mno-avx256-split-unaligned-load"
+                                            || a == "-mno-avx256-split-unaligned-store")))
             continue;
         else if (a == "-pie" || a == "-static-pie")
             note_no_effect(a + " has no effect: FTLC's executables load at a fixed address");
@@ -1045,7 +1056,11 @@ Options parse_args(int argc, char** argv) {
         } else if (a == "--emit-ir") o.emit_ir = true;
         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
-        else if (a.starts_with("-D") || a.starts_with("-U")) {
+        else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
+                 || (a == "--embed-directory" && i + 1 < argc)) {
+            String d = a.find('=') != String::npos ? a.substr(a.find('=') + 1) : String(argv[++i]);
+            if (!d.empty() && !contains(embed_dirs, canonical_path(d))) embed_dirs.push_back(canonical_path(d));
+        } else if (a.starts_with("-D") || a.starts_with("-U")) {
             String d = a.size() > 2 ? a.substr(2) : (i + 1 < argc ? argv[++i] : "");
             if (d.empty()) option_error("'%s': missing macro name", a.c_str());
             {
@@ -1172,7 +1187,7 @@ Options parse_args(int argc, char** argv) {
                        a.c_str());
         else if (a == "-m32" || a == "-mx32" || a == "-m16")
             option_error("'%s': this ftlc writes %d-bit programs only", a.c_str(), Ftl::arch_info.ptr_size * 8);
-        else if (a == "-nostdlib" || a == "-nodefaultlibs" || a == "-nostartfiles")
+        else if (a == "-nostdlib" || a == "-nostdlib++" || a == "-nodefaultlibs" || a == "-nostartfiles")
             option_error("'%s': FTLC does not support it: every program gets FTLC's own C and C++ runtime",
                        a.c_str());
         else if (a[0] == '-' && a.size() > 1) {
@@ -2024,6 +2039,7 @@ String serialize_unit(const Unit& u) {
                                   + (Ftl::sanitize.trap ? "1" : "0") + (Ftl::sanitize.cxx20_shift ? "1" : "0"));
     for (const String& d : u.include_dirs) put_field(out, "incdir", d);
     for (const String& d : u.after_dirs) put_field(out, "afterdir", d);
+    for (const String& d : embed_dirs) put_field(out, "embeddir", d);
     put_field(out, "mode", std::to_string(u.c_stdc_version) + " " + (u.c_before_c23 ? "1" : "0") + (u.gnu89_inline ? "1" : "0")
                                + std::to_string(u.x87_long_double) + (u.zmm ? "1" : "0"));
     for (const auto& [from, to] : u.macro_prefix_map) put_field(out, "pmfrom", from), put_field(out, "pmto", to);
@@ -2068,6 +2084,9 @@ bool deserialize_unit(StringView in, Unit& u) {
             if (*end == ' ' && end[1]) Ftl::sanitize.trap |= end[1] == '1', Ftl::sanitize.cxx20_shift |= end[2] == '1';
         }
         else if (key == "incdir") u.include_dirs.push_back(std::move(v));
+        else if (key == "embeddir") {
+            if (!contains(embed_dirs, v)) embed_dirs.push_back(std::move(v));
+        }
         else if (key == "mode") {
             char* end = nullptr;
             u.c_stdc_version = std::strtoll(v.c_str(), &end, 10);
@@ -3110,7 +3129,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     lex_options.files = !plan.first_line.empty() ? &plan : nullptr;
     lex_options.defer_macros = deferred ? StringView(all_intrinsic_macros()) : StringView();
-    if ((opt.deps || object) && lex_options.files) plan_find = exchange(plan.find, &find_noting_embeds);
+    if ((opt.deps || object || !embed_dirs.empty()) && lex_options.files)
+        plan_find = exchange(plan.find, &find_noting_embeds);
     if (lex_options.files) diag_set_end_lines(&plan.end_lines);
     struct LineMarks {
         explicit LineMarks(const Vec<Ftl::LineMark>* m) { Ftl::diag_set_line_marks(m); }
@@ -3372,7 +3392,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (inline_notes) report_inline_notes(prog, IR::take_inline_notes());
     for (const IR::Function* f : mod.funcs)
         if (u64 at = f->asm_impossible_at)
-            error(SrcLoc{u32(at >> 24), u32(at & 0xffffff)}, "impossible constraint in 'asm'");
+            error(SrcLoc{u32(at >> 24), u32(at & 0xffffff)}, "{}", asm_invalid_message(at));
     if (diag_errors()) diag_finish();
     if (!undefined_uses.empty()) {
         erase_if(undefined_uses, [](const IR::UndefinedUse& u) { return !u.irf->undefined_called; });

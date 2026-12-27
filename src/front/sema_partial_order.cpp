@@ -100,7 +100,7 @@ struct PartialOrder {
     }
 };
 
-int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize drop_b) {
+int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize drop_b, usize args_a, usize args_b) {
     auto tmpl_of = [&](const Func* f) -> TemplateDef* {
         if (f->inst_of) return f->inst_of;
         if (f->cls && f->cls->is_struct())
@@ -112,8 +112,9 @@ int Parser::more_specialized(const Func* a, const Func* b, usize drop_a, usize d
     if (!ta || !tb || (has_this(a) != has_this(b) && !static_member(a) && !static_member(b))) return 0;
     if (conversion_fn(a) && conversion_fn(b)) return conversion_more_specialized(ta, tb);
     if (a->ty->params.size() < a->hidden + drop_a || b->ty->params.size() < b->hidden + drop_b) return 0;
-    return more_specialized(ta, tb, a->ty->params.size() - a->hidden - drop_a, b->ty->params.size() - b->hidden - drop_b,
-                            drop_a, drop_b);
+    usize na = a->ty->params.size() - a->hidden - drop_a, nb = b->ty->params.size() - b->hidden - drop_b;
+    if (args_a >= drop_a && args_b >= drop_b) na = min(na, args_a - drop_a), nb = min(nb, args_b - drop_b);
+    return more_specialized(ta, tb, na, nb, drop_a, drop_b);
 }
 int Parser::conversion_more_specialized(TemplateDef* ta, TemplateDef* tb) {
     if (ta == tb || !ta->pattern || !tb->pattern) return 0;

@@ -50,6 +50,8 @@ void report_unused_functions(const Program& prog, const UnorderedSet<const Func*
 void report_inline_notes(const Program& prog, Vec<IR::InlineNote> notes);
 
 void set_target_vector_bytes(int bytes);
+// The message for an inline assembly statement that code generation found invalid at `at`.
+const char* asm_invalid_message(u64 at);
 extern int target_vector_bytes;
 extern u64 target_isa_bits;
 inline constexpr u64 isa_lowered = u64{1} << 63;

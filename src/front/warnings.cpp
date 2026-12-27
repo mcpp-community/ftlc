@@ -1045,6 +1045,13 @@ int first_use(const Expr* e, const Var* v, const Expr** read) {
             const Vec<Expr*>& as = e->cargs();
             for (usize i = 0; i < as.size(); ++i) {
                 bool ref = !ps || (i < ps->size() && (*ps)[i]->kind == TypeKind::Ref);
+                const Expr* x = as[i];
+                if (ref && x->kind == ExprKind::Comma && x->a && x->a->kind == ExprKind::Call && x->b
+                    && x->b->kind == ExprKind::AddrOf && x->b->a && x->b->a->kind == ExprKind::Var
+                    && x->b->a->var->is_temp && x->b->a->var != v) {
+                    if (int r = first_use(x->a, v, read)) return r;
+                    continue;
+                }
                 if (ref && expr_mentions(as[i], v)) return UseUnsure;
                 if (int r = first_use(as[i], v, read)) return r;
             }

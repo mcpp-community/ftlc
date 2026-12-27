@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 
-BASELINE = "9100b97"  # ftlc 0.4.25, as imported from upstream
+BASELINE = "1786465"  # ftlc 0.4.28, as imported from upstream
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 FLAGS = ["-std=c++23", "-O3", "-Wall", "-Wextra", "-Wno-unused-parameter"]
 ENV = dict(os.environ, FTLC_NOCACHE="1")

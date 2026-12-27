@@ -3140,23 +3140,25 @@ Expr* Parser::c_atomic(StringView name, SrcLoc loc) {
             e = comma(e, rt_call(HookId::rt_atomic_unlock, {cast(var_ref(pv, loc), ptr(void_type))}, loc));
             return result ? comma(e, result) : cast(e, void_type);
         };
+        auto plain = [&] { return deref(cast(var_ref(pv, loc), ptr(t)), loc); };
+        Override no_relock(atomic_copy_off_, true);
         if (kind == Load && by_ptr) {
             Expr* to = first(rvalue(arg_at(a, 1)));
-            return locked(assign(deref(to, loc), obj()), nullptr);
+            return locked(assign(deref(to, loc), plain()), nullptr);
         }
         if (kind == Load) {
             Var* o = new_temp(t, loc);
-            return locked(assign(var_ref(o, loc), obj()), var_ref(o, loc));
+            return locked(assign(var_ref(o, loc), plain()), var_ref(o, loc));
         }
         if (kind == Store) {
             Expr* v = first(val(1));
-            return locked(assign(obj(), v), nullptr);
+            return locked(assign(plain(), v), nullptr);
         }
         if (kind == Exchange) {
             Expr* v = first(val(1));
             Expr* to = by_ptr ? first(rvalue(arg_at(a, 2))) : nullptr;
             Var* o = new_temp(t, loc);
-            Expr* b = comma(assign(var_ref(o, loc), obj()), assign(obj(), v));
+            Expr* b = comma(assign(var_ref(o, loc), plain()), assign(plain(), v));
             if (!by_ptr) return locked(b, var_ref(o, loc));
             b = comma(b, assign(deref(to, loc), var_ref(o, loc)));
             return locked(b, nullptr);
@@ -4580,9 +4582,13 @@ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
         bool ccq = ct->const_pointee || (obj && obj->kind == ExprKind::Var && obj->var->is_const && obj->ty->kind != TypeKind::Array);
         Parser* me = this;
         auto c_match = [&](this auto& self, Type* a, Type* b, bool top) -> bool {
-            if (a->kind != TypeKind::Ptr && a->kind != TypeKind::Array) return !top || same_type(a, b);
+            if (a->kind != TypeKind::Ptr && a->kind != TypeKind::Array) {
+                Type *ua = Types::unqual(a), *ub = Types::unqual(b);
+                return (!top || same_type(a, b)) && (ua == ub || !me->c_enum(ua) || !me->c_enum(ub));
+            }
             if (a->kind != b->kind || a->nullp != b->nullp
-                || (a->kind == TypeKind::Ptr && a->const_pointee != (top ? ccq : b->const_pointee)) || a->base->vol != b->base->vol)
+                || (a->kind == TypeKind::Ptr && a->const_pointee != (top ? ccq : b->const_pointee)) || a->base->vol != b->base->vol
+                || a->base->atomic != b->base->atomic)
                 return false;
             return self(a->base, b->base, false) && (same_type(a, b) || me->c_types_compatible(a, b));
         };

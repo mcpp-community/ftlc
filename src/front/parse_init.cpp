@@ -60,7 +60,7 @@ Expr* Parser::as_wide_string_var(Expr* e) const {
 
 void Parser::complete_static_array(Var* g, Expr*& init) {
     Type* t = complete_array(g->ty, init);
-    if (t != g->ty && t->size > g->ty->size) {
+    if (t != g->ty && (t->size > g->ty->size || (g->ty->count < 0 && t->count >= 0))) {
         g->ty = t;
         g->data.resize(t->size, 0);
     }
@@ -267,9 +267,11 @@ Expr* Parser::designated_element() {
         expect(Tok::RBrack);
     }
     if (is(Tok::Dot) || is(Tok::LBrack)) d->a = designated_element();
-    else if ((cxx() && field && is(Tok::LBrace)) || (idx && !is(Tok::Assign)))
+    else if ((cxx() && field && is(Tok::LBrace)) || (idx && !is(Tok::Assign))) {
+        bool brace = cxx() && field && is(Tok::LBrace);
         d->a = initializer();
-    else {
+        if (brace && d->a->kind == ExprKind::InitList) d->a->bit_offset = 1;
+    } else {
         expect(Tok::Assign);
         d->a = initializer();
     }
@@ -514,7 +516,9 @@ void Parser::apply_desig(Type* ty, Expr* r, Expr* d, Vec<Expr*>* L, usize* li) {
         Expr* top = (*L)[*li];
         (*L)[*li] = d->a;
         usize before = *li;
-        Expr* sub = mk(ExprKind::InitList, st, d->loc);
+        Expr* old = !cxx() && i < r->args().size() ? r->args()[i] : nullptr;
+        bool keep = old && old->kind == ExprKind::InitList && old->ty != void_type;
+        Expr* sub = keep ? old : mk(ExprKind::InitList, st, d->loc);
         fill_aggregate(st, sub, *L, *li, false);
         (*L)[before] = top;
         if (*li == before) fatal(d->a->loc, "too many initializers");

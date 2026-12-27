@@ -1084,9 +1084,9 @@ const Entry* Parser::base_class_name(u32 sym) const {
         }
         return nullptr;
     };
-    for (Type* c : {cur_class_, body_class_})
-        if (TemplateDef* td = c && c->is_struct() ? in_bases(in_bases, c, true, 0) : nullptr)
-            return injected_entry(td, EntryKind::Template);
+    for (Type* c0 : {cur_class_, body_class_})
+        for (Type* c = c0; c && c->is_struct() && c->sd; c = c->sd->outer)
+            if (TemplateDef* td = in_bases(in_bases, c, true, 0)) return injected_entry(td, EntryKind::Template);
     return nullptr;
 }
 

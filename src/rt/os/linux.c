@@ -154,8 +154,8 @@ int sched_getcpu(void) {
 int mlock(const void* a, unsigned long n) { return __ftl_sysret(__builtin_syscall(__FTL_NR_mlock, (long)a, (long)n)); }
 int munlock(const void* a, unsigned long n) { return __ftl_sysret(__builtin_syscall(__FTL_NR_munlock, (long)a, (long)n)); }
 #if defined(__aarch64__) && defined(__linux__)
-int getpagesize(void);
-#define __FTL_PAGE ((unsigned long)getpagesize())
+int __ftl_page_size(void);
+#define __FTL_PAGE ((unsigned long)__ftl_page_size())
 #else
 #define __FTL_PAGE 4096UL
 #endif
@@ -663,6 +663,7 @@ int prctl(int option, ...) {
 }
 #endif
 int sigaltstack(const struct stack_t* ss, struct stack_t* old) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_sigaltstack, (long)ss, (long)old)); }
+int personality(unsigned long persona) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_personality, (long)persona)); }
 int memfd_create(const char* name, unsigned flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_memfd_create, (long)name, flags)); }
 int inotify_init(void) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_inotify_init1, 0)); }
 int inotify_init1(int flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_inotify_init1, flags)); }
@@ -678,6 +679,42 @@ struct tms { clock_t tms_utime, tms_stime, tms_cutime, tms_cstime; };
 struct landlock_ruleset_attr { unsigned long long handled_access_fs, handled_access_net, scoped; };
 struct landlock_path_beneath_attr { __ftl_packed unsigned long long allowed_access; int parent_fd; };
 struct landlock_net_port_attr { unsigned long long allowed_access, port; };
+typedef unsigned char __u8;
+typedef unsigned short __u16;
+typedef unsigned int __u32;
+typedef unsigned long long __u64;
+typedef int __s32;
+typedef long long __s64;
+struct perf_event_attr {
+  __u32 type;
+  __u32 size;
+  __u64 config;
+  union { __u64 sample_period; __u64 sample_freq; };
+  __u64 sample_type;
+  __u64 read_format;
+  __u64 disabled : 1, inherit : 1, pinned : 1, exclusive : 1, exclude_user : 1, exclude_kernel : 1, exclude_hv : 1,
+      exclude_idle : 1, mmap : 1, comm : 1, freq : 1, inherit_stat : 1, enable_on_exec : 1, task : 1, watermark : 1,
+      precise_ip : 2, mmap_data : 1, sample_id_all : 1, exclude_host : 1, exclude_guest : 1,
+      exclude_callchain_kernel : 1, exclude_callchain_user : 1, mmap2 : 1, comm_exec : 1, use_clockid : 1,
+      context_switch : 1, write_backward : 1, namespaces : 1, ksymbol : 1, bpf_event : 1, aux_output : 1, cgroup : 1,
+      text_poke : 1, build_id : 1, inherit_thread : 1, remove_on_exec : 1, sigtrap : 1, __reserved_1 : 26;
+  union { __u32 wakeup_events; __u32 wakeup_watermark; };
+  __u32 bp_type;
+  union { __u64 bp_addr; __u64 kprobe_func; __u64 uprobe_path; __u64 config1; };
+  union { __u64 bp_len; __u64 kprobe_addr; __u64 probe_offset; __u64 config2; };
+  __u64 branch_sample_type;
+  __u64 sample_regs_user;
+  __u32 sample_stack_user;
+  __s32 clockid;
+  __u64 sample_regs_intr;
+  __u32 aux_watermark;
+  __u16 sample_max_stack;
+  __u16 __reserved_2;
+  __u32 aux_sample_size;
+  __u32 __reserved_3;
+  __u64 sig_data;
+  __u64 config3;
+};
 clock_t times(struct tms* t) { return __ftl_sysret(__builtin_syscall(__FTL_NR_times, (long)t)); }
 long tee(int in, int out, unsigned long len, unsigned flags) {
   return __ftl_sysret(__builtin_syscall(__FTL_NR_tee, in, out, (long)len, (long)flags));

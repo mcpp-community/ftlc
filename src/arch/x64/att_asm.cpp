@@ -105,13 +105,16 @@ constexpr Fixed fixed_ops[] = {
     {"fincstp", "\xD9\xF7"}, {"fprem", "\xD9\xF8"}, {"fyl2xp1", "\xD9\xF9"}, {"fsqrt", "\xD9\xFA"},
     {"fsincos", "\xD9\xFB"}, {"frndint", "\xD9\xFC"}, {"fscale", "\xD9\xFD"}, {"fsin", "\xD9\xFE"},
     {"fcos", "\xD9\xFF"}, {"fnop", "\xD9\xD0"}, {"fcompp", "\xDE\xD9"}, {"fucompp", "\xDA\xE9"},
+    {"cli", "\xFA"}, {"sti", "\xFB"}, {"swapgs", "\x0F\x01\xF8"}, {"wrmsr", "\x0F\x30"}, {"rdmsr", "\x0F\x32"},
+    {"rdpmc", "\x0F\x33"}, {"invd", "\x0F\x08"}, {"wbinvd", "\x0F\x09"}, {"clts", "\x0F\x06"}, {"iretq", "\x48\xCF"},
 };
 
 struct ExtOp {
     StringView name;
-    const char* opcode;
+    StringView opcode;
     u8 prefix, ext, flags;
 };
+constexpr StringView op_0f00("\x0F\x00", 2);
 constexpr ExtOp ext_ops[] = {
     {"fxsave", "\x0F\xAE", 0, 0, 1}, {"fxrstor", "\x0F\xAE", 0, 1, 1}, {"ldmxcsr", "\x0F\xAE", 0, 2, 1},
     {"stmxcsr", "\x0F\xAE", 0, 3, 1}, {"xsave", "\x0F\xAE", 0, 4, 1}, {"xrstor", "\x0F\xAE", 0, 5, 1},
@@ -132,6 +135,10 @@ constexpr ExtOp ext_ops[] = {
     {"rdsspq", "\x0F\x1E", 0xF3, 1, 2}, {"rdsspd", "\x0F\x1E", 0xF3, 1, 2}, {"incsspq", "\x0F\xAE", 0xF3, 5, 2},
     {"incsspd", "\x0F\xAE", 0xF3, 5, 2}, {"rstorssp", "\x0F\x01", 0xF3, 5, 1}, {"clrssbsy", "\x0F\xAE", 0xF3, 6, 1},
     {"senduipi", "\x0F\xC7", 0xF3, 6, 10},
+    {"lgdt", "\x0F\x01", 0, 2, 1}, {"lidt", "\x0F\x01", 0, 3, 1}, {"sgdt", "\x0F\x01", 0, 0, 1},
+    {"sidt", "\x0F\x01", 0, 1, 1}, {"invlpg", "\x0F\x01", 0, 7, 1}, {"ltr", op_0f00, 0, 3, 8},
+    {"lldt", op_0f00, 0, 2, 8}, {"str", op_0f00, 0, 1, 8}, {"sldt", op_0f00, 0, 0, 8}, {"lmsw", "\x0F\x01", 0, 6, 8},
+    {"smsw", "\x0F\x01", 0, 4, 8},
 };
 
 struct RegOp {
@@ -716,6 +723,7 @@ struct Assembler {
             in.remove_prefix(comma + 1);
             ++part;
         }
+        if (o.rip && part) fail("a rip-relative address cannot have an index register");
         if (o.index == 4 && !o.cls) fail("rsp cannot be an index register");
         return o;
     }

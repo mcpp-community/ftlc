@@ -1051,11 +1051,13 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
             Func* named = fn ? fn
                 : e->kind == ExprKind::Int ? func_of_id(e->ival) : nullptr;
             fp_to_data_ |= t.empty() && named;
-            if ((fn || (e->kind == ExprKind::Int && e->ival > 0)) && !t.empty() && !ft->noproto && !to->base->noproto
+            bool value = !named && e->kind != ExprKind::Int && e->ty->kind == TypeKind::Ptr;
+            if ((fn || (e->kind == ExprKind::Int && e->ival > 0) || value) && !t.empty() && !ft->noproto
+                && !to->base->noproto
                 && !(fn && (fn->next_overload || (fn->cls && !fn->is_static))) && warn_on(Warn::FunctionPointerCast)
                 && !fp_served(ft, to->base)
                 && !(to->base->base == void_type && to->base->params.empty() && !to->base->variadic))
-                fp_cast_sites_.push_back({e->loc, fn, to->base, e->ival});
+                fp_cast_sites_.push_back({e->loc, fn, to->base, value ? 0 : e->ival, value ? ft : nullptr});
             if (named) fp_cast_fns_[named].insert(std::move(t));
             else {
                 if (t.empty() && to->kind == TypeKind::Ptr) fp_vals_to_data_.insert(k);
@@ -1206,9 +1208,10 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
     if (cxx() && to->is_string() && e->ty->kind == TypeKind::Ptr
         && e->ty->base->kind == TypeKind::Char)
         return assign(var_ref(owned_temp(string_type, e->loc), e->loc), e);
-    if (e->ty->kind == TypeKind::Ptr && to->kind == TypeKind::Ptr && e->ty->base->is_struct()
-        && to->base->is_class() && is_base_of(to->base, e->ty->base, nullptr)) {
-        check_base_access(to->base, e->ty->base, e->loc);
+    if (u32 lib_off = 0; e->ty->kind == TypeKind::Ptr && to->kind == TypeKind::Ptr && e->ty->base->is_struct()
+        && (to->base->is_class() ? is_base_of(to->base, e->ty->base, nullptr)
+                                 : lib_base_of(to->base, e->ty->base, &lib_off))) {
+        if (to->base->is_class()) check_base_access(to->base, e->ty->base, e->loc);
         Expr* r = upcast(e, to->base);
         return same_type(r->ty, to) ? r : un(ExprKind::Cast, to, r);
     }
@@ -1296,6 +1299,7 @@ Type* Parser::operand_type(Expr* e) {
         m = m->a;
     if (m->kind != ExprKind::Member || !m->bit_width || !t->is_integer() || t->kind == TypeKind::Bool) return t;
     if (cxx() && t->is_enum) return t;
+    if (t->bitw && !cxx()) return t;
     if (m->bit_width < 32) return int_type;
     if (m->bit_width == 32 && t->size > 4) return t->is_unsigned() ? uint_type : int_type;
     return t;
@@ -1331,6 +1335,10 @@ bool Parser::lvalue_operand(const Expr* e) {
 Expr* Parser::convert_arg(Expr* e, Type* to) {
     if (comma_func_ref(e)) [[unlikely]]
         return comma(e->a, convert_arg(e->b, to));
+    if (e->ty->atomic && e->ty->is_struct() && !cxx() && fn_) [[unlikely]] {
+        Var* v = new_temp(unqualified_type(e->ty, true), e->loc);
+        if (Expr* c = atomic_struct_copy(var_ref(v, e->loc), e)) e = comma(c, var_ref(v, e->loc));
+    }
     if (sfinae_ && fp_down(e->ty, unref(to))) return sfinae_fails(), e;
     if (Type* pt = unref(to); (is_sf(pt) || is_sf(e->ty)) && !same_sf(pt, e->ty)) {
         bool by_value = to->kind != TypeKind::Ref || to->copy_in;

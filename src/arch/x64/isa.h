@@ -276,12 +276,18 @@ String isa_predefs(u64 isa) {
 
 u64 pragma_target_isa(StringView src, u64 isa) {
     if constexpr (Ftl::arch_info.arch != Ftl::Arch::X64) return isa;
-    for (usize p = src.find("#pragma GCC target"); p != StringView::npos; p = src.find("#pragma GCC target", p + 1)) {
+    int pushed = 0;
+    for (usize p = src.find("#pragma GCC "); p != StringView::npos; p = src.find("#pragma GCC ", p + 1)) {
+        StringView word = src.substr(p + 12, 12);
+        if (word.starts_with("push_options")) ++pushed;
+        if (word.starts_with("pop_options") && pushed) --pushed;
+        if (!word.starts_with("target")) continue;
         usize a = src.find('"', p), e = src.find('\n', p);
         if (a == StringView::npos || a > e) continue;
         usize b = src.find('"', a + 1);
         if (b == StringView::npos || b > e) continue;
         for (StringView item : Ftl::split(src.substr(a + 1, b - a - 1), ',')) {
+            if (pushed && !item.starts_with("no-")) continue;
             IsaState s{isa};
             if (item.starts_with("arch=")) {
                 if (s.apply("-m" + String(item))) isa |= s.base;

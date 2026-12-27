@@ -284,7 +284,7 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
     push_floor_scope();
     no_gt_ = false;
     cur_ns_ = td->ns;
-    cur_class_ = nullptr, this_var_ = nullptr;
+    cur_class_ = body_class_ = nullptr, this_var_ = nullptr;
     if (primary->owner && primary->owner->is_struct()) {
         enter_class_scope(primary->owner);
         cur_class_ = primary->owner;
@@ -578,6 +578,14 @@ Expr* Parser::construct(Type* cls, Expr* obj, Vec<Expr*>& args, SrcLoc loc, Init
     if (args.size() == 1 && obj && is_sf(cls) && args[0]->kind != ExprKind::InitList && !same_sf(args[0]->ty, cls)
         && (!args[0]->ty->is_struct() || is_sf(args[0]->ty)))
         return copy_into(obj, explicit_cast(args[0], cls), loc, true);
+    if (args.size() == 1 && cxx() && obj && k == InitKind::Direct && args[0]->kind == ExprKind::InitList
+        && !args[0]->args().empty() && cls->is_struct() && cls->sd && cls->sd->user_class && !cls->sd->is_union
+        && !has_user_ctor(cls) && !cls->sd->polymorphic && cls->sd->vbases.empty() && !cls->sd->inherit_ctors
+        && cls->sd->member_templates.empty() && !probe_list(args[0], [&] {
+               Var* t = new_temp(Types::unqual(cls), loc);
+               return list_init(Types::unqual(cls), var_ref(t, loc), args[0], loc, InitKind::List) != nullptr;
+           }))
+        return aggregate_init(obj, paren_args(args, loc));
     if (sfinae_ && obj && obj->kind == ExprKind::Var && obj->var->prvalue && cls->is_struct() && cls->sd->polymorphic
         && first_pure(cls) && sfinae_fails(true))
         return obj;
@@ -674,6 +682,9 @@ u16 Parser::declaration_attrs(Func* f, usize from, usize to) {
     if (a.msg && (a.fn & (FnAttr::NoDiscard | FnAttr::Deprecated))) attr_msg_[f] = &lx_.attr_texts[a.msg - 1];
     if (a.align) prog_.fn_align[f] = max(prog_.fn_align[f], a.align);
     if (a.nonnull) prog_.fn_nonnull[f] |= a.nonnull;
+    if (tu_main_lines_ && !f->cls && ((a.fn & TuFacts::mask) || a.nonnull))
+        tu_facts_.push_back({f, tu_count_, parse_setup.line_reads ? read_of_line(toks_[from].loc().line) : 0,
+            u16(a.fn & TuFacts::mask), a.nonnull});
     if (a.isa & isa_lowered) prog_.fn_low_isa[f] = a.isa & ~isa_lowered;
     else if (a.isa) prog_.fn_isa[f] |= a.isa;
     for (int k = 0; k < 2; ++k)
@@ -2743,11 +2754,15 @@ Type* Parser::class_body(Type* st, u32 name) {
                         fname = interner().intern(String("operator") + token_name(peek(j + 1).kind));
                     } else if (peek(j).kind == Tok::Ident) {
                         const Entry* te = lookup(peek(j).sym);
+                        const Entry* ne = nullptr;
                         if (j >= 2 && peek(j - 1).kind == Tok::ColonColon && peek(j - 2).kind == Tok::Ident)
-                            if (const Entry* ne = lookup(peek(j - 2).sym); ne && ne->kind == EntryKind::Namespace)
+                            if (ne = lookup(peek(j - 2).sym); ne && ne->kind == EntryKind::Namespace)
                                 te = lookup_in(u32(ne->value), peek(j).sym);
                         if (te && te->kind == EntryKind::Template && !static_cast<TemplateDef*>(te->p)->is_class)
                             fname = peek(j).sym;
+                        if (!fname && ne && ne->kind == EntryKind::Type && static_cast<Type*>(ne->p)->is_struct())
+                            for (TemplateDef* m : static_cast<Type*>(ne->p)->sd->member_templates)
+                                if (m->name == peek(j).sym && !m->is_class) fname = m->name;
                     }
                 }
                 if (fname) {
@@ -2807,7 +2822,25 @@ Type* Parser::class_body(Type* st, u32 name) {
         DeclSpec ds;
         decl_types_lazy_ = (sd->tmpl || in_inst) && !in_runtime();
         if (pre_ty) ds.ty = pre_ty, pre_ty = nullptr;
-        else ds = decl_spec();
+        else {
+            if (Tok kw = cxx() && !is_friend && pos_ != member_from ? peek().kind : Tok::Eof;
+                kw == Tok::KwStruct || kw == Tok::KwClass || kw == Tok::KwEnum) [[unlikely]] {
+                usize k = 1;
+                if (kw != Tok::KwEnum && peek(k).kind == Tok::Ident
+                    && (peek(k + 1).kind == Tok::LBrace
+                        || (peek(k + 1).kind == Tok::Colon && peek(k + 2).kind != Tok::ColonColon)))
+                    nested_outer_ = st;
+                if (kw == Tok::KwEnum) {
+                    while (peek(k).kind != Tok::LBrace && peek(k).kind != Tok::Semi && peek(k).kind != Tok::Assign
+                           && peek(k).kind != Tok::LParen && peek(k).kind != Tok::Eof)
+                        ++k;
+                    if (peek(k).kind == Tok::LBrace) enum_owner_ = sd;
+                }
+                ds = decl_spec();
+                nested_outer_ = nullptr, enum_owner_ = nullptr;
+            } else
+                ds = decl_spec();
+        }
         if (is(Tok::Semi) && ds.ty && ds.ty->is_struct() && interner().name(ds.ty->sd->name) == "__anon_struct") {
             next();
             end_bits();
@@ -3197,7 +3230,8 @@ Type* Parser::class_body(Type* st, u32 name) {
                 if (init && dyn
                     && (ft->is_string() || ft->is_vector()
                         || (ft->is_struct()
-                            && (needs_construction(ft) || !constant_init(init) || ft->needs_zero_init())))) {
+                            && (needs_construction(ft) || !constant_init(init) || ft->needs_zero_init()
+                                || (init->kind == ExprKind::InitList && !ft->sd->bases.empty()))))) {
                     fn_ = global_init_func();
                     Expr* c = ft->is_class() ? init_object(g, init, dloc) : assign(var_ref(g, dloc), init);
                     fn_ = sv_fn;
@@ -5242,8 +5276,17 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
     auto no_default = [&](Type* t) {
         if (!t->is_struct() || !t->sd || !has_user_ctor(t)) return false;
         for (Func* m : t->sd->methods)
-            if (m->is_ctor && m->defaults_from(0)) return false;
+            if (m->is_ctor
+                && (m->defaults_from(0)
+                    || (m->ty->params.size() > m->hidden && is_init_list(unref(m->ty->params[m->hidden]))
+                        && m->defaults_from(1))))
+                return false;
         return none_of(t->sd->member_templates, [](TemplateDef* d) { return d->is_ctor; });
+    };
+    auto lvalue_of = [](const Expr* a) {
+        Type* r = Types::ref(a->ty);
+        if (a->kind == ExprKind::Str) r->pcv |= Type::cv_const;
+        return r;
     };
     auto elems_fit = [&](Type* p, int* worst) {
         bool viable = true;
@@ -5258,9 +5301,11 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
                     && !(a->ty && (a->ty->is_arith() || a->ty->kind == TypeKind::Ptr) && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig
                          && et->is_class() && !probe_convertible(a->ty, et))
                     && !(a->ty && a->ty->kind == TypeKind::Array && a->kind != ExprKind::InitList && et->is_class()
-                         && !probe_convertible(a->is_lvalue() ? Types::ref(a->ty) : a->ty, et))
+                         && !probe_convertible(a->is_lvalue() || a->kind == ExprKind::Str ? lvalue_of(a) : a->ty, et))
                     && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && !is_init_list(et) && !et->is_owning()
-                         && !has_user_ctor(et) && !et->sd->polymorphic && !list_fits_aggregate(a, et));
+                         && !has_user_ctor(et) && !et->sd->polymorphic && !list_fits_aggregate(a, et))
+                    && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && et->sd->user_class
+                         && !is_init_list(et) && has_user_ctor(et) && !list_converts(et, a));
                 if (viable && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig && !et->is_class())
                     *worst = max(*worst, seq_rank(implicit_seq(a, et)));
             }
@@ -5914,6 +5959,7 @@ u32 Parser::inline_ctor_weight(Type* cls) {
 }
 
 Func* Parser::implicit_copy_fn(Type* cls, bool move, bool assign) {
+    cls = Types::unqual(cls);
     if (!cxx() || !cls->is_struct() || cls->sd->is_union || !cls->sd->vbases.empty() || cls->sd->lib_base
         || cls->sd->is_closure)
         return nullptr;
@@ -7027,6 +7073,10 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                     && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)) {
                     next();
                     base_ty = cls;
+                } else if (!own && is(Tok::Ident) && peek().sym == cls->sd->name
+                           && (peek(1).kind == Tok::LParen || peek(1).kind == Tok::LBrace)) {
+                    next();
+                    base_ty = cls;
                 } else if (is(Tok::Ident) && peek().sym == cls->sd->name && peek(1).kind == Tok::ColonColon
                            && peek(2).kind == Tok::Ident && peek(2).sym == cls->sd->name
                            && (peek(3).kind == Tok::LParen || peek(3).kind == Tok::LBrace)) {
@@ -7583,7 +7633,7 @@ void Parser::out_of_class_body(Type* cls, u32 name, Type* fty, Vec<Var*>& params
         }
     if (target->body && yields(target)) {
         if (weak_def) return skip_method_body();
-        target->body = nullptr, tu_defs_.erase(target);
+        target->body = nullptr, tu_defs_.erase(target), forget_labels(target);
     }
     declaration_attrs(target, decl_from);
     target->pack_syms = packs_of(fty);

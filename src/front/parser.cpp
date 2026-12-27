@@ -62,11 +62,18 @@ Program Parser::run() {
         collect_inits();
     }
     finish_noproto_calls(true);
-    auto link_to = [&](Func* af, Func* tf) {
-        if (af != tf && !af->body && !af->link && tf->body && !af->runtime && !alias_thunk(af, tf)) af->link = tf;
+    auto link_to = [&](Func* af, Func* tf, bool symbol = false) {
+        if (af != tf && !af->body && !af->link && tf->body && !af->runtime
+            && ((symbol && unit_langs_ && (af->c_linkage == 1) != (tf->c_linkage == 1)) || !alias_thunk(af, tf)))
+            af->link = tf;
     };
     unit_weak_end();
-    for (auto [af, tf] : alias_to_) link_to(af, tf);
+    facts_of_defining_unit();
+    for (auto [af, tf] : alias_to_) {
+        link_to(af, tf);
+        if (af->c_runtime && !af->user_def && !af->ty->variadic && tf->body && !tf->runtime && alias_thunk(af, tf, true))
+            af->user_def = true, user_malloc_ |= interner().name(af->name) == "malloc";
+    }
     for (auto& [wf, wg] : prog_.weak_addrs)
         if (Func* t = wf->link) {
             while (t->link) t = t->link;
@@ -82,10 +89,10 @@ Program Parser::run() {
                 && none_of(prog_.funcs,
                                         [&](const Func* d) { return d->name == f->name && d->body && !d->runtime; }))
                 alias_thunk(f, r);
-    for (auto [f, first] : asm_same_func_) link_to(first, f);
+    for (auto [f, first] : asm_same_func_) link_to(first, f, true);
     for (auto [f, first] : asm_same_func_) {
         while (first->link) first = first->link;
-        link_to(f, first);
+        link_to(f, first, true);
     }
     if (unit_langs_) set_lang(lib_cxx_);
     if (unit_langs_ || !c_view_first_.empty())
@@ -95,6 +102,14 @@ Program Parser::run() {
                 while (r->link) r = r->link;
                 if (!r->body) f->link = nullptr, r->link = f;
             }
+    if (user_malloc_ && runtime_func("__ftl_um_all"))
+        for (auto [from, to] : {Pair<const char*, const char*>{"alloc", "alloc"}, {"node_take", "alloc"},
+                 {"node_alloc", "alloc"}, {"node_free", "node_free"}, {"", "calloc"}, {"alloc_exc", "alloc_exc"},
+                 {"alloc_aligned", "alloc_aligned"}, {"aligned", "aligned"}, {"vec_set_capacity", "vec_set_capacity"},
+                 {"vec_set_capacity_slow", "vec_set_capacity"}, {"str_usable_for", "str_usable_for"}})
+            if (String um = String("__ftl_um_all").substr(0, 9);
+                Func* r = runtime_func(*from ? um.substr(0, 6) + from : String(to)))
+                if (!r->link && !r->user_def) r->link = rt(um + to);
     if (!asm_files_.empty()) define_asm_functions();
     if (!vtmpl_pending_.empty()) define_pending_var_templates();
     for (Var* g : explicit_vtmpls_)
@@ -417,8 +432,6 @@ static u16 fn_attr_bit(StringView n) {
     if (n == "hot") return FnAttr::Hot;
     if (n == "pure") return FnAttr::Pure;
     if (n == "const") return FnAttr::Const;
-    if (n == "reproducible") return FnAttr::Pure;
-    if (n == "unsequenced") return FnAttr::Const;
     if (n == "nodiscard" || n == "warn_unused_result") return FnAttr::NoDiscard;
     if (n == "gnu_inline") return FnAttr::GnuInline;
     if (n == "naked") return FnAttr::Naked;
@@ -585,6 +598,40 @@ static void insert_alignas(
     insert_at_decl_start(t, from, w, marker_call(at, sym_alignas, arg, true), prefix, before, param);
 }
 
+static bool attribute_applies(StringView ns, StringView a, bool cxx) {
+    static constexpr StringView either[] = {"noreturn", "deprecated", "fallthrough", "nodiscard", "maybe_unused"};
+    static constexpr StringView cxx_only[] = {"likely", "unlikely", "no_unique_address", "assume", "carries_dependency"};
+    static constexpr StringView clang[] = {"noinline", "always_inline", "assume", "fallthrough", "warn_unused_result",
+                                           "import_module", "import_name", "export_name"};
+    ns = attr_plain_name(ns);
+    if (ns.empty()) return std::ranges::contains(either, a) || (cxx ? std::ranges::contains(cxx_only, a) : a == "_Noreturn");
+    if (ns == "gnu") return a == "assume" || (a != "nodiscard" && a != "maybe_unused" && !std::ranges::contains(cxx_only, a));
+    if (ns == "msvc") return a == "noinline" || (a == "no_unique_address" && target_os_windows);
+    return (ns == "clang" || ns == "_Clang") && std::ranges::contains(clang, a);
+}
+
+static void drop_foreign_attributes(Vec<Token>& t, usize from, usize to, bool cxx) {
+    u32 all = using_namespace(t, from, to);
+    auto drop = [&](usize a, usize b) {
+        for (; a < b; ++a) t[a].kind = Tok::Comma;
+    };
+    if (all) drop(from, from + 3), from += 3;
+    for (usize k = from, e; k < to; k = e + 1) {
+        e = k;
+        for (int d = 0; e < to && !(d == 0 && t[e].kind == Tok::Comma); ++e) d += nesting(t[e].kind);
+        bool scoped = !all && k + 2 < e && t[k].kind == Tok::Ident && t[k + 1].kind == Tok::ColonColon;
+        u32 ns = scoped ? t[k].sym : all;
+        usize n = scoped ? k + 2 : k;
+        bool named = n < e && (t[n].kind == Tok::Ident || t[n].kind == Tok::KwConst)
+            && (n + 1 == e || t[n + 1].kind == Tok::LParen);
+        StringView full = named && t[n].kind == Tok::Ident ? interner().name(t[n].sym) : "";
+        StringView a = !named ? "" : t[n].kind == Tok::KwConst ? "const" : attr_plain_name(full);
+        bool ours = named && attribute_applies(ns ? interner().name(ns) : "", a, cxx);
+        if (ours && a.size() != full.size() && t[n].kind == Tok::Ident) t[n].sym = interner().intern(a);
+        drop(k, ours ? n : e);
+    }
+}
+
 static void strip_attributes(LexResult& lx, usize from, bool cxx) {
     Vec<Token>& t = lx.tokens;
     strip_recs = &lx.attrs;
@@ -640,8 +687,8 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
     u32 sym_ft = interner().intern("fallthrough"), sym_ft2 = interner().intern("__fallthrough__");
     auto mark_fallthrough = [&](usize a, usize b) {
         if (b < t.size() && t[b].kind == Tok::Semi)
-            for (usize k = a; k < b; ++k)
-                if (t[k].kind == Tok::Ident && (t[k].sym == sym_ft || t[k].sym == sym_ft2)) t[b].suffix |= SufFallthrough;
+            for (usize k = a, d = 0; k < b; d += nesting(t[k++].kind))
+                if (!d && t[k].kind == Tok::Ident && (t[k].sym == sym_ft || t[k].sym == sym_ft2)) t[b].suffix |= SufFallthrough;
     };
     auto past_packed = [&]() { return w > from && t[w - 1].kind == Tok::Ident && t[w - 1].sym == sym_packed_mark ? w - 1 : w; };
     auto after_template_header = [&]() {
@@ -656,6 +703,34 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
     auto leads_decl = [&](bool param = false) {
         Tok k = w == from ? Tok::Semi : t[w - 1].kind;
         return k == Tok::Semi || k == Tok::LBrace || k == Tok::RBrace || (param && (k == Tok::LParen || k == Tok::Comma));
+    };
+    auto in_class_body = [&] {
+        usize k = w;
+        for (int d = 0; k > from; --k) {
+            Tok kd = t[k - 1].kind;
+            if (closes(kd)) ++d;
+            else if (opens(kd) && d-- == 0) break;
+        }
+        if (k < from + 2 || t[k - 1].kind != Tok::LBrace || t[k - 2].kind == Tok::RParen) return false;
+        bool any = false;
+        for (--k; k > from; --k) {
+            Tok kd = t[k - 1].kind;
+            if (kd == Tok::Semi || kd == Tok::LBrace || kd == Tok::RBrace || kd == Tok::KwEnum) return any && kd != Tok::KwEnum;
+            any |= kd == Tok::KwStruct || kd == Tok::KwClass || (kd == Tok::Ident && t[k - 1].sym == S_union);
+        }
+        return any;
+    };
+    auto leads_member = [&](usize first) {
+        if (!leads_decl() && (t[w - 1].kind != Tok::Colon || w < from + 2 || t[w - 2].kind != Tok::Ident
+                || !(t[w - 2].sym == S_public || t[w - 2].sym == S_private || t[w - 2].sym == S_protected)))
+            return false;
+        for (usize k = first; k < t.size() && t[k].kind != Tok::Eof; ++k) {
+            Tok kd = t[k].kind;
+            if (kd == Tok::LParen || (kd == Tok::Ident && t[k].sym == S_operator)) return false;
+            if (kd == Tok::Semi) return k > first;
+            if (kd == Tok::LBrace || kd == Tok::Colon || kd == Tok::Assign) return true;
+        }
+        return false;
     };
     auto one_of_several = [&](usize after) {
         for (usize k = w, d = 0; k > from; --k) {
@@ -884,7 +959,7 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             Token at = t[i];
             usize c = i + 1;
             for (int d = 0; c < t.size() && (d += (t[c].kind == Tok::LParen) - (t[c].kind == Tok::RParen)) > 0;) ++c;
-            mark_fallthrough(i + 2, c + 1);
+            mark_fallthrough(i + 3, c + 1);
             if (cxx && (at.sym == sym_alignas || at.sym == sym_alignas2)) {
                 if (is_class_head()) {
                     usize j = i + 1;
@@ -955,11 +1030,11 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                            && t[i + 3].kind == Tok::RParen) {
                     cleanup_fn = {t[i + 2]};
                     i += 3;
-                } else if (t[i].kind == Tok::Ident && t[i].sym == sym_target && i + 2 < t.size()
-                           && t[i + 2].kind == Tok::StrLit) {
+                } else if (t[i].kind == Tok::Ident && d == 2 && attr_plain_name(interner().name(t[i].sym)) == "target"
+                           && i + 2 < t.size() && t[i + 2].kind == Tok::StrLit) {
                     const String& s = lx.strings[t[i + 2].str];
                     fattrs |= target_attrs(s, target_isa);
-                } else if (t[i].kind == Tok::Ident && (t[i].sym == sym_vsize || t[i].sym == sym_vsize2)
+                } else if (t[i].kind == Tok::Ident && d == 2 && (t[i].sym == sym_vsize || t[i].sym == sym_vsize2)
                            && i + 1 < t.size() && t[i + 1].kind == Tok::LParen) {
                     usize j = i + 1;
                     vsize = paren_arg(j);
@@ -1040,9 +1115,10 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                 m.line_start = false;
                 if (one) insert_at_decl_start(t, from, w, {m}, false, width_colon);
                 else t[w++] = m;
-            } else if (packed && !cxx && w > from && !closes_class_body()
+            } else if (packed && w > from && !closes_class_body()
                        && ((t[w - 1].kind >= Tok::KwInt && t[w - 1].kind <= Tok::KwFloat)
-                           || t[w - 1].kind == Tok::Semi || t[w - 1].kind == Tok::LBrace)) {
+                           || (cxx ? leads_member(i) : t[w - 1].kind == Tok::Semi || t[w - 1].kind == Tok::LBrace))
+                       && (!cxx || in_class_body())) {
                 at.sym = sym_packed_field;
                 at.line_start = false;
                 t[w++] = at;
@@ -1166,7 +1242,6 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                 else if (t[j].kind == Tok::RBrack || t[j].kind == Tok::RParen) --d;
                 ++j;
             }
-            mark_fallthrough(i + 2, j + 2);
             if (j + 1 < t.size() && cxx && has_plugin_attribute(t, i + 2, j)) {
                 lx.plugin_attr_lists = true;
                 usize rest = split_plugin_attributes(t, i, j, kept);
@@ -1176,9 +1251,14 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
             }
             if (j + 1 < t.size() && cxx && warn_on(Warn::Attributes)) unknown_attribute_namespaces(t, i + 2, j);
             if (j + 1 < t.size()) {
+                if (Token& c = t[i + 2]; c.kind == Tok::Ident && t[i + 3 + (t[i + 3].kind == Tok::Ident)].kind == Tok::Colon)
+                    if (StringView a = attr_plain_name(interner().name(c.sym)); c.sym == S_pre || c.sym == S_post || a == "assert")
+                        fatal(c.loc(), "'[[{}: ...]]' is not a C++ contract: write '{}(...)'", String(a), a == "assert" ? "contract_assert" : String(a));
+                drop_foreign_attributes(t, i + 2, j, cxx);
+                mark_fallthrough(i + 2, j + 2);
                 usize vs = 0;
-                for (usize k = i + 2; k + 1 < j; ++k)
-                    if (t[k].kind == Tok::Ident && (t[k].sym == sym_vsize || t[k].sym == sym_vsize2)
+                for (usize k = i + 2, d = 0; k + 1 < j; d += nesting(t[k++].kind))
+                    if (!d && t[k].kind == Tok::Ident && (t[k].sym == sym_vsize || t[k].sym == sym_vsize2)
                         && t[k + 1].kind == Tok::LParen)
                         vs = k;
                 if (vs && j + 2 < t.size() && t[j + 2].kind == Tok::Assign) {
@@ -1213,10 +1293,9 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                     if (!kept.empty()) i += flush_kept(i, true);
                     continue;
                 }
-                for (usize k = i + 2; k + 3 < j + 1; ++k)
-                    if (t[k].kind == Tok::Ident && t[k + 1].kind == Tok::LParen && t[k + 2].kind == Tok::Ident
-                        && t[k + 3].kind == Tok::RParen && (k == i + 2 || t[k - 1].kind == Tok::ColonColon)
-                        && (interner().name(t[k].sym) == "mode" || interner().name(t[k].sym) == "__mode__")) {
+                for (usize k = i + 2, d = 0; k + 3 < j + 1; d += nesting(t[k++].kind))
+                    if (!d && t[k].kind == Tok::Ident && t[k + 1].kind == Tok::LParen && t[k + 2].kind == Tok::Ident
+                        && t[k + 3].kind == Tok::RParen && interner().name(t[k].sym) == "mode") {
                         i64 mb = gnu_mode_bytes(t[k + 2]);
                         bool prefix = leads_decl(true);
                         Token n = t[k + 2];
@@ -1225,7 +1304,7 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                         n.suffix = 0;
                         insert_alignas(t, from, w, t[k], interner().intern("__ftl_mode"), {n}, prefix, true);
                     }
-                bool nua = false, aligned = false, enum_packed = false;
+                bool nua = false, aligned = false, enum_packed = false, field_packed = false;
                 u16 fattrs = 0;
                 u64 target_isa = 0;
                 u32 init_prio = 0;
@@ -1236,14 +1315,14 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                 String msg;
                 u32 alias_of = 0, section = 0;
                 u32 host[3] = {};
-                for (usize k = i + 2; k < j; ++k) {
-                    if (t[k].kind == Tok::KwConst && (k == i + 2 || t[k - 1].kind == Tok::ColonColon))
-                        fattrs |= FnAttr::Const;
+                u32 hint = 0;
+                for (usize k = i + 2, d = 0; k < j; d += nesting(t[k++].kind)) {
+                    if (d) continue;
+                    if (t[k].kind == Tok::KwConst) fattrs |= FnAttr::Const;
                     if (t[k].kind != Tok::Ident) continue;
                     u32 sym = t[k].sym;
-                    StringView a = attr_plain_name(interner().name(sym));
-                    if (k == i + 2 && t[k + 1 + (t[k + 1].kind == Tok::Ident)].kind == Tok::Colon && (sym == S_pre || sym == S_post || a == "assert"))
-                        fatal(t[k].loc(), "'[[{}: ...]]' is not a C++ contract: write '{}(...)'", String(a), a == "assert" ? "contract_assert" : String(a));
+                    StringView a = interner().name(sym);
+                    if (sym == sym_likely || sym == sym_unlikely) hint = sym;
                     lx.may_alias |= is_may_alias(sym);
                     if (sym == sym_ai || sym == sym_ai2) fattrs |= FnAttr::AlwaysInline;
                     if (a == "ms_abi") fatal_unsupported(t[k].loc(), Unsupported::ms_abi);
@@ -1254,9 +1333,6 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                         if (sym == sym_target) fattrs |= target_attrs(str, target_isa);
                         if (t[k + 1].kind == Tok::LParen && (a == "nodiscard" || a == "deprecated")) msg = str;
                     }
-                    if (k > i + 2 && t[k - 1].kind != Tok::ColonColon && t[k - 1].kind != Tok::Comma
-                        && t[k - 1].kind != Tok::Colon)
-                        continue;
                     if (sym == sym_aligned || sym == sym_aligned2) {
                         aligned = true;
                         if (t[k + 1].kind == Tok::LParen) {
@@ -1278,23 +1354,21 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                                && t[k + 3].kind == Tok::RParen) {
                         check_init_priority(t[k + 2]);
                         if (w > from && t[w - 1].kind == Tok::Ident) init_prio = u32(t[k + 2].ival);
-                    } else if ((sym == sym_packed || sym == sym_packed2) && k > i + 2 && is_class_head()) {
+                    } else if ((sym == sym_packed || sym == sym_packed2) && is_class_head()) {
                         packed_mark = t[k];
                         packed_mark.sym = sym_packed_mark;
                     } else if ((sym == sym_packed || sym == sym_packed2) && w > from && t[w - 1].kind == Tok::KwEnum) {
                         enum_packed = true;
+                    } else if (sym == sym_packed) {
+                        field_packed = true;
                     } else if (k + 2 < j && t[k + 2].kind == Tok::StrLit && t[k + 1].kind == Tok::LParen
                                && (a == "alias" || a == "section")) {
                         (a == "alias" ? alias_of : section) = interner().intern(lx.strings[t[k + 2].str]) + 1;
                     } else {
                         fattrs |= fn_attr_bit(a);
                         if (is_noreturn_attr(a)) fattrs |= FnAttr::NoReturn;
-                        if constexpr (target_has_host_names) {
-                            usize ns = t[k - 1].kind == Tok::ColonColon ? k - 2 : t[i + 4].kind == Tok::Colon ? i + 3 : 0;
-                            StringView n = ns && t[ns].kind == Tok::Ident ? interner().name(t[ns].sym) : "";
-                            if ((n == "clang" || n == "gnu" || n == "__gnu__") && !(w > from && t[w - 1].kind == Tok::RParen))
-                                host_name_attr(lx, k, a, host);
-                        }
+                        if constexpr (target_has_host_names)
+                            if (!(w > from && t[w - 1].kind == Tok::RParen)) host_name_attr(lx, k, a, host);
                     }
                 }
                 if (!cleanup_fn.empty()) place_cleanup(cleanup_at, cleanup_fn, j + 2);
@@ -1308,11 +1382,10 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                     lx.attr_texts.push_back(msg);
                     rec.msg = u32(lx.attr_texts.size());
                 }
-                if (cxx && j == i + 3 && t[i + 2].kind == Tok::Ident
-                    && (t[i + 2].sym == sym_likely || t[i + 2].sym == sym_unlikely)) {
+                if (hint) {
                     Token m = t[i];
                     m.kind = Tok::Ident;
-                    m.sym = t[i + 2].sym == sym_likely ? sym_likely_mark : sym_unlikely_mark;
+                    m.sym = hint == sym_likely ? sym_likely_mark : sym_unlikely_mark;
                     t[w++] = m;
                 }
                 if (enum_packed) {
@@ -1320,6 +1393,21 @@ static void strip_attributes(LexResult& lx, usize from, bool cxx) {
                     m.kind = Tok::Ident;
                     m.sym = sym_packed_mark;
                     t[w++] = m;
+                }
+                if (field_packed && in_class_body()) {
+                    Token m = t[i];
+                    m.kind = Tok::Ident;
+                    m.sym = sym_packed_field;
+                    m.line_start = false;
+                    Tok after = t[j + 2].kind;
+                    if (leads_decl() || t[w - 1].kind == Tok::Colon) {
+                        if (leads_member(j + 2)) t[w++] = m;
+                    } else if (t[w - 1].kind != Tok::Ident && t[w - 1].kind != Tok::RBrack) {
+                    } else if (after == Tok::Comma || one_of_several(j + 2)) {
+                        t[w++] = m;
+                    } else if (after == Tok::Semi || after == Tok::Assign || after == Tok::LBrace) {
+                        insert_at_decl_start(t, from, w, {m}, false, 0);
+                    }
                 }
                 bool ls = t[i].line_start;
                 if (nua && cxx) {
@@ -1558,6 +1646,24 @@ Func* Parser::mangled_func(StringView s) {
         if ((m.empty() ? String("v") : m) == s.substr(i + n)) return f;
     }
     return nullptr;
+}
+
+void Parser::facts_of_defining_unit() {
+    if (tu_facts_.empty()) return;
+    UnorderedMap<Func*, TuFacts> own;
+    for (const TuFacts& x : tu_facts_) {
+        auto def = tu_defs_.find(x.f);
+        if (def == tu_defs_.end()) continue;
+        TuFacts& o = own.try_emplace(x.f, TuFacts{x.f, def->second.unit, 0, 0, 0}).first->second;
+        bool seen = x.unit == o.unit
+            || (x.read && parse_setup.exact_reads && o.unit < parse_setup.exact_reads->size()
+                && reads_have((*parse_setup.exact_reads)[o.unit], x.read));
+        if (seen) o.fn |= x.fn, o.nonnull |= x.nonnull;
+    }
+    for (const auto& [f, o] : own) {
+        f->attrs &= u16(~(TuFacts::mask & ~o.fn));
+        if (auto it = prog_.fn_nonnull.find(f); it != prog_.fn_nonnull.end()) it->second &= o.nonnull;
+    }
 }
 
 void Parser::unit_weak_end() {
