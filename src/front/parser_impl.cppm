@@ -2942,6 +2942,7 @@ class Parser {
     };
     Vec<UnitUndo> unit_undo_, group_undo_;
     [[gnu::noinline]] void unit_edit(UnitEdit k, u32 key, void* p, u64 bits, SrcLoc at) {
+        if (module_state_.exporting && k == UnitEdit::Entry) exported_here_.insert(bits << 32 | key);
         if (in_tu_main(at) && lx_.collect_uses.empty()) (in_group_header(at) ? group_undo_ : unit_undo_).push_back({k, key, p, bits});
     }
     void undo_unit_edits(Vec<UnitUndo>& log);
@@ -2952,6 +2953,8 @@ class Parser {
             });
     }
     [[gnu::noinline]] void tu_tag(u32 key, Type* t, SrcLoc loc) {
+        if (module_state_.exporting) exported_.insert(t);
+        if (module_state_.attached()) attached_.insert(t);
         (in_group_header(loc) ? group_tags_ : tu_tags_).push_back({key, t});
     }
     bool in_group_header(SrcLoc loc) const {
@@ -5649,6 +5652,82 @@ class Parser {
     [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
     ModuleState module_state_;
     Vec<Func*> module_bodies_;  // in-class bodies an interface unit has yet to parse
+
+    // What the purview of an interface unit or partition declares, kept when its names are removed at its end. An
+    // import puts them back until the importing unit ends: the exported ones, or all of them within the module.
+    struct ModuleName {
+        u32 sym;
+        Entry entry;  // of kind Func: the one function entry.p
+        bool exported;
+    };
+    struct ModuleTag {
+        u32 key;
+        Type* type;
+        bool exported;
+    };
+    struct ModuleNames {
+        Vec<ModuleName> names;
+        Vec<ModuleTag> tags;
+        Vec<Pair<String, bool>> imports;  // and whether each is exported
+    };
+    UnorderedMap<String, ModuleNames> module_names_;
+    UnorderedSet<const void*> exported_;  // functions and classes declared after `export`
+    UnorderedSet<const void*> attached_;  // attached to a named module, so not merged with other units' declarations
+    UnorderedSet<u64> exported_here_;     // names the current unit declares after `export`: namespace and name
+    UnorderedSet<const void*> imported_;  // functions and tags brought in by an import of the current unit
+    // Names brought in likewise. An alias or a using-declaration of an imported entity is a name of its own.
+    UnorderedSet<Pair<u64, u64>, U64PairHash> imported_names_;
+    static Pair<u64, u64> name_key(u32 sym, const Entry& e) {
+        return {u64(e.ns) << 32 | sym, u64(reinterpret_cast<std::uintptr_t>(e.p))};
+    }
+    // Whether the entry is where its function was declared, not where a using-declaration put it.
+    static bool declares_function(const Entry& e) {
+        return e.kind == EntryKind::Func && e.ns == static_cast<Func*>(e.p)->ns;
+    }
+    UnorderedSet<String> imported_modules_;
+    ModuleNames* module_record() { return module_state_.unit.empty() ? nullptr : &module_names_[module_state_.unit]; }
+    void record_name(u32 sym, const Entry& e) {
+        ModuleNames* m = module_record();
+        if (!m || imported_names_.contains(name_key(sym, e))) return;
+        // A function is exported or not by itself; other names, those of using-declarations too, by the name.
+        bool named = !declares_function(e) && exported_here_.contains(u64(e.ns) << 32 | sym);
+        m->names.push_back({sym, e, named || exported_.contains(e.p)});
+    }
+    void import_module(const String& name);
+    void import_name(const ModuleName& n);
+    Vec<Pair<const ModuleNames*, bool>> module_closure(const String& name, StringView within, bool from_inside,
+                                                       UnorderedSet<String>& seen);
+
+    // Where each interface unit and partition lies among the tokens, and what it is called.
+    struct ModuleSpan {
+        usize begin, end;
+        String unit;
+    };
+    Vec<ModuleSpan> module_spans_;
+    String context_unit_;  // the unit whose names InModule has put in place
+
+    // While code is instantiated or parsed late, the names its own unit sees: those of a module unit for that unit's
+    // code, the current unit's for its own. One view is in place at a time; flip() swaps it in or out.
+    struct InModule {
+        Parser& p;
+        Vec<Pair<u32, Vec<Entry>>> saved;  // while in place, the current unit's entries; otherwise this view's
+        Vec<Pair<Func*, Func*>> links;     // the same for overload chains
+        InModule* below = nullptr;         // the view this one displaced
+        String outer;
+        bool switched = false;
+        InModule(Parser& parser, usize at) : p(parser) {
+            if (!p.module_spans_.empty()) enter(at);
+        }
+        ~InModule() {
+            if (switched) leave();
+        }
+        InModule(const InModule&) = delete;
+        InModule& operator=(const InModule&) = delete;
+        void enter(usize at);
+        void leave();
+        void flip(bool on);
+    };
+    InModule* module_view_ = nullptr;  // the view in place, when it is not the current unit's
     static constexpr u32 view_all = ~0u;  // the unit of a view record that every unit sees
     // The unit a declaration is recorded for: every unit sees what a module interface declares.
     u32 view_unit() const { return module_state_.exports ? view_all : u32(tu_count_); }

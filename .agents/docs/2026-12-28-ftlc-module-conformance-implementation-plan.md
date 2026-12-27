@@ -180,7 +180,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M1 | done (PR #3 merged into `main`) |
 | M2 | done (PR #4 merged into `main`): F1, F2, F3, A1; P1 measured |
 | X1 | done (PR #5 merged into `main`) |
-| M3 | L1 done: module code moved into `ftlc.cppiso.modules`, output byte-identical (103/103 native, 102/102 on each of five cross targets) |
+| M3 | L1, U1, U2 done (see below); the `mcpp` link stock-take and the end-of-milestone gates remain |
 | M4–M5 | not started |
 
 Merging: one PR per milestone, squashed into `main`.
@@ -207,3 +207,11 @@ Found during M2, recorded for later:
 ### Open items
 
 - `mcpp`'s tool cache digests only the tool package's own directory. `tools/mkimage` compiles the lexer and runtime under `../../src`; after changes there the tool is not rebuilt, so a locally built incremental `ftlc` carries a stale library image (one warning, then it lexes from source; no functional effect). CI checks out fresh and is unaffected. M5: make `mcpp`'s tool cache digest cover declared inputs outside the package, or turn image generation into a step of the root package.
+
+### M3 notes
+
+- U0: one parser instance with per-unit rollback (C-a) is viable: non-module programs stay byte-identical and the compiler self-hosts.
+- U1, U2: every unit's main-file names are removed at its end; interface units record them and `import` replays them (exported ones outside the module, all within it). Code of another unit is instantiated with that unit's names in place.
+- Declarations attached to the global module (global module fragments, linkage specifications) still merge across units; those attached to a named module do not.
+- U5 pulled forward: in-class bodies of an interface unit are parsed before its names go away.
+- Left for later: using-directives of interface units are still global; delayed contexts of class and variable templates are only partly covered; entering a unit's names costs time proportional to their number.

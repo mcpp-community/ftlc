@@ -14,9 +14,14 @@ struct ModuleState {
     String name;                      // the module of the current unit, without a partition
     bool exports = false;             // later units import it: what it declares stays visible
     usize pos = 0;                    // where its purview starts
+    String unit;                      // its name with the partition, if importers can name it
+    bool exporting = false;           // the declaration being read is exported
+    bool global_linkage = false;      // inside a linkage specification, which attaches to the global module
     UnorderedSet<String> importable;  // the importable modules of the units so far
 
-    void end_unit() { exports = false, name.clear(); }
+    // Whether what is declared now belongs to the named module: a different entity from others of its name.
+    bool attached() const { return !name.empty() && !global_linkage; }
+    void end_unit() { exports = false, name.clear(), unit.clear(); }
 };
 
 }  // namespace Ftl

@@ -5594,7 +5594,9 @@ void Parser::top_level() {
             if (on) p->user_extern_c_ = v;
         }
     } restore_extern_c{this, user_extern_c_};
+    Override keep_linkage(module_state_.global_linkage, module_state_.global_linkage);
     if (cxx() && is(Tok::KwExtern) && peek(1).kind == Tok::StrLit) {
+        module_state_.global_linkage = true;
         bool saved = extern_c_, c_link = unit_langs_ && lx_.strings[peek(1).str] == "C";
         restore_extern_c.on = true;
         user_extern_c_ = lx_.strings[peek(1).str] == "C";

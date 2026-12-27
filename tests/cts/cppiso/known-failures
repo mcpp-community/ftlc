@@ -1,18 +1,11 @@
 # Cases FTLC does not pass yet; the task of the implementation plan that fixes each one is named. Remove a line when
-# its case passes: run.py fails if a listed case passes or an unlisted one fails.
-basic.link/global-same-name                 # U1: every unit shares one name table
-basic.link/same-name-classes                # U1
-basic.link/same-name-functions              # U1
+# its case passes: cts/modules.cpp fails if a listed case passes or an unlisted one fails.
 basic.lookup/default-argument               # U1
 module.glob.frag/not-visible                # U4
 module.import/after-declaration             # C1
-module.import/export-needs-import           # U4: one command, when the exporting unit comes first
-module.import/not-reexported                # U2
 module.import/partition-from-outside        # C1
 module.interface/export-in-implementation   # C1
 module.interface/export-internal            # C1: rejected only where an importer uses it
 module.interface/export-outside-module      # C1
-module.interface/unexported-function        # U4
-module.interface/unexported-type            # U4
 module.private.frag/not-reachable           # U4
 std.modules/no-global-names                 # C1

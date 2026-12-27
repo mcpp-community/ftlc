@@ -722,6 +722,8 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
     if (tu_main_lines_ && cxx() && depth() == 0 && !cur_class_ && !in_runtime() && !collecting_ && !force_global_
         && in_tu_main(loc) && !in_group_header(loc))
         tu_main_funcs_.push_back({name, f});
+    if (module_state_.exporting) exported_.insert(f);
+    if (module_state_.attached()) attached_.insert(f);
     f->hides_rt = lib_set;
     if (!lx_.asm_labels.empty() || f->extern_c || (unit_langs_ && f->c_linkage == 1)) [[unlikely]] {
         u32 label = asm_label(name, loc);
