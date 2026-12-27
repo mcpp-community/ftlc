@@ -48,3 +48,13 @@ build/cross-$target $flags $defines -fsigned-char -Isrc -I$gen src/unity.cpp -o 
 `build/a64-macos/ftlc` is `ftlc-a64-macos` of `checksums.txt`. The other cross compilers take
 `-DFTL_ARCH_X64 -DFTL_OS_WINDOWS` (`x64-windows`), `-DFTL_ARCH_WASM64 -DFTL_OS_WASI` (`wasm64-wasi`) and
 `-DFTL_ARCH_WASM32 -DFTL_OS_WASI` (`wasm32-wasi`).
+
+## With mcpp
+
+[`mcpp build`](https://github.com/mcpp-community/mcpp) builds FTLC from `mcpp.toml`, with GCC, or with an ftlc laid
+out as a toolchain directory:
+
+```sh
+tools/toolchain.py build/stage2 build/toolchain
+MCPP_TOOLCHAIN=path:$PWD/build/toolchain mcpp build --release
+```

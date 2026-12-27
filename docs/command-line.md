@@ -61,6 +61,22 @@ ftlc -march=x86-64 main.c               # any x86-64 CPU (default: haswell)
 ftlc -fsanitize=undefined main.c        # check for undefined behavior at run time
 ```
 
+## C++ modules
+
+```sh
+ftlc -fmodules app.cpp shape.cppm shape_impl.cpp -o app   # one command: any order
+ftlc -fmodules -c shape.cppm                              # or unit by unit, interfaces first
+ftlc -fmodules -c app.cpp && ftlc app.o shape.o -o app
+```
+
+With `-c`, an interface unit also writes its compiled interface to `gcm.cache/<module>.gcm`, or where
+`-fmodule-mapper=<file>` says, and importers read it. A compiled interface is the interface's source and
+options, not a parsed form, and the link compiles every unit together, as for any objects.
+
+Installed as `g++`, ftlc answers a build system as GCC does, so [mcpp](https://github.com/mcpp-community/mcpp)
+can use it as a toolchain: `tools/toolchain.py <ftlc> <dir>` makes the directory, and
+`MCPP_TOOLCHAIN=path:<dir>` or `[toolchain] default = { path = "<dir>" }` selects it.
+
 ## Warnings and diagnostics
 
 ```sh

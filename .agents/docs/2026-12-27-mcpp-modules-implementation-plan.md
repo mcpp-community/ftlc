@@ -39,16 +39,16 @@ graph TD
   E --> B1[B-1 FTLC 工具链自构建] --> B2[B-2 不动点] --> B3[B-3 速度] --> B4[B-4 CI 与发布]
 ```
 
-## 阶段 1：FTLC 支持模块
+## 阶段 1：FTLC 支持模块（已完成）
 
-| ID | 任务 | 依赖 | 规模 | 验收 |
-|---|---|---|---|---|
-| S1-1 | 以 `g++` 名调用时的身份和查询；接受 mcpp 传的选项 | — | S | 不含模块的工程经 mcpp 用 FTLC 构建成功；以 `ftlc` 调用行为不变 |
-| S1-2 | `-fmodules`；`module` / `export` / `import` / 分区 / `export { }` 解析；接口声明跨单元保留 | — | M | 语法用例通过；不带开关行为不变 |
-| S1-3 | 整程序模式：扫描、拓扑排序、`.cppm`、缺失与环的诊断；`import` 决定可见性 | S1-2 | M | 任意文件顺序结果一致 |
-| S1-4 | 分离编译：P1689 扫描、mapper、BMI 清单、导入单元只取声明 | S1-1、S1-2 | M | mcpp 构建模块工程成功，改接口后依赖方重编 |
-| S1-5 | `std.cc` 与工具链目录脚本；`mcpp.toml` 示例 | S1-4 | S | `import std;` 工程经 mcpp 构建成功 |
-| S1-6 | 模块测试集（整程序、分离、mcpp 三种方式，对照 GCC 与 LLVM）；差分验证；更新 `differences.md` | S1-3、S1-5 | M | 全部通过 |
+| ID | 任务 | 状态 |
+|---|---|---|
+| S1-1 | 以 `g++` 名调用时的身份和查询；接受 mcpp 传的选项 | 完成 |
+| S1-2 | `-fmodules` 与模块语法；接口声明跨单元保留 | 完成 |
+| S1-3 | 按导入排序、缺失与环的诊断 | 完成；`import` 控制可见性未做（宽松子集） |
+| S1-4 | P1689 扫描、mapper、BMI（单元记录）、静态库 | 完成 |
+| S1-5 | `std.cc` 与工具链目录脚本；FTLC 自身的 `mcpp.toml` | 完成 |
+| S1-6 | 模块测试集、差分验证、用户文档 | 完成：38/38；103/103；0.99× |
 
 ## 阶段 2：迁移到 C++ Modules + mcpp
 
@@ -56,10 +56,8 @@ graph TD
 
 | ID | 任务 | 依赖 | 规模 | 验收 |
 |---|---|---|---|---|
-| M-1 | mcpp 工作区：根包 + `mkembed` / `mkimage` host tool + `build.mcpp`，先编现有 unity | 阶段 1 | M | GCC、LLVM、FTLC 三种工具链都构建成功 |
-| M-2 | 参照与差分工具（`tools/verify.py`）、CI 接入 | M-1 | M | PR 上自动运行 |
-
-M-1 的 GCC / LLVM 部分已有原型：GCC 4 分 59 秒、LLVM 2 分 27 秒。
+| M-1 | mcpp 构建现有 unity：根包 + 两个 host tool + `build.mcpp` | 阶段 1 | M | 已完成（阶段 1 内）；GCC 与 FTLC 已验证 |
+| M-2 | CI 接入 `tools/verify.py` 与 `tests/modules/run.py` | M-1 | S | PR 上自动运行 |
 
 ### 结构清理（仍是头文件）
 
