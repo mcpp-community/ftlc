@@ -1,6 +1,6 @@
 # FTLC 模块标准完全实现、构建 mcpp 与性能：子设计方案
 
-**日期：** 2026-12-27；第 3 版 2026-12-28 · **状态：** 已评审，实施中 · **上级：** [设计方案](2026-12-27-mcpp-modules-design.md)、[第一、二阶段实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · **本方案的实施计划：** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR：** mcpp-community/ftlc#2 · **用例：** [`tests/cppiso/`](../../tests/cppiso/run.py)
+**日期：** 2026-12-27；第 3 版 2026-12-28 · **状态：** 已评审，实施中 · **上级：** [设计方案](2026-12-27-mcpp-modules-design.md)、[第一、二阶段实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · **本方案的实施计划：** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR：** mcpp-community/ftlc#2 · **用例：** [`tests/cts/`](../../tests/cts/modules.cpp)
 
 ## 0. 结论
 
@@ -99,6 +99,34 @@ GCC 16.1 为 33/35（不支持私有片段；`export using ::变量` 内部编�
 | `mcpp`：FTLC 链接 | 失败；报错处已 5.9 s，峰值内存 4.0 GB |
 | 重单元 `-c`：总耗时 / 其中导入 | 0.63 s / 0.61 s |
 
+### 3.5 链接器与增量构建
+
+FTLC 不用 LLVM 或系统链接器。`-c` 不生成机器码，目标文件是只含 `.ftlc.tu` 节（单元记录）的 ELF 容器；链接时合并全部单元记录，对整个程序做前端和代码生成，自己写出可执行文件（ELF、Mach-O、PE、Wasm）。`-fuse-ld=` 接受后忽略；不能链接其他编译器产出的 `.o`、`.a`、`.so`（[differences.md](../../docs/differences.md)）。
+
+后果：改一个单元后重链要重做整个程序的前端和代码生成，这是增量构建的下限。要降低它只能让链接复用结果：常驻编译器（M6，省前端）或按函数缓存机器码（未立项，需先量代码生成占比）。
+
+### 3.6 构建性能：现状与可达
+
+本机 32 线程实测；“可达”一栏是目标或推断，未验证。
+
+| 场景 | 参照 | 现在 | 可达 |
+|---|---|---|---|
+| 单个编译（与上游比） | 1.00 | 0.98–1.01 | 持平 |
+| 32 个 `-c` 并发（与上游比） | 1.00 | 0.56–0.60 | 持平现状 |
+| 生成的程序 | 上游 | 逐字节一致 | 运行性能不变 |
+| FTLC 一条命令构建 | 上游约 2.0 s | 约 2.0–2.2 s | 持平 |
+| FTLC 经 `mcpp` 全量 | `mcpp` + LLVM 20.6 s | 默认 6.8 s；`-fdefer-check` 6.0 s；`fast` 4.3 s | 约 4 s |
+| FTLC 改一个实现单元 | — | 5.8 / 5.2 / 3.4 s | 目标 ≤ 2.5 s 未达；≤ 1.6 s 需常驻编译器 |
+| `mcpp` 链接前步骤 | — | 默认 32 s；延后 3.7 s | 已达标 |
+| `mcpp` 全量（到链接报错处，不含代码生成） | GCC 199 s | 默认约 37 s；`-fdefer-check` 约 28 s；`fast` 约 9 s | 冷构建目标 ≤ 40 s；代码生成耗时未量 |
+
+进一步的空间，按把握从大到小：
+
+1. M3 按单元隔离后，合并解析本身拒绝缺失的声明，`-fdefer-check` 的逐单元检查可去掉，严格档的链接（冷缓存 24.6 s）应回到 `fast` 的量级。
+2. 导入时跳过非内联函数体：最重的导入单元里函数体占 16–36%。只改善 `-c` 和逐单元检查。
+3. 常驻编译器：省掉链接时重复的前端（FTLC 约 0.85 s，`mcpp` 至少 5.9 s）。
+4. 惰性 BMI、接口摘要：仅当 N5 未达。
+
 ## 4. 根因
 
 `-c` 只做检查并写“单元记录”（源码加选项）。链接时所有单元进入同一个解析器实例、同一张名字表，单元结束时挑着删内部名字，再靠视图过滤隐藏别的单元的内容。后果：
@@ -182,10 +210,12 @@ src/
     accel/modules/       ftlc.accel.modules   延后检查、接口摘要、BMI
     accel/server/        ftlc.accel.server    常驻编译器（可选）
     sys/                 ftlc.sys             操作系统接口（唯一引系统头的模块）
-tests/
-  cppiso/module/<条款>/  basic.link、module.unit、module.interface、module.import、
-                         module.glob.frag、module.private.frag、module.reach、std.modules
-  accel/                 每项加速开和关，结果一致
+tests/                   mtest 标准布局：按种类分目录，种类下是数据
+  unit/                  FTLC 模块自身（直接 import）
+  e2e/                   按用法运行 ftlc：延后检查、C 库
+  cts/                   C++ Modules 按条款；数据在 cts/cppiso/module/<条款>/（basic.link、
+                         module.unit、module.interface、module.import、module.glob.frag、…、std.modules）
+  bench/                 构建耗时（FTLC_BENCH=1 时才量）
 ```
 
 主目录不整体重排，理由：上游不到一天发了三个版本（65 个源文件，51 个与本分支重叠），首次合并只有 3 处冲突，正因为结构没变；`ir/`、`arch/` 与语言标准无关，解析器同时处理 C 和 C++。Clang 同样是源码按编译阶段、一致性测试按标准条款组织。

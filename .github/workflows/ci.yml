@@ -41,17 +41,14 @@ jobs:
           python3 tools/perf.py build build/ci/ftlc --seed build/ci/seed
       - name: Output identical to upstream
         run: python3 tools/verify.py compare build/ci/upstream/ftlc build/ci/ftlc/ftlc
-      - name: C library tests
-        run: python3 tests/libc/run.py build/ci/ftlc/ftlc
-      - name: Module tests
+      - name: Tests
         run: |
           # the Clang that mcpp used for the LLVM build
           clang=$(grep -ohE '[^" ]+/bin/clang\+\+' target/*/*/compile_commands.json | head -1)
           "$clang" --version
           tools/toolchain.py build/ci/ftlc/ftlc build/ci/toolchain
-          python3 tests/cppiso/run.py build/ci/ftlc/ftlc --clang "$clang" --mcpp "path:$PWD/build/ci/toolchain"
-      - name: Acceleration tests
-        run: python3 tests/accel/run.py build/ci/ftlc/ftlc
+          MCPP_TOOLCHAIN=llvm@23.1.6 MCPP_BIN_FTLC="$PWD/build/ci/ftlc/ftlc" FTLC_TEST_CLANG="$clang" \
+            FTLC_TEST_MCPP="path:$PWD/build/ci/toolchain" mcpp test --no-programs
       - name: Self-host to a fixed point
         run: tools/selfhost.sh build/ci/ftlc/ftlc
       - name: Every target compiles

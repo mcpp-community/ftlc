@@ -68,6 +68,21 @@ MCPP_TOOLCHAIN=path:$PWD/build/toolchain mcpp build --release
 GCC 16.1 and 16.2 do not build these sources yet: their modules support fails on them (implicit members reported
 deleted, unreadable module files, internal compiler errors).
 
+## Tests
+
+The tests are in [mtest](https://github.com/mcpp-community/mtest)'s layout: `tests/unit` (FTLC's modules on their
+own), `tests/e2e` (ftlc as it is run), `tests/cts` (C++ modules, by clause of the standard) and `tests/bench`. mcpp
+builds and runs them, against the `ftlc` it builds or against the one `MCPP_BIN_FTLC` names:
+
+```sh
+MCPP_TOOLCHAIN=llvm@23.1.6 mcpp test
+MCPP_TOOLCHAIN=llvm@23.1.6 MCPP_BIN_FTLC=$PWD/build/stage2 mcpp test --no-programs
+```
+
+`FTLC_TEST_CLANG` and `FTLC_TEST_GXX` also check the module tests' expectations with those compilers,
+`FTLC_TEST_MCPP` builds their programs with an mcpp toolchain such as `path:$PWD/build/toolchain`, and
+`FTLC_BENCH=1` runs the benchmarks. `tests/cts/cppiso/known-failures` lists the module cases that do not pass yet.
+
 ## Self-hosting
 
 `tools/selfhost.sh` builds FTLC with mcpp and FTLC three times over and checks that stages 2 and 3 are the same
