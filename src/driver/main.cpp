@@ -6,7 +6,6 @@ module;
 #include "version.h"
 
 #include <cerrno>
-#include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
 #include <dirent.h>
@@ -649,9 +648,9 @@ String help_lines(StringView text, bool c) {
 
 [[noreturn]] __attribute__((format(printf, 1, 2))) void option_error(const char* fmt, ...) {
     va_list ap;
-    va_start(ap, fmt);
+    __builtin_va_start(ap, fmt);
     String text = Ftl::vformat(fmt, ap);
-    va_end(ap);
+    __builtin_va_end(ap);
     usage(text.c_str(), nullptr);
 }
 

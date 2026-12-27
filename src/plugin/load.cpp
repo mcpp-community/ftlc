@@ -4,7 +4,6 @@
 module;
 
 #include <cerrno>
-#include <cstdarg>
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -410,9 +409,9 @@ struct Loader {
     }
     [[noreturn]] __attribute__((format(printf, 3, 4))) void fail(u32 off, const char* fmt, ...) const {
         va_list ap;
-        va_start(ap, fmt);
+        __builtin_va_start(ap, fmt);
         String buf = vformat(fmt, ap);
-        va_end(ap);
+        __builtin_va_end(ap);
         String msg = path.empty() && root.empty() ? buf : "in " + path_text() + column_note() + ": " + buf;
         fail_at(off, msg);
     }

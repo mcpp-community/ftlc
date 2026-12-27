@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdarg>
 #include <cstdio>
 #include <signal.h>
 #include <unistd.h>
@@ -15,14 +14,14 @@ import std.compat;
 
 extern "C++" {
 
-#define DIAG_FORMAT_ARGS(msg) va_list ap; va_start(ap, fmt); String msg = vformat(fmt, ap); va_end(ap)
+#define DIAG_FORMAT_ARGS(msg) va_list ap; __builtin_va_start(ap, fmt); String msg = vformat(fmt, ap); __builtin_va_end(ap)
 #define DIAG_ENTRIES(name, P, A)                                                                             \
     void name##_printf(FTL_DIAG_UNPAREN P const char* fmt, ...) {                                            \
         va_list ap;                                                                                          \
-        va_start(ap, fmt);                                                                                   \
+        __builtin_va_start(ap, fmt);                                                                                   \
         Message m{fmt, &ap, {}};                                                                             \
         name##_text(FTL_DIAG_UNPAREN A m);                                                                   \
-        va_end(ap);                                                                                          \
+        __builtin_va_end(ap);                                                                                          \
     }                                                                                                        \
     void name##_fmt(FTL_DIAG_UNPAREN P const char* fmt, InitList<FmtArg> args) {                             \
         name##_text(FTL_DIAG_UNPAREN A Message{fmt, nullptr, args});                                         \

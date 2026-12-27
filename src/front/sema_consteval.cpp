@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstdarg>
 
 module ftlc.front;
 
@@ -17,9 +16,9 @@ String float_text(f64 d, bool single);
 String cfmt(const char* f, ...) __attribute__((format(printf, 1, 2)));
 String cfmt(const char* f, ...) {
     va_list ap;
-    va_start(ap, f);
+    __builtin_va_start(ap, f);
     String text = vformat(f, ap);
-    va_end(ap);
+    __builtin_va_end(ap);
     return text;
 }
 

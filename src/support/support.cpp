@@ -6,7 +6,6 @@ module;
 
 #include <cerrno>
 #include <csetjmp>
-#include <cstddef>
 #include <fcntl.h>
 #if ((defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)) && (defined(FTLC_POISON_FREE)))
 #include <malloc.h>
@@ -111,7 +110,7 @@ bool claim_huge_page_slot(int slots) {
     name.sun_family = AF_UNIX;
     for (int k = 0; k < slots; ++k) {
         int n = std::snprintf(name.sun_path + 1, sizeof name.sun_path - 1, "ftlc-huge-pages-%u-%d", unsigned(getuid()), k);
-        if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
+        if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(__builtin_offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
             return true;  // bound until the process ends
         if (errno != EADDRINUSE) return true;  // no way to count: keep them
     }

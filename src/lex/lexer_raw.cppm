@@ -3,7 +3,6 @@
 
 module;
 
-#include <cstddef>
 #include <cstdio>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>
@@ -1658,8 +1657,8 @@ struct RawLexer {
         struct Words {
             u64 w[3];
         };
-        static_assert(sizeof(Words) == sizeof(Token) && offsetof(Token, line_start) == 2 && offsetof(Token, line) == 4
-                      && offsetof(Token, col) == 8 && offsetof(Token, spelling) == 12 && offsetof(Token, sym) == 16);
+        static_assert(sizeof(Words) == sizeof(Token) && __builtin_offsetof(Token, line_start) == 2 && __builtin_offsetof(Token, line) == 4
+                      && __builtin_offsetof(Token, col) == 8 && __builtin_offsetof(Token, spelling) == 12 && __builtin_offsetof(Token, sym) == 16);
         alignas(16) Words buf[room];
         Words* w = buf;
         const char *q = p, *lb = line_begin;
