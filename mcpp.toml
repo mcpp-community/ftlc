@@ -19,3 +19,10 @@ cxxflags     = ["-w", "-DFTL_ARCH_X64", "-DFTL_OS_LINUX"]
 [targets.ftlc]
 kind = "bin"
 main = "src/main.cpp"
+
+# The tests, in mtest's layout: tests/<kind>/*.cpp are programs, what is below them is their data. See docs/build.md.
+[dev-dependencies]
+mcpplibs.mtest = "0.11.6"
+
+[test]
+discover = ["tests/unit/*.cpp", "tests/e2e/*.cpp", "tests/cts/*.cpp", "tests/bench/*.cpp"]
