@@ -1,10 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include <cstdarg>
-#include <unistd.h>
+module;
 
-#include "support/diag_state.h"
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.base;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -863,3 +879,5 @@ String fmt_args(const char* fmt, InitList<FmtArg> args) {
     return std::move(out.s);
 }
 }
+
+}  // extern "C++"

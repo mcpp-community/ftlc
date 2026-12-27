@@ -9,9 +9,21 @@ standard = "c++23"
 mkembed = { path = "../mkembed", tools = ["mkembed"] }
 
 [build]
-sources      = ["../../src/tools/mkimage.cpp"]
+# The lexer and the layers below it (tools/sources.sh lex), with the image builder they keep for this tool.
+sources      = [
+    "../../src/ftlc.base.cppm",
+    "../../src/ftlc.lex.cppm",
+    "../../src/targets.cppm",
+    "../../src/support/*.cppm",
+    "../../src/support/*.cpp",
+    "../../src/lex/*.cppm",
+    "../../src/lex/*.cpp",
+    "../../src/plugin/plugin.cppm",
+    "../../src/plugin/plugin.cpp",
+    "../../src/tools/mkimage.cpp",
+]
 include_dirs = ["../../src"]
-cxxflags     = ["-w"]
+cxxflags     = ["-w", "-DFTLC_MKIMAGE"]
 
 [targets.mkimage]
 kind = "bin"

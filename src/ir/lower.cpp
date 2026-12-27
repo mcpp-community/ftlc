@@ -1,19 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "front/parser.h"
-#include "ir/lower.h"
+module;
 
-#include "lex/unsupported.h"
-#include "ir/alias.h"
-#include "ir/passes.h"
-#include "ir/x86_vops.h"
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include <atomic>
-#include <deque>
-#include <mutex>
+module ftlc.front;
 
-#include "support/parallel.h"
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -3339,3 +3349,5 @@ void report_undefined(Program& prog, const Vec<UndefinedUse>& undefined, const V
 }
 
 }
+
+}  // extern "C++"

@@ -1,10 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/builder.h"
-#include "ir/cfg.h"
-#include "ir/passes.h"
-#include "ir/util.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -237,3 +254,5 @@ bool fold_exception_flag(const Module& m, Function& f) {
 }
 
 }
+
+}  // extern "C++"

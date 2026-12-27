@@ -1,8 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "lex/lexer.h"
-#include "lex/libimage.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.lex;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -69,3 +88,5 @@ u32 decode_utf8(const char*& p, const char* end) {
 }
 
 }
+
+}  // extern "C++"

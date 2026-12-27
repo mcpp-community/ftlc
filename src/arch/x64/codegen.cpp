@@ -1,19 +1,31 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "backend/backend.h"
+module;
 
-#include "arch/x64/x64_asm.h"
-#include "backend/funcalloc.h"
-#include "ir/alias.h"
-#include "ir/cfg.h"
-#include "ir/passes.h"
-#include "ir/util.h"
-#include "ir/x86_vops.h"
-#include "support/parallel.h"
-
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <unistd.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.codegen;
+
+import std.compat;
+
+#if defined(FTL_ARCH_X64)
+
+extern "C++" {
 
 namespace Ftl::Backend {
 
@@ -8764,3 +8776,7 @@ void Executable::write(const char* path) {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

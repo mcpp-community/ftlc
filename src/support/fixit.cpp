@@ -1,14 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include <numeric>
+module ftlc.base;
 
-#include "support/diag_state.h"
-#include "support/hash.h"
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -602,3 +616,5 @@ void diag_fix_finish() {
 }
 
 }
+
+}  // extern "C++"

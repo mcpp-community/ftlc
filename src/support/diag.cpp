@@ -1,13 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <climits>
+#include <csetjmp>
 #include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
 #include <signal.h>
 #include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "support/common.h"
-#include "support/parallel.h"
-#include "support/diag_state.h"
+module ftlc.base;
+
+import std.compat;
+
+extern "C++" {
 
 #define DIAG_FORMAT_ARGS(msg) va_list ap; va_start(ap, fmt); String msg = vformat(fmt, ap); va_end(ap)
 #define DIAG_ENTRIES(name, P, A)                                                                             \
@@ -872,3 +887,5 @@ void Suggester::consider(const char* cand, usize n, int bias) {
 }
 
 }
+
+}  // extern "C++"

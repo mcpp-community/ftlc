@@ -1,8 +1,25 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "lex/unsupported.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.lex;
+
+import std.compat;
+
+extern "C++" {
 
 //@names-reported
 namespace Ftl {
@@ -174,3 +191,5 @@ const AbsentFacility* absent_facility(StringView fn) {
 
 }
 //@end
+
+}  // extern "C++"

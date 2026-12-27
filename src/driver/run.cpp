@@ -1,17 +1,37 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include <signal.h>
-#include <fcntl.h>
-#include <sys/stat.h>
-#include <unistd.h>
+module;
 
+#include <time.h>
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include "config.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "driver/cache.h"
-#include "driver/driver.h"
-#include "support/hash.h"
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Run {
 
@@ -337,3 +357,5 @@ int main(int argc, char** argv, int first, bool diff) {
 }
 
 }
+
+}  // extern "C++"

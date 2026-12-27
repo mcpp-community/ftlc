@@ -1,6 +1,28 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+#if FTL_STRUCTURE
+
+extern "C++" {
 #include "backend/flowgraph.h"
 
 namespace Ftl::Backend {
@@ -103,3 +125,7 @@ void FlowGraph::analyze() {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

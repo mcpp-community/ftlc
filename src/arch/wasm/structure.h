@@ -2,8 +2,6 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "config.h"
-#include "ir/ir.h"
 
 namespace Ftl::Wasm {
 

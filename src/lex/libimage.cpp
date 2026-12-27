@@ -1,15 +1,29 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "lex/libimage.h"
-#include "lex/macros.h"
-#include "lex/hooks.h"
+module;
 
-#include <algorithm>
-#include <array>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "support/parallel.h"
+module ftlc.lex;
+
+import std.compat;
+import :preprocess;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -330,25 +344,23 @@ struct Droppable {
 
 const Vec<String>& compiler_names() {
     static Vec<String> names = [] {
-        Vec<String> files = {"src/unity.cpp"}, seen;
         Vec<String> out;
         bool any = false;
-        while (!files.empty()) {
-            String path = take_back(files);
-            if (contains(seen, path)) continue;
-            seen.push_back(path);
+        // every source of the compiler; the assembler and the ISA tables hold no names the library must keep
+        Vec<String> files;
+        for (const auto& e : std::filesystem::recursive_directory_iterator("src")) {
+            String path = e.path().generic_string();
+            if (!e.is_regular_file() || path.starts_with("src/rt/") || path.starts_with("src/tools/")
+                || path == "src/arch/x64/att_asm.cpp" || path == "src/arch/x64/isa.h"
+                || !(path.ends_with(".cpp") || path.ends_with(".cppm") || path.ends_with(".h")))
+                continue;
+            files.push_back(std::move(path));
+        }
+        sort(files);
+        for (const String& path : files) {
             String text;
             if (!read_regular_file(path, text)) continue;
             any = true;
-            for (usize at = text.find("#include \""); at != String::npos; at = text.find("#include \"", at + 1)) {
-                usize b = at + 10, e = text.find('"', b);
-                if (e == String::npos) break;
-                String inc = text.substr(b, e - b);
-                if (inc.starts_with("rt/")) continue;
-                if (inc.starts_with("ftlc_plugin")) continue;
-                if (inc == "arch/x64/att_asm.cpp" || inc == "arch/x64/isa.h") continue;
-                files.push_back("src/" + inc);
-            }
             static constexpr StringView skip_begin = "//@names-reported", skip_end = "//@end";
             for (usize i = 0; i + 1 < text.size(); ++i) {
                 char ch = text[i];
@@ -2607,3 +2619,5 @@ usize reload_library_for_pasted_names(LibraryLoad& load, LexResult& lx) {
 }
 
 }
+
+}  // extern "C++"

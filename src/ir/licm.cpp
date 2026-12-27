@@ -1,11 +1,27 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "ir/passes.h"
+module;
 
-#include "ir/alias.h"
-#include "ir/cfg.h"
-#include "ir/util.h"
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.ir;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::IR {
 
@@ -512,3 +528,5 @@ bool hoist_loop_invariants(const Module& m, Function& f, bool calls_only, bool* 
 }
 
 }
+
+}  // extern "C++"

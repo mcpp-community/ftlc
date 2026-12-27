@@ -1,7 +1,26 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "plugin/plugin.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::ExplainStd {
 void explain(const Plugin::Diag& d, Plugin::Explain& e);
@@ -92,3 +111,5 @@ void run(Diagnostic& g) {
 void install_explainers() { diag_add_explainer(run); }
 
 }
+
+}  // extern "C++"

@@ -1,9 +1,34 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "support/parallel.h"
-#include "lex/lexer.h"
-#include "lex/preprocess.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#if ((defined(__x86_64__)))
+#include <emmintrin.h>
+#endif
+#include <setjmp.h>
+#include <sys/stat.h>
+#include "config.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.lex;
+
+import std.compat;
+import :preprocess;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -993,3 +1018,5 @@ const char* Plugin::skip_cxx_literal(const char* lo, const char* q, const char* 
 
 const Plugin::Plugin& Plugin::template_strings() { return Lit::template_strings; }
 }
+
+}  // extern "C++"

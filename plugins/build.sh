@@ -2,7 +2,8 @@
 # Copyright (c) 2026 Rysana, Inc.
 
 # Builds ./ftlc-plugins: ftlc with the plugins listed in plugins/ftlc_plugins.inc (all five when it is missing).
-# Usage: sh plugins/build.sh, from any directory. FTLC names the ftlc to build with (default: ftlc on the PATH).
+# Usage: sh plugins/build.sh, from any directory. FTLC names the ftlc to build with (default: ftlc on the PATH);
+# it must compile C++ modules.
 set -e
 ftlc=$(command -v "${FTLC:-ftlc}") || { echo "plugins/build.sh: no ftlc: install it or set FTLC" >&2; exit 1; }
 case $ftlc in /*) ;; *) ftlc=$PWD/$ftlc ;; esac
@@ -14,10 +15,13 @@ top=$PWD flags="-std=c++23 -O3" memo=
 # The generated sources, as in docs/build.md.
 mkdir -p build/gen
 "$ftlc" $flags src/tools/mkembed.cpp -o build/mkembed && build/mkembed src build/gen
-"$ftlc" $flags -Isrc -Ibuild/gen src/tools/mkimage.cpp -o build/mkimage
+"$ftlc" $flags -fmodules -DFTLC_MKIMAGE -Isrc -Ibuild/gen $(tools/sources.sh lex) src/tools/mkimage.cpp -o build/mkimage
 build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
 
-build() { "$ftlc" $flags $memo -DFTLC_PLUGINS -Isrc -Iplugins -Ibuild/gen src/unity.cpp -static -o ftlc-plugins; }
+build() {
+    "$ftlc" $flags $memo -fmodules -DFTLC_PLUGINS -Isrc -Iplugins -Ibuild/gen $(tools/sources.sh) \
+        build/gen/runtime_embed.cpp build/gen/libimage_embed.cpp -static -o ftlc-plugins
+}
 
 # The precompiled runtime code that makes ftlc fast: a first build without it compiles src/tools/train and records
 # the code, as in docs/build.md. Done again only when src/ changes.

@@ -1,12 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include <cerrno>
-#include <sys/stat.h>
+module;
 
-#include "plugin/plugin.h"
-#include "support/common.h"
+#include <fcntl.h>
+#include <unistd.h>
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include <sys/stat.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Vscode {
 
@@ -188,3 +206,5 @@ inline void make_dir(const String& d) {
 }
 
 }
+
+}  // extern "C++"

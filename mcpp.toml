@@ -1,5 +1,4 @@
-# FTLC built by mcpp for x86-64 Linux, one translation unit per source file, after two generators
-# have run. docs/build.md describes the steps without mcpp, and for other targets.
+# FTLC built by mcpp for x86-64 Linux, as C++ modules, after two generators have run. docs/build.md describes the steps without mcpp, and for other targets.
 [package]
 name    = "ftlc"
 version = "0.4.25"
@@ -12,22 +11,11 @@ mkembed = { path = "tools/mkembed", tools = ["mkembed"] }
 mkimage = { path = "tools/mkimage", tools = ["mkimage"] }
 
 [build]
-# build.mcpp adds the generated sources. Excluded: the build tools, the unity file, other targets.
-sources      = [
-    "src/**/*.cpp",
-    "!src/tools/**",
-    "!src/unity.cpp",
-    "!src/arch/a64/**",
-    "!src/arch/wasm/**",
-    "!src/backend/flowgraph.cpp",
-    "!src/ir/host_names.cpp",
-    "!src/ir/target_ops.cpp",
-    "!src/os/macos/**",
-    "!src/os/wasi/**",
-]
+# build.mcpp adds the generated sources. Files for other targets are empty when built for this one.
+sources      = ["src/**/*.cpp", "src/**/*.cppm", "!src/tools/**"]
 include_dirs = ["src"]
 cxxflags     = ["-w"]
 
 [targets.ftlc]
 kind = "bin"
-main = "src/driver/main.cpp"
+main = "src/main.cpp"

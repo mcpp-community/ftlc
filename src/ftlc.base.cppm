@@ -1,0 +1,16 @@
+// MIT License, see LICENSE
+// Copyright (c) 2026 Rysana, Inc.
+
+// ftlc.base: containers, diagnostics, threads and files.
+export module ftlc.base;
+
+export import :common;
+export import :containers;
+export import :diag;
+export import :diag_state;
+export import :format;
+export import :hash;
+export import :parallel;
+export import :scan;
+export import :targets;
+export import :track;

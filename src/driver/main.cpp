@@ -1,38 +1,47 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <cerrno>
 #include <cctype>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-#include <chrono>
 #include <cstring>
+#include <dirent.h>
+#if ((defined(__x86_64__)))
+#include <emmintrin.h>
+#endif
+#include <fcntl.h>
 #include <glob.h>
+#include <poll.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
-
-#include "arch/x64/att_asm.h"
-#include "backend/backend.h"
-#include "driver/asm_listing.h"
-#include "driver/cache.h"
-#include "driver/include_report.h"
-#include "driver/driver.h"
-#include "driver/modules.h"
-#include "front/include_expand.h"
-#include "lex/libimage.h"
-#include "plugin/emit.h"
-#include "plugin/load.h"
-#include "front/parser.h"
-#include "lex/preprocessed_text.h"
-#include "ir/facts.h"
-#include "ir/lower.h"
-#include "support/parallel.h"
-#include "support/scan.h"
-#include "support/track.h"
-#include "ir/passes.h"
+#include "config.h"
+#include "ir/ops.h"
+#include "lex/keywords.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 #include "version.h"
 
-extern char** environ;
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
+
+
+extern "C" char** environ;
 
 namespace Ftl {
 extern const char* const runtime_source;
@@ -4086,7 +4095,7 @@ extern "C" __attribute__((noinline)) void __ftl_cpu_gate(const long* sp) {
 extern "C" long __ftl_chunks_all;
 extern "C" __attribute__((weak)) long __ftl_vec_floor;
 #endif
-int main(int argc, char** argv) {
+int ftlc_main(int argc, char** argv) {
 #if defined(__ftl_windows__)
     static Vec<char*> words;
     for (int i = 0; i < argc; ++i) {
@@ -4125,3 +4134,5 @@ int main(int argc, char** argv) {
         return main_on_large_stack(a->argc, a->argv);
     }, &args);
 }
+
+}  // extern "C++"

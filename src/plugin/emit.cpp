@@ -1,13 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
+module;
+
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "config.h"
+#include "plugin/macros.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include "plugin/emit.h"
-#include "support/diag.h"
+module ftlc.front;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl::Plugin {
 
@@ -229,3 +246,5 @@ void write_outputs(const String& dir, const Vec<Emitted>& files, bool trace, Vec
 }
 
 }
+
+}  // extern "C++"

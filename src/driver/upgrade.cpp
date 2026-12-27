@@ -1,21 +1,39 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
+module;
+
+#include <cerrno>
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <dirent.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <setjmp.h>
 #include <signal.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
-#if !defined(__wasi__)
+#include <sys/syscall.h>
+#if ((!defined(__wasi__)))
 #include <sys/utsname.h>
 #endif
-
+#include <sys/wait.h>
 #include <unistd.h>
-
-#include "driver/cache.h"
-#include "driver/semver.h"
-#include "support/diag.h"
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 #include "support/sha256.h"
 #include "version.h"
+
+module ftlc.driver;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -281,3 +299,5 @@ int main(int argc, char** argv) {
 #endif
 
 }
+
+}  // extern "C++"

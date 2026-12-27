@@ -1,18 +1,13 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#define FTLC_MKIMAGE
-#include "support/support.cpp"
-#include "support/diag_options.cpp"
-#include "support/diag_render.cpp"
-#include "support/diag.cpp"
-#include "support/fixit.cpp"
-#include "plugin/plugin.cpp"
-#include "lex/predef.cpp"
-#include "lex/lexer.cpp"
-#include "lex/lexer_plugins.cpp"
-#include "lex/libimage.cpp"
-#include "lex/unsupported.cpp"
+// Built with -DFTLC_MKIMAGE, which keeps the image builder in lex/libimage.cpp.
+#include <cstdio>
+#include <cstring>
+
+import std.compat;
+import ftlc.lex;
+
 #include "runtime_embed.cpp"
 #if defined(FTLC_PLUGINS)
 #define FTLC_PLUGIN_SUPPORT(name, text) \
@@ -35,8 +30,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "usage: mkimage IMAGE.bin EMBED.cpp\n");
         return 2;
     }
-    if (String text; !Ftl::read_regular_file("src/unity.cpp", text))
-        Ftl::fatal("cannot read 'src/unity.cpp': run mkimage in FTLC's top directory");
+    if (String text; !Ftl::read_regular_file("src/main.cpp", text))
+        Ftl::fatal("cannot read 'src/main.cpp': run mkimage in FTLC's top directory");
     String img = Ftl::build_library_image();
     write_if_changed(argv[1], img);
     String embed_path = argv[2], bin = argv[1];

@@ -1,8 +1,25 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#pragma once
-#include "support/common.h"
+module;
+
+#include <climits>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
+
+module ftlc.lex;
+
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 extern const char* const prelude_source;
@@ -335,3 +352,4 @@ const String& all_intrinsic_macros() {
     return r;
 }
 
+}  // extern "C++"

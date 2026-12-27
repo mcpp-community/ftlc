@@ -1,20 +1,39 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
+module;
+
+#include <cerrno>
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fcntl.h>
+#if ((defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)) && (defined(FTLC_POISON_FREE)))
+#include <malloc.h>
+#endif
 #include <pthread.h>
 #include <sched.h>
+#include <setjmp.h>
 #include <signal.h>
-#include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include "config.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
-#include <thread>
+module ftlc.base;
 
-#include "support/common.h"
-#include "support/parallel.h"
+import std.compat;
+
+extern "C++" {
 
 namespace Ftl {
 
@@ -676,10 +695,6 @@ String current_dir() {
 #define FTLC_SYSTEM_MALLOC 1
 #endif
 #if defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)
-#include <new>
-#ifdef FTLC_POISON_FREE
-#include <malloc.h>
-#endif
 constexpr usize small_max = 1024;
 struct FreeBlock { FreeBlock* next; };
 thread_local FreeBlock* free_list[small_max / 16 + 1];
@@ -747,3 +762,5 @@ void operator delete[](void* p, const std::nothrow_t&) noexcept { ftl_release(p)
 #pragma GCC diagnostic pop
 #endif
 #endif
+
+}  // extern "C++"

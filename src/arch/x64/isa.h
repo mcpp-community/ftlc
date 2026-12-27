@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "arch/x64/isa_bits.h"
 
 struct IsaFlag { const char* name; u64 set, unset; };
 struct IsaArch { const char* name; u64 bits; };

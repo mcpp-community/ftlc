@@ -1,9 +1,30 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "backend/backend.h"
-#include "support/parallel.h"
+module;
+
+#include <climits>
+#include <csetjmp>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <setjmp.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 #include "support/sha256.h"
+
+module ftlc.codegen;
+
+import std.compat;
+
+#if defined(FTL_OS_MACOS)
+
+extern "C++" {
 
 namespace Ftl::Backend {
 
@@ -484,3 +505,7 @@ StringView object_unit_section(StringView o) {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

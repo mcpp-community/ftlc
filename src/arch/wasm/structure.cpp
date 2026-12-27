@@ -1,13 +1,31 @@
 // MIT License, see LICENSE
 // Copyright (c) 2026 Rysana, Inc.
 
-#include "arch/wasm/structure.h"
+module;
 
+#include <climits>
 #include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
+#include <setjmp.h>
 #include <unistd.h>
+#include "config.h"
+#include "ir/ops.h"
+#include "support/diag_macros.h"
+#include "support/sanity.h"
 
+module ftlc.ir;
+
+import std.compat;
+
+#if FTL_STRUCTURE
+
+extern "C++" {
+#include "arch/wasm/structure.h"
 #include "backend/flowgraph.h"
 
 namespace Ftl::Wasm {
@@ -451,3 +469,7 @@ Structured structure(const IR::Function& f, const Vec<u8>* early) {
 }
 
 }
+
+}  // extern "C++"
+
+#endif

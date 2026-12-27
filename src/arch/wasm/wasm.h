@@ -2,7 +2,6 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 #pragma once
-#include "backend/backend.h"
 
 namespace Ftl::Backend::Wasm {
 
