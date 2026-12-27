@@ -1491,8 +1491,8 @@ Type* Parser::struct_spec() {
             odr_differs(slot->sd->def_pos, k, name, loc);
             slot = nullptr;
         }
-    if (view_filter_ && !module_exports_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
-        tu_view_decls_[slot].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
+    if (view_filter_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
+        tu_view_decls_[slot].push_back({view_unit(), read_of_line(loc.line)});
     if (tu_main_lines_ && (!anon || td_anon) && depth() == 0 && !nested_outer_ && in_tu_main(loc))
         if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && (!slot || slot == prev->second.t)) {
             bool def = is(Tok::LBrace) || (cxx() && is(Tok::Colon) && peek(1).kind != Tok::Colon);
@@ -1552,8 +1552,8 @@ Type* Parser::struct_spec() {
         if ((!anon || td_anon) && depth() == 0 && in_tu_main(loc)) tu_tag(key, slot, loc);
     }
     Type* st = slot;
-    if (view_filter_ && !module_exports_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
-        tu_view_decls_[st].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line)});
+    if (view_filter_ && cxx() && !anon && class_body_depth_ > 0 && !st->sd->outer && !fn_ && !in_runtime())
+        tu_view_decls_[st].push_back({view_unit(), read_of_line(loc.line)});
     if (!anon && !lx_.attrs.empty()) {
         auto it = std::ranges::lower_bound(lx_.attrs, name_pos, {}, &LexResult::AttrRec::at);
         if (it != lx_.attrs.end() && it->at == name_pos && it->cls) {
@@ -1976,7 +1976,7 @@ Type* Parser::enum_spec(StructDef* owner) {
         if (member_def && member_cls) pop_scope(), cur_class_ = sv_cls;
         if (view_filter_ && cxx() && !name && !scoped && !member_def && enum_ty->is_enum && !in_runtime()
             && depth() == 0 && class_body_depth_ == 0)
-            tu_view_enums_[enum_ty].push_back({static_cast<u32>(tu_count_), read_of_line(name_at.line)});
+            tu_view_enums_[enum_ty].push_back({view_unit(), read_of_line(name_at.line)});
         if (cxx() && !scoped && !member_def && enum_ty->is_enum && !in_runtime()) {
             auto own = [&](u32 sym) {
                 return sym < table_.size() && !table_[sym].empty() && table_[sym].back().kind == EntryKind::EnumConst;
@@ -4423,7 +4423,7 @@ void Parser::using_directive() {
         forget_all_lookups();
         usize at = in_runtime() || pos_ < user_start_ ? 0 : pos_;
         if (at && view_filter_)
-            using_views_[at] = {static_cast<u32>(tu_count_), read_of_line(toks_[at - 1].loc().line)};
+            using_views_[at] = {view_unit(), read_of_line(toks_[at - 1].loc().line)};
         for (u32 n = cur_ns_;; n = nss_[n].parent) {
             bool known = false;
             for (usize i = 0; i < nss_[n].usings.size() && !known; ++i)
@@ -5511,7 +5511,7 @@ void Parser::declare_module(const String& name, bool exported, SrcLoc loc) {
     module_name_ = name.substr(0, name.find(':'));
     if (exported || name.find(':') != String::npos) {
         if (!modules_.insert(name).second) fatal(loc, "module '{}' is declared by two units", name);
-        module_exports_ = true;
+        module_exports_ = true, module_pos_ = pos_;
     } else if (!modules_.contains(name))
         fatal(loc, "module '{}' has no interface unit before this one", name);
 }
@@ -5956,9 +5956,9 @@ void Parser::top_level() {
                 declare(n, EntryKind::Namespace, nullptr, id, peek().loc());
                 cur_ns_ = id;
             }
-            if (view_filter_ && !module_exports_ && !in_runtime() && cxx()) {
+            if (view_filter_ && !in_runtime() && cxx()) {
                 auto& v = tu_view_decls_[ns_view_key(cur_ns_)];
-                Pair<u32, u32> at = {static_cast<u32>(tu_count_), read_of_line(peek().loc().line)};
+                Pair<u32, u32> at = {view_unit(), read_of_line(peek().loc().line)};
                 if (v.empty() || v.back() != at) v.push_back(at);
             }
             if (!accept(Tok::ColonColon)) break;

@@ -415,6 +415,10 @@ void Parser::note_fn_view(Func* f, u32 sym, SrcLoc loc, bool first) {
     note_fn_place(sym, loc);
     if (!view_filter_ || !cxx() || f->cls || in_runtime() || f->runtime || ((f->extern_c || f->c_linkage) && !decl_internal_)) return;
     if (first && (depth() != 0 || class_body_depth_ || cur_class_)) return;
+    if (module_exports_) {
+        tu_view_decls_[f].push_back({view_all, 0});
+        return;
+    }
     if (FnPlace& p = fn_places_[sym]; p.unit != ~0u) {
         if (first) fn_pending_.push_back({f, p.pending}), p.pending = u32(fn_pending_.size());
         return;

@@ -1368,7 +1368,7 @@ bool Parser::unseen_exact(const void* p) const {
     if (it == tu_view_decls_.end() || pos_ < tu_start_ || tu_count_ >= parse_setup.exact_reads->size()) return false;
     const Vec<u32>& reads = (*parse_setup.exact_reads)[tu_count_];
     return none_of(it->second, [&](Pair<u32, u32> e) {
-        return e.first == tu_count_ || (e.second && reads_have(reads, e.second));
+        return e.first == tu_count_ || e.first == view_all || (e.second && reads_have(reads, e.second));
     });
 }
 
@@ -1400,7 +1400,8 @@ bool Parser::view_hides(const void* p, bool enums) const {
     if (it == views.end()) return false;
     const Vec<u32>& reads = (*parse_setup.unit_reads)[tu_count_];
     for (usize i = it->second.size(); i--;)
-        if (auto [unit, read] = it->second[i]; unit == tu_count_ || (read && reads_have(reads, read)))
+        if (auto [unit, read] = it->second[i];
+            unit == tu_count_ || unit == view_all || (read && reads_have(reads, read)))
             return false;
     return true;
 }
@@ -1562,7 +1563,8 @@ void Parser::unit_weak_end() {
 
 void Parser::unit_usings_end() {
     auto own = [&](usize at) {
-        return at > tu_start_ && in_tu_main(toks_[at - 1].loc()) && !in_group_header(toks_[at - 1].loc());
+        return at > tu_start_ && !(module_exports_ && at > module_pos_) && in_tu_main(toks_[at - 1].loc())
+            && !in_group_header(toks_[at - 1].loc());
     };
     erase_if(using_std_at_, own);
     bool any = using_std_ && using_std_at_.empty();

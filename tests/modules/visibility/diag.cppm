@@ -1,0 +1,15 @@
+export module diag;
+export struct Loc { int line; };
+export template <int N> struct Tag {};
+export int report(Loc at, const char* text);
+export int report(const char* text);
+export template <class T> int report(Tag<sizeof(T)>, const T&) { return 0; }
+export int check(Loc at);
+export namespace scale { enum { Base = 1 }; }
+export template <class T> T twice(T x) = delete;
+export int twice(int x);
+export namespace detail { struct Note { int bias = 0; }; }
+export namespace view {
+using namespace detail;
+template <class Add> int visit(const Note* note, Add add) { return add(note->bias); }
+}

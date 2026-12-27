@@ -576,6 +576,7 @@ bool Parser::using_visible(usize at) const {
     if (at < tu_start_ && pos_ >= tu_start_ && !using_views_.empty() && !class_inst_depth_ && !(fn_ && fn_->inst_depth)
         && tu_count_ < parse_setup.unit_reads->size())
         if (auto it = using_views_.find(at); it != using_views_.end() && it->second.first != tu_count_
+            && it->second.first != view_all
             && !(it->second.second && reads_have((*parse_setup.unit_reads)[tu_count_], it->second.second)))
             return false;
     if (at <= pos_ || class_inst_depth_ || (fn_ && fn_->inst_depth)) return true;
@@ -765,7 +766,7 @@ void Parser::note_deleted_template(TemplateDef* td, usize semi) {
     if (semi >= 2 && toks_[semi - 2].kind == Tok::Assign && toks_[semi - 1].kind == Tok::Ident
         && toks_[semi - 1].sym == S_delete) {
         td->deleted = deleted_templates_ = true;
-        if (view_filter_) tu_view_decls_[td].push_back({static_cast<u32>(tu_count_), read_of_line(toks_[semi].loc().line)});
+        if (view_filter_) tu_view_decls_[td].push_back({view_unit(), read_of_line(toks_[semi].loc().line)});
     }
 }
 
@@ -967,9 +968,9 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
              && sym == sym_placeholder_))
         fatal(loc, "redefinition of '{}'", interner().name(sym));
     if (member_shadow) member_shadows_.push_back({sym, p});
-    if (view_filter_ && !module_exports_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
+    if (view_filter_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
         && static_cast<Type*>(p)->is_class())
-        tu_view_decls_[p].push_back({static_cast<u32>(tu_count_), read_of_line(loc.line ? loc.line : peek().loc().line)});
+        tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
     if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0) {
         SrcLoc at = loc.line ? loc : peek().loc();
         if ((kind != EntryKind::Namespace || p) && in_tu_main(at)
