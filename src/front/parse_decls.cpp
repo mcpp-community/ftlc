@@ -9690,27 +9690,6 @@ usize Parser::targs_end(usize k) const {
     return 0;
 }
 
-[[gnu::always_inline]] Parser::ParamExtent Parser::param_ellipsis() {
-    usize e = pos_;
-    for (int d = 0; toks_[e].kind != Tok::Eof; ++e) {
-        Tok k = toks_[e].kind;
-        if (d == 0 && (k == Tok::Comma || k == Tok::RParen)) break;
-        if (usize ae = k == Tok::Lt && e > pos_ && toks_[e - 1].kind == Tok::Ident ? targs_end(e) : 0) e = ae - 1;
-        else if (opens(k)) ++d;
-        else if (closes(k)) --d;
-    }
-    usize ell = toks_[e - 1].kind == Tok::Ellipsis ? e - 1
-        : e >= 2 && toks_[e - 1].kind == Tok::Ident && toks_[e - 2].kind == Tok::Ellipsis ? e - 2
-                                                                                          : 0;
-    if (ell) return {ell, e, ell};
-    for (usize k = pos_ + 2; k < e; ++k)
-        if (Tok b = toks_[k - 1].kind;
-            toks_[k].kind == Tok::Ellipsis && (b == Tok::Amp || b == Tok::AmpAmp || b == Tok::Star)
-            && toks_[k - 2].kind == Tok::LParen)
-            return {k, e, e};
-    return {0, e, 0};
-}
-
 void Parser::c_nested_tags(Type* c, SrcLoc loc) {
     for (const auto& [ns, nt] : c->sd->nested)
         if (nt->is_struct() && nt->sd->outer == c) {

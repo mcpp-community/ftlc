@@ -51,8 +51,8 @@ build/cross-$target $flags $defines -fsigned-char -Isrc -I$gen src/unity.cpp -o 
 
 ## With mcpp
 
-[`mcpp build`](https://github.com/mcpp-community/mcpp) builds FTLC from `mcpp.toml`, with GCC, or with an ftlc laid
-out as a toolchain directory:
+[`mcpp build`](https://github.com/mcpp-community/mcpp) builds FTLC for x86-64 Linux from `mcpp.toml`, one
+translation unit per source file, with GCC, LLVM, or an ftlc laid out as a toolchain directory:
 
 ```sh
 tools/toolchain.py build/stage2 build/toolchain
