@@ -59,11 +59,23 @@ graph TD
 | M-1 | mcpp 构建 | 完成：根包、两个 host tool、`build.mcpp` |
 | M-2 | CI 接入 `verify.py` 与模块测试 | **未做** |
 | C-1..C-9 | 头文件形态下的结构清理、多翻译单元构建 | 完成 |
-| P、T | 模块 `ftlc.base`、`x64enc`、`lex`、`ir`、`front`、`codegen`、`driver`（lowering 并入 `front`） | 完成：接口为分区，原 `.cpp` 为实现单元 |
-| K-1..K-5 | 宏治理 | **部分**：跨单元共享的宏集中到只定义宏的头文件；改写为 `constexpr` / 函数尚未进行 |
+| P、T | 模块 `ftlc.base`、`x64enc`、`lex`、`ir`、`front`、`codegen`、`driver`（lowering 并入 `front`） | 完成：自成一体的头文件全部改为分区，原 `.cpp` 为实现单元；保留的头文件见下 |
+| K-1..K-5 | 宏治理 | 完成可改写部分：30 个操作集合宏改为 `constexpr OpSet`（输出一致，编译速度不变）；编译器源码（不含 `src/rt`）的 `#define` 由 98 降至 68，保留原因见下 |
 | E-1 | 删 `unity.cpp`、`extern "C++"` | 部分：`unity.cpp` 已删；`extern "C++"` 保留（下层仍前向声明上层定义的实体） |
 | E-2 | 插件适配 | 完成：`plugin/builtin.cpp` 作为导入方编译内置插件，插件源码不变 |
 | E-3 | 文档 | 完成：`docs/build.md` 的命令逐条执行通过 |
+
+### 保留的头文件与宏
+
+| 保留项 | 原因 |
+|---|---|
+| `config.h`、`version.h`、`support/diag_macros.h`、`support/sanity.h`、`lex/keywords.h`、`ir/ops.h`、`front/saved_state.h`、`plugin/macros.h` | 只定义宏或宏列表，模块不导出宏 |
+| `arch/x64/isa.h`、`codegen_check.h`、`win64.h`、`os/windows/pe.h` | 在类体或文件中部包含的片段，不能独立成单元 |
+| `plugin/plugin.h`、`load.h` | 保持插件源码兼容 |
+| `support/sha256.h`、`tools/embed.h` | 与构建期工具共用 |
+| X-macro 列表与展开、字符串化（`GATED`、`HookId` 名称） | 语言内没有替代 |
+| 目标与系统条件、CPU 门槛宏、`FTLC_PLUGIN`、`FTLC_VERSION_FULL` | 预处理期决定 |
+| `FTL_CHECKED` / `FTL_CK` | 改成函数后检查代码在每种构建中都要编译 |
 
 ### 验证结果
 
@@ -72,8 +84,8 @@ graph TD
 | G1 差分（基线 `9100b97`） | x64：FTLC 构建与 LLVM 构建（同后端基线）103/103；a64-linux、a64-macos、x64-windows、wasm32、wasm64 交叉编译器各 102/102 |
 | G2 | `stage2 == stage3`（`docs/build.md` 步骤与 `tools/selfhost.sh` 两种方式） |
 | G3 | LLVM 23.1.6 通过；**GCC 16.1 / 16.2 不通过** |
-| G4 | 编译器速度 0.98–1.00× |
-| 模块测试 | FTLC 单命令与 `-c`、GCC、mcpp + LLVM 全部通过 |
+| G4 | 编译器速度 0.98–1.01×；机器有其他负载时单次测量波动到 1.10 |
+| 模块测试 | FTLC 单命令与 `-c`、GCC 直接编译、mcpp（LLVM、GCC、FTLC 三个工具链）44/44 |
 
 GCC 的问题都在其模块实现上：隐式特殊成员被判为删除、BMI 读取失败、`operator<=>` 改编名冲突、`cc1plus` 段错误。已做的规避（`extern constinit thread_local`、预处理器改为内部分区、去掉全局模块片段中的 `<cmath>`）让 162/173 个单元通过，剩余部分未继续投入。
 
@@ -83,6 +95,7 @@ GCC 的问题都在其模块实现上：隐式特殊成员被判为删除、BMI 
 |---|---|
 | 多单元可见性过滤作用于接口单元 | 导入方丢失非模板重载、类型别名后找不到类型、模板实例化时丢失 using 指令 |
 | `-c` 要求未启用的 `#if` 中 `import` 的接口 | mcpp 依赖扫描按预处理结果，不会先构建该接口 |
+| 接口单元和分区里未写 `inline` 的 `const` / `constexpr` 变量被当作内部链接 | 导入方报未声明的标识符 |
 
 ## 阶段 3：mcpp + FTLC + C++ Modules 自举（已完成）
 
@@ -102,8 +115,7 @@ GCC 的问题都在其模块实现上：隐式特殊成员被判为删除、BMI 
 
 ## 遗留项
 
-1. 宏改 `constexpr` / 函数（需求 R3）。
-2. 去掉 `extern "C++"`，让声明归属各自模块。
-3. FTLC 全量构建耗时：`-c` 时导入方重新解析接口单元。
-4. GCC 支持：随 GCC 版本复查。
-5. CI（M-2、B-4）与发布校验和。
+1. 去掉 `extern "C++"`，让声明归属各自模块。
+2. FTLC 全量构建耗时：`-c` 时导入方重新解析接口单元。
+3. GCC 支持：随 GCC 版本复查。
+4. CI（M-2、B-4）与发布校验和。
