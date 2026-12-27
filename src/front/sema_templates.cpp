@@ -1982,6 +1982,7 @@ bool Parser::var_template_spec(TemplateDef* td) {
         td->is_var = true;
         td->name = primary->name;
         td->args_pos = k + 1;
+        check_exported_partial(toks_[k].loc());
         if (!(tu_main_lines_ && any_of(primary->partials, [&](TemplateDef* p) {
                 return p->pos < tu_start_ && p->params.size() == td->params.size() && same_args_tokens(p, td);
             })))
@@ -2307,6 +2308,7 @@ void Parser::template_decl(TemplateDef* pre) {
                     if (!accept(Tok::Semi)) skip_class_def(td);
                     return;
                 }
+        check_exported_partial(toks_[td->args_pos - 1].loc());
         TemplateDef** declared = nullptr;
         for (TemplateDef*& p : primary->partials)
             if (!p->body_pos && p->params.size() == td->params.size() && same_args_tokens(p, td)) declared = &p;
@@ -2361,6 +2363,7 @@ void Parser::template_decl(TemplateDef* pre) {
                 error(toks_[name_at].loc(), "redefinition of '{}'", interner().name(td->name));
                 return;
             }
+            check_export_redeclaration(old, td->name, toks_[name_at].loc());
             if (fwd) inherit_template_defaults(old->params, td->params);
             if (!fwd) define_forward_template(old, td->params, td->pos);
             return;
@@ -2828,6 +2831,7 @@ void Parser::template_decl(TemplateDef* pre) {
                 }
         if (!td->fwd_decl) {
             if (TemplateDef* f = decl_of(t, UINT32_MAX)) {
+                check_export_redeclaration(f, name, toks_[td->pos].loc());
                 f->def = td;
                 return;
             }
@@ -4824,6 +4828,7 @@ Vec<TArg> Parser::template_args(TemplateDef* td, Vec<TArg> given, usize upto) {
             StringView n = interner().name(td->name);
             fatal(peek().loc(), "too few template arguments for '{}'", n);
         }
+        InModule context(*this, p.dflt_pos, td->runtime);  // [basic.lookup]: the names where it was defined
         SavedState st = save();
         split_pos_ = SIZE_MAX;
         push_scope();
@@ -7287,6 +7292,7 @@ bool Parser::eval_concept(ConceptDef* cd, Vec<TArg> args) {
     ConceptDef* post = nullptr;
     Type* tag = nullptr;
     if (lib_redirects_) [[unlikely]] post = concept_redirect(td, cd, args, tag);
+    InModule context(*this, cd->expr_pos, td->runtime);  // [basic.lookup]: the names where it was defined
     u8& slot = c->second;
     bool r = softly([&] {
         push_floor_scope();
@@ -8046,6 +8052,7 @@ bool Parser::check_constraints_impl(TemplateDef* td, const Vec<TArg>& args, Dedu
             replay(m);
             return m.ok;
         }
+    InModule context(*this, td->pos, td->runtime);  // [basic.lookup]: the names where it was defined
     u32 access_before = access_asked_;
     int diags_before = diag_errors() + diag_warnings();
     Func* fn = fn_;

@@ -280,8 +280,8 @@ void check(const Case& c) {
         test{"clang++"} = [c, compiler] { holds("clang++", judge(c, temp_dir() / "clang", clang(compiler, c))); };
 }
 
-const std::array<std::string_view, 10> clauses{
-    "basic.link", "basic.lookup", "module.context", "module.glob.frag", "module.import",
+const std::array<std::string_view, 11> clauses{
+    "basic.def.odr", "basic.link", "basic.lookup", "module.context", "module.glob.frag", "module.import",
     "module.interface", "module.private.frag", "module.reach", "module.unit", "std.modules"};
 
 void clause_cases(std::string_view section) {
@@ -291,6 +291,7 @@ void clause_cases(std::string_view section) {
     }
 }
 
+CTS basic_def_odr{"basic.def.odr", [] { clause_cases("basic.def.odr"); }};
 CTS basic_link{"basic.link", [] { clause_cases("basic.link"); }};
 CTS basic_lookup{"basic.lookup", [] { clause_cases("basic.lookup"); }};
 CTS module_context{"module.context", [] { clause_cases("module.context"); }};

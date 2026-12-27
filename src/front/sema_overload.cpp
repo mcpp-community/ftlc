@@ -413,6 +413,7 @@ void Parser::add_sret_param(Type*& fty, Vec<Var*>& params, const Type* shared) {
 Func* Parser::declare_func(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& params) {
     Func* f = declare_func_impl(name, ty, loc, params);
     f->pack_syms = packs_of(ty);
+    if (!fragment_only_.empty() && !depth()) declared_again(f);
     return f;
 }
 
@@ -479,6 +480,7 @@ static bool replaces_library(const Type* lib, const Type* own) {
 
 Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& params) {
     note_overload_decl(name);
+    note_global(name);
     if (!in_runtime() && ty && ty->kind == TypeKind::Func) {
         static const u32 iter_move = interner().intern("iter_move");
         if (name == iter_move) lib_redirects_ |= 2;
@@ -684,6 +686,7 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
                     fatal(loc, "functions that differ only in their return type cannot be overloaded ('{}' and '{}')",
                           Types::display(f->ty->base), Types::display(ty->base));
                 }
+                if (!depth()) check_export_redeclaration(f, name, loc);
                 set_defaults(f, params);
                 if (!force_global_) f->hidden_in = nullptr;
                 if (tu_main_lines_ && !in_runtime()) {
@@ -723,8 +726,9 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
     if (tu_main_lines_ && cxx() && depth() == 0 && !cur_class_ && !in_runtime() && !collecting_ && !force_global_
         && in_tu_main(loc) && !in_group_header(loc))
         tu_main_funcs_.push_back({name, f});
-    if (module_state_.exporting) exported_.insert(f);
+    if (exporting()) exported_.insert(f);
     if (u32 owner = module_owner()) attached_.emplace(f, owner);
+    note_fragment_decl(f, loc);
     f->hides_rt = lib_set;
     if (!lx_.asm_labels.empty() || f->extern_c || (unit_langs_ && f->c_linkage == 1)) [[unlikely]] {
         u32 label = asm_label(name, loc);

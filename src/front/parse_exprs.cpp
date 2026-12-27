@@ -2171,9 +2171,20 @@ Expr* Parser::postfix(Expr* e) {
     return postfix_full(e);
 }
 
+// Whether the name is one of another unit's global module fragment, with no overload this unit can see.
+bool Parser::out_of_unit(const Entry& e) const {
+    if (e.depth != 0 || e.rt || (e.kind != EntryKind::Func && e.kind != EntryKind::Var)) return false;
+    if (!hidden_fragment(e.p)) return false;
+    if (e.kind == EntryKind::Func)
+        for (const Func* f = static_cast<const Func*>(e.p)->next_overload; f; f = f->next_overload)
+            if (!hidden_fragment(f)) return false;
+    return true;
+}
+
 Expr* Parser::postfix_field(Expr* e, bool arrow) {
     Type* s = !arrow ? e->ty : e->ty->kind == TypeKind::Ptr ? e->ty->base : nullptr;
     if (!s || !s->is_class() || !s->sd->complete || s->sd->lazy) return nullptr;
+    if (!private_fragments_.empty() && defined_privately(s)) return nullptr;
     Tok after = peek(2).kind;
     if (after == Tok::LParen || after == Tok::Lt || after == Tok::ColonColon) return nullptr;
     u32 name = peek(1).sym;
@@ -2689,6 +2700,8 @@ Expr* Parser::finish_member(Expr* e, u32 name, const MemberSyntax& syntax, Membe
             note_call(nullptr, nm, e->ty, none, loc);
         return e->ty->is_string() ? string_method(e, nm, none, loc) : vector_method(e, nm, none, loc);
     }
+    if (!private_fragments_.empty() && e->ty->is_struct() && defined_privately(e->ty) && !sfinae_fails())
+        fatal(loc, "'{}' is incomplete here: it is defined in a private module fragment", Types::display(Types::unqual(e->ty)));
     bool failed = false;
     bool fields = !e->ty->is_struct() || !branches(e->ty->sd) || !lookup_hides_fields(e->ty, name, loc, &failed, false);
     if (failed) {
@@ -3179,6 +3192,7 @@ Expr* Parser::primary_cxx_local() {
     const Entry* e = lookup(sym);
     if (!e) return after == Tok::LParen ? primary_cxx_method_call(sym) : primary_cxx_field(sym);
     if (after == Tok::LParen) return nullptr;
+    if (!fragment_only_.empty() && e->depth == 0 && hidden_fragment(e->p)) [[unlikely]] return nullptr;
     if (e->kind == EntryKind::EnumConst || (e->kind == EntryKind::Var && e->depth == 0)) {
         auto member_rules = [&] {
             return e->rt
@@ -4242,6 +4256,11 @@ Expr* Parser::primary_full() {
     if (!e && qns >= 0 && ns_lib_funcs_.contains(u64(qns) << 32 | id.sym)) qns = qual_std, e = lookup_q(qns, id.sym);
     if (cxx() && adl && e && e->kind == EntryKind::Var && peek(1).kind == Tok::LParen && declared_late(id.sym, e, true))
         e = nullptr, memo_at = SIZE_MAX;
+    if (e && !fragment_only_.empty() && out_of_unit(*e)) [[unlikely]]
+        e = nullptr, memo_at = SIZE_MAX;
+    if (unit_hides_ && qns == 0 && (!e || (e->rt && (e->kind == EntryKind::Func || e->kind == EntryKind::Var)))
+        && !name.starts_with('_') && global_c_names_hidden(id.sym)) [[unlikely]]
+        fatal(loc, "use of undeclared identifier '::{}' ('import std;' declares no C names in the global namespace)", name);
     if (cxx() && !qualified && e && e->depth == 0 && body_class_ && !this_var_ && body_class_->is_struct()
         && id.kind == Tok::Ident && peek(1).kind != Tok::LParen && peek(1).kind != Tok::ColonColon)
         for (const Field& f : body_class_->sd->fields)

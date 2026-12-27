@@ -1,0 +1,11 @@
+#include <cstdio>
+import a;
+import b;
+int main() {
+  int x = a_bump();
+  int y = b_bump();
+  int m = a_next();
+  int n = b_next();
+  a_slot() = 7;
+  std::printf("%d %d %d %d %d %d %d\n", x, y, m, n, a_counter() == b_counter(), b_slot(), b_take(a_make()));
+}

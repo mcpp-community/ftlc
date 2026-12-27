@@ -516,9 +516,7 @@ class Parser {
             user_end_ = toks_.size();
             c_lib_begin_ = parse_setup.c_lib_begin;
             c_lib_end_ = parse_setup.c_lib_end;
-            unit_starts_.push_back(user_start_);
-            for (usize i = user_start_; i < toks_.size(); ++i)
-                if (toks_[i].kind == Tok::Ident && toks_[i].sym == sym_tu_end_) unit_starts_.push_back(i + 1);
+            record_unit_starts();
         }
         if (!cxx || unit_langs_) c_names();
         for (i32& o : hook_off_) o = -1;
@@ -2844,6 +2842,11 @@ class Parser {
     // Whether the token being parsed belongs to a unit that sees none of the library's macros.
     bool macros_hidden() const;
     Vec<usize> unit_starts_;
+    void record_unit_starts() {
+        unit_starts_.push_back(user_start_);
+        for (usize i = user_start_; i < prog_end_; ++i)
+            if (toks_[i].kind == Tok::Ident && toks_[i].sym == sym_tu_end_) unit_starts_.push_back(i + 1);
+    }
     void c_names();
     usize user_end_ = 0;
     bool lib_cxx_ = false, units_started_ = false;
@@ -2942,7 +2945,7 @@ class Parser {
     };
     Vec<UnitUndo> unit_undo_, group_undo_;
     [[gnu::noinline]] void unit_edit(UnitEdit k, u32 key, void* p, u64 bits, SrcLoc at) {
-        if (module_state_.exporting && k == UnitEdit::Entry) exported_here_.insert(bits << 32 | key);
+        if (exporting() && k == UnitEdit::Entry) exported_here_.insert(bits << 32 | key);
         if (in_tu_main(at) && lx_.collect_uses.empty()) (in_group_header(at) ? group_undo_ : unit_undo_).push_back({k, key, p, bits});
     }
     void undo_unit_edits(Vec<UnitUndo>& log);
@@ -2953,7 +2956,7 @@ class Parser {
             });
     }
     [[gnu::noinline]] void tu_tag(u32 key, Type* t, SrcLoc loc) {
-        if (module_state_.exporting) exported_.insert(t);
+        if (exporting()) exported_.insert(t);
         if (u32 owner = module_owner()) attached_.emplace(t, owner);
         (in_group_header(loc) ? group_tags_ : tu_tags_).push_back({key, t});
     }
@@ -5021,6 +5024,8 @@ class Parser {
     };
     enum class MemberNext : u8 { Value, Call, StaticFn, Ends };
     Expr* finish_member(Expr* e, u32 name, const MemberSyntax& syntax, MemberNext& then);
+    bool out_of_unit(const Entry& e) const;
+    bool global_c_names_hidden(u32 sym) const;
     Expr* finish_member_call(Expr* e, u32 name, Vec<Expr*> args, const MemberSyntax& syntax);
     Expr* finish_member_qualifier(Expr* e, Type* q);
     Expr* finish_lambda_template_call(Expr* e, const Vec<TArg>& given, Vec<Expr*> args, SrcLoc loc);
@@ -5650,6 +5655,11 @@ class Parser {
     bool module_decl();
     void declare_module(const String& name, bool exported, SrcLoc loc);
     [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
+    usize unit_begin() const;
+    void check_first_declaration(usize at, SrcLoc loc);
+    void check_import_place(usize at, SrcLoc loc);
+    void check_export(SrcLoc loc);
+    void check_exported();
     ModuleState module_state_;
     Vec<Func*> module_bodies_;  // in-class bodies an interface unit has yet to parse
 
@@ -5665,9 +5675,14 @@ class Parser {
         Type* type;
         bool exported;
     };
+    struct ModuleUsing {
+        u32 ns, target;  // the namespace that holds the directive and the one it names; no target: std
+        bool exported;
+    };
     struct ModuleNames {
         Vec<ModuleName> names;
         Vec<ModuleTag> tags;
+        Vec<ModuleUsing> usings;
         Vec<Pair<String, bool>> imports;  // and whether each is exported
     };
     UnorderedMap<String, ModuleNames> module_names_;
@@ -5675,8 +5690,11 @@ class Parser {
     // Entities attached to a named module, with its number: they merge with other units' declarations in that module only.
     UnorderedMap<const void*, u32> attached_;
     UnorderedMap<String, u32> module_ids_;
+    // The library's declarations are read on demand, wherever the parser is, an `export` included: none of the module
+    // rules applies to them. A diagnostic there would also leave the parser's state half restored.
+    bool exporting() const { return module_state_.exporting && !in_runtime(); }
     u32 module_owner() {  // of what is declared now; 0 for the global module
-        if (!module_state_.attached()) return 0;
+        if (!module_state_.attached() || in_runtime()) return 0;
         return module_ids_.try_emplace(module_state_.name, u32(module_ids_.size() + 1)).first->second;
     }
     u32 owner_of(const void* p) const {
@@ -5684,6 +5702,59 @@ class Parser {
         return it == attached_.end() ? 0 : it->second;
     }
     static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
+    // [module.interface]: a declaration of namespace scope may be exported only if the first one was (callers at
+    // block scope do not ask).
+    void check_export_redeclaration(const void* prior, u32 name, SrcLoc loc) {
+        if (exporting() && !class_body_depth_ && owner_of(prior) && !exported_.contains(prior))
+            fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
+    }
+    void check_exported_using(const Entry& e, u32 name, SrcLoc loc);
+    void check_exported_partial(SrcLoc loc) {  // [module.interface]
+        if (module_state_.unbraced_export == i64(cur_ns_) && !class_body_depth_ && !in_runtime())
+            fatal(loc, "'export' cannot declare a partial specialization outside braces");
+    }
+    // What other units cannot use although it is in the one program: functions and variables a header declares in a
+    // global module fragment ([module.global.frag]), and classes defined in a private module fragment
+    // ([module.private.frag]). Each carries the tokens of the unit that declared it, which may use it.
+    struct OwnerSpan {
+        usize begin, end = SIZE_MAX;
+        bool holds(usize at) const { return at >= begin && at < end; }
+    };
+    struct FragmentDecl {
+        u32 line;               // where the header declares it
+        Vec<OwnerSpan> owners;  // the units that declare it themselves
+    };
+    UnorderedMap<const void*, FragmentDecl> fragment_only_;
+    UnorderedSet<u32> global_declared_;  // names the program itself declares or brings into the global namespace
+    void note_global(u32 name) {
+        if (unit_hides_ && !depth() && !in_runtime()) global_declared_.insert(name);
+    }
+    Vec<const void*> fragment_new_;  // those the current unit declares, whose end is not yet known
+    struct PrivateFragment {
+        OwnerSpan unit;
+        usize from;
+    };
+    Vec<PrivateFragment> private_fragments_;
+    bool hidden_fragment(const void* p) const;
+    void note_fragment_decl(const void* p, SrcLoc loc);
+    // The current unit declares what another's global module fragment does, so it may name it too.
+    void declared_again(const void* p) {
+        if (!hidden_fragment(p) || in_runtime()) return;
+        fragment_only_[p].owners.push_back({unit_begin()});
+        fragment_new_.push_back(p);
+    }
+    bool defined_privately(const Type* t) const {  // and so incomplete where the parser is
+        for (const PrivateFragment& f : private_fragments_)
+            if (t->sd->def_pos >= f.from && t->sd->def_pos < f.unit.end) return !f.unit.holds(pos_);
+        return false;
+    }
+    void end_fragments() {
+        for (const void* p : fragment_new_)
+            if (auto it = fragment_only_.find(p); it != fragment_only_.end()) it->second.owners.back().end = pos_;
+        fragment_new_.clear();
+        if (!private_fragments_.empty() && private_fragments_.back().unit.end == SIZE_MAX)
+            private_fragments_.back().unit.end = pos_;
+    }
     u32 merge_key(u32 key, u32 owner) {  // under which a class of an earlier unit is looked for
         return owner ? interner().intern(std::to_string(owner) + "@" + String(interner().name(key))) : key;
     }
@@ -5711,6 +5782,11 @@ class Parser {
         return e.kind == EntryKind::Func && e.ns == static_cast<Func*>(e.p)->ns;
     }
     UnorderedSet<String> imported_modules_;
+    UnorderedSet<usize> exported_usings_;  // using-directives after `export`, by where each took effect
+    void note_exported_using(usize at) {
+        if (exporting()) exported_usings_.insert(at);
+    }
+    void import_using(const ModuleUsing& u);
     ModuleNames* module_record() { return module_state_.unit.empty() ? nullptr : &module_names_[module_state_.unit]; }
     void record_name(u32 sym, const Entry& e) {
         ModuleNames* m = module_record();
@@ -5741,6 +5817,7 @@ class Parser {
         usize locals = 0, funcs = 0;
         bool built = false, scanned = false;
         void end_unit() { differ.clear(), listed.clear(), locals = funcs = 0, scanned = false; }
+        Vec<ModuleUsing> usings;
     };
     UnorderedMap<String, UnitView> unit_views_;
     UnorderedSet<const void*> here_;  // the current unit's declarations, up to here_locals_ and here_funcs_
@@ -5755,27 +5832,34 @@ class Parser {
 
     // While code is instantiated or parsed late, the names its own unit sees: those of a module unit for that unit's
     // code, the current unit's for its own. One view is in place at a time; flip() swaps it in or out.
-    struct InModule {
-        Parser& p;
+    struct View {  // one change of view: kept off the stack, since a soft failure leaves by longjmp
         Vec<Pair<u32, Vec<Entry>>> saved;  // while in place, the current unit's entries; otherwise this view's
         Vec<Pair<Func*, Func*>> links;     // the same for overload chains
-        InModule* below = nullptr;         // the view this one displaced
+        View* below = nullptr;             // the view this one displaced
         String outer;
-        bool switched = false;
+        Vec<ModuleUsing> usings;  // the view's using-directives
+        usize std_pos = SIZE_MAX;
+        usize scopes = 0;  // open when it was entered
+        bool std_directive = false;
+    };
+    Vec<std::unique_ptr<View>> views_;  // those entered and not yet left
+    View* module_view_ = nullptr;       // the view in place, when it is not the current unit's
+    struct InModule {
+        Parser& p;
+        usize mark;
         // Library code names what it uses by its namespace, so it keeps the view in place.
-        InModule(Parser& parser, usize at, bool library) : p(parser) {
-            if (!library && !p.module_spans_.empty()) enter(at);
+        InModule(Parser& parser, usize at, bool library) : p(parser), mark(parser.views_.size()) {
+            if (!library && !p.module_spans_.empty()) p.enter_view(at);
         }
-        ~InModule() {
-            if (switched) leave();
-        }
+        ~InModule() { p.leave_views(mark); }
         InModule(const InModule&) = delete;
         InModule& operator=(const InModule&) = delete;
-        void enter(usize at);
-        void leave();
-        void flip(bool on);
     };
-    InModule* module_view_ = nullptr;  // the view in place, when it is not the current unit's
+    void enter_view(usize at);
+    void leave_views(usize mark);
+    void unwind_views(usize mark, usize scopes);  // after a longjmp past their InModule
+    void flip_view(View& v, bool on);
+    void direct_view(View& v, bool on);
     static constexpr u32 view_all = ~0u;  // the unit of a view record that every unit sees
     // The unit a declaration is recorded for: every unit sees what a module interface declares.
     u32 view_unit() const { return module_state_.exports ? view_all : u32(tu_count_); }
@@ -5989,7 +6073,7 @@ class Parser {
 #define FTL_SOFT_FAIL_STATE(X) X(bool, qualified_call_) X(u8, conv_ref_) X(Type*, qual_obj_) X(QualSelf, qual_self_)
     struct SoftMark {
         SavedState st;
-        usize n_scopes, n_temps, n_queue, n_def, n_live, n_inst, n_pat, n_renamed, n_hidden, n_bodies, n_lazy;
+        usize n_scopes, n_temps, n_queue, n_def, n_live, n_inst, n_pat, n_renamed, n_hidden, n_bodies, n_lazy, n_views;
         Vec<LambdaCtx*> lambdas;
         jmp_buf jmp, *prev;
 #define X(type, member) type saved_##member;
@@ -6002,6 +6086,7 @@ class Parser {
         m.n_scopes = scopes_.size(), m.n_temps = temps_.size(), m.n_queue = lazy_queue_.size();
         m.n_def = defining_.size();
         m.n_lazy = lazy_busy_.size();
+        m.n_views = views_.size();
         m.n_live = live_.size();
         m.n_inst = instantiating_.size(), m.n_pat = patterns_building_.size();
         m.lambdas = lambdas_;
@@ -6022,6 +6107,7 @@ class Parser {
         undo_log.replay(m.n_undo);
         unhide_entries(m.n_hidden);
         if (outer_bodies_.size() > m.n_bodies) leave_bodies(m.n_bodies);
+        unwind_views(m.n_views, m.n_scopes);
         while (scopes_.size() > m.n_scopes) pop_scope();
         if (temps_.size() > m.n_temps) temps_.resize(m.n_temps);
         if (live_.size() > m.n_live) live_.resize(m.n_live);

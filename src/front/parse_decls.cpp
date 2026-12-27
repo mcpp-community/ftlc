@@ -1527,6 +1527,8 @@ Type* Parser::struct_spec() {
                 tu_distinct_tags_.insert(key);
             }
         }
+    if (slot && !anon && !cur_class_ && !depth() && (is(Tok::LBrace) || is(Tok::Colon) || fwd_decl))
+        check_export_redeclaration(slot, name, loc);
     bool own_class = cxx() && slot && !anon && !in_runtime() && slot->is_struct() && slot->sd->complete
         && !slot->sd->user_class && !slot->sd->tmpl && !nested_outer_ && depth() == 0
         && (is(Tok::LBrace) || (is(Tok::Colon) && peek(1).kind != Tok::Colon));
@@ -1562,6 +1564,10 @@ Type* Parser::struct_spec() {
         else if (anon_td_ >> 32 == pos_) sd->linkage_name = u32(anon_td_);
         if (cxx() && !anon && sd->outer && depth() == 0 && class_body_depth_ > 0)
             member_shadows_.push_back({name, slot});
+        if (!anon && depth() == 0 && !cur_class_) {  // also for a lone unit, where no tag is merged
+            if (u32 owner = module_owner()) attached_.emplace(slot, owner);
+            if (exporting()) exported_.insert(slot);
+        }
         if ((!anon || td_anon) && depth() == 0 && in_tu_main(loc)) tu_tag(key, slot, loc);
     }
     Type* st = slot;
@@ -4448,6 +4454,7 @@ void Parser::using_directive() {
     if (sym == S_std && q < 0) {
         if (cur_ns_ && depth() == 0 && !nss_[cur_ns_].using_std_pos) {
             nss_[cur_ns_].using_std_pos = in_runtime() || pos_ < user_start_ ? SIZE_MAX : pos_;
+            note_exported_using(pos_);
             forget_all_lookups();
         }
         return;
@@ -4459,6 +4466,7 @@ void Parser::using_directive() {
     if (depth() == 0) {
         forget_all_lookups();
         usize at = in_runtime() || pos_ < user_start_ ? 0 : pos_;
+        note_exported_using(at);
         if (at && view_filter_)
             using_views_[at] = {view_unit(), read_of_line(toks_[at - 1].loc().line)};
         for (u32 n = cur_ns_;; n = nss_[n].parent) {
@@ -4556,6 +4564,8 @@ void Parser::using_declaration() {
         }
     }
     auto bring = [&](u32 sym, const Entry& copy, SrcLoc at) {
+        if (exporting()) check_exported_using(copy, sym, at);
+        note_global(sym);
         Override b(bringing_, true);
         declare(sym, copy.kind, copy.p, copy.value, peek().loc());
         if (tu_main_lines_ && depth() == 0 && class_body_depth_ == 0 && (copy.kind == EntryKind::Func || copy.kind == EntryKind::Var))
@@ -4636,6 +4646,8 @@ void Parser::using_declaration() {
         fatal(sym_loc, "'{}{}' has not been declared", ns_prefix(u32(q)),
               interner().name(sym));
     Entry copy = *e;
+    if (exporting()) check_exported_using(copy, sym, sym_loc);  // the returns below do not reach bring
+    note_global(sym);
     const Entry* own = lookup(sym);
     if (copy.kind == EntryKind::Template && !static_cast<TemplateDef*>(copy.p)->is_class && own && own != e
         && own->kind == EntryKind::Template && !static_cast<TemplateDef*>(own->p)->is_class && own->ns == cur_ns_
@@ -5577,6 +5589,8 @@ void Parser::top_level() {
             return;
         }
     }
+    // Library declarations read on demand lie past prog_end_.
+    if (module_state_.exporting && depth() == 0 && pos_ >= unit_begin() && pos_ < prog_end_) check_exported();
     if (is(Tok::Ident) && pos_ >= user_start_) {
         u32 sym = peek().sym;
         if ((sym == sym_imported_ || sym == sym_import_) && import_decl()) return;
@@ -5626,7 +5640,7 @@ void Parser::top_level() {
         next();
         if (accept(Tok::KwNamespace)) {
             if (!in_runtime() && peek().kind == Tok::Ident && peek().sym == S_std)
-                using_std_ = true, using_std_at_.push_back(pos_);
+                using_std_ = true, using_std_at_.push_back(pos_), note_exported_using(pos_);
             using_directive();
             return;
         }
@@ -7150,6 +7164,12 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
 
 void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
+    note_global(name);
+    if (exporting() || !fragment_only_.empty())
+        if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_) {
+            check_export_redeclaration(o->p, name, loc);
+            declared_again(o->p);
+        }
     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
             outer_var(label, 0, ty, ds.is_tls, false, loc);
