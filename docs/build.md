@@ -66,3 +66,12 @@ MCPP_TOOLCHAIN=path:$PWD/build/toolchain mcpp build --release
 
 GCC 16.1 and 16.2 do not build these sources yet: their modules support fails on them (implicit members reported
 deleted, unreadable module files, internal compiler errors).
+
+## Self-hosting
+
+`tools/selfhost.sh` builds FTLC with mcpp and FTLC three times over and checks that stages 2 and 3 are the same
+bytes. It takes an ftlc that compiles modules as the first compiler; without one, mcpp builds it with LLVM:
+
+```sh
+tools/selfhost.sh               # or: tools/selfhost.sh build/stage2
+```
