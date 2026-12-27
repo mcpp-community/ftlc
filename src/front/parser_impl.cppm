@@ -5648,6 +5648,7 @@ class Parser {
     void declare_module(const String& name, bool exported, SrcLoc loc);
     [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
     ModuleState module_state_;
+    Vec<Func*> module_bodies_;  // in-class bodies an interface unit has yet to parse
     static constexpr u32 view_all = ~0u;  // the unit of a view record that every unit sees
     // The unit a declaration is recorded for: every unit sees what a module interface declares.
     u32 view_unit() const { return module_state_.exports ? view_all : u32(tu_count_); }

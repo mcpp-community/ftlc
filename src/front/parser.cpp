@@ -1518,6 +1518,10 @@ void Parser::end_translation_unit() {
             if (k->is_ctor) any = true, used |= k->body || k->referenced || k->queued;
         return !any || used;
     };
+    // The unit's internal names go away below, so parse the bodies an importer may still need.
+    for (Func* f : module_bodies_)
+        if (!f->body && !f->queued && f->lazy) f->queued = true, lazy_queue_.push_back(f);
+    module_bodies_.clear();
     drain_lazy();
     unit_weak_end();
     for (usize i = unit_member_defs_ ? 0 : poly_unit_start_; i < poly_classes_.size(); ++i)

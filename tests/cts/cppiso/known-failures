@@ -3,7 +3,6 @@
 basic.link/global-same-name                 # U1: every unit shares one name table
 basic.link/same-name-classes                # U1
 basic.link/same-name-functions              # U1
-basic.link/static-in-partition              # U1: internal names are removed before the importer parses class bodies
 basic.lookup/default-argument               # U1
 module.glob.frag/not-visible                # U4
 module.import/after-declaration             # C1
