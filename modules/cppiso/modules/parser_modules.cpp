@@ -77,6 +77,7 @@ bool Parser::module_decl() {
         next();
         Override exported(module_state_.exporting, true);
         if (!accept(Tok::LBrace)) {
+            Override unbraced(module_state_.unbraced_export, i64(cur_ns_));
             top_level();
             return true;
         }
@@ -172,8 +173,44 @@ void Parser::import_module(const String& name) {
         for (const ModuleTag& t : m->tags)
             if ((same || t.exported) && tags_.try_emplace(t.key, t.type).second)
                 imported_.insert(t.type), tu_tags_.push_back({t.key, t.type});
+        for (const ModuleUsing& u : m->usings)
+            if (same || u.exported) import_using(u);
     }
     note_lookup_change();
+}
+
+// The directive takes effect where the import is, and goes with the importing unit.
+void Parser::import_using(const ModuleUsing& u) {
+    if (!u.target) {
+        if (!u.ns) using_std_ = true, using_std_at_.push_back(pos_);
+        else if (!nss_[u.ns].using_std_pos) nss_[u.ns].using_std_pos = pos_;
+    } else {
+        nss_[u.ns].usings.push_back(u.target);
+        nss_[u.ns].using_pos.push_back(pos_);
+    }
+    user_using_pos_.insert(std::upper_bound(user_using_pos_.begin(), user_using_pos_.end(), pos_), pos_);
+    forget_all_lookups();
+}
+
+// The directives of a view are in place while its code is read, at a position that every token follows.
+void Parser::InModule::direct(bool on) {
+    for (ModuleUsing& u : usings) {
+        if (!u.target && !u.ns) continue;
+        NsInfo& n = p.nss_[u.ns];
+        if (!u.target) {
+            std::swap(n.using_std_pos, std_pos);
+        } else if (on) {
+            n.usings.push_back(u.target), n.using_pos.push_back(0);
+        } else {
+            for (usize i = n.usings.size(); i--;)
+                if (n.usings[i] == u.target && !n.using_pos[i]) {
+                    n.usings.erase(n.usings.begin() + i), n.using_pos.erase(n.using_pos.begin() + i);
+                    break;
+                }
+        }
+    }
+    if (any_of(usings, [](const ModuleUsing& u) { return !u.target && !u.ns; })) std::swap(p.using_std_, std_directive);
+    if (!usings.empty()) p.forget_all_lookups();
 }
 
 void Parser::InModule::enter(usize at) {
@@ -218,6 +255,9 @@ void Parser::InModule::enter(usize at) {
             links.push_back({f, std::exchange(f->next_overload, nullptr)});
         }
     }
+    usings = view.usings;
+    std_directive = true;
+    direct(true);
     p.module_view_ = this;
     p.note_lookup_change();
 }
@@ -230,9 +270,12 @@ Parser::UnitView& Parser::view_of(const String& unit) {
     if (!v.built) {
         UnorderedSet<String> seen;
         const StringView within = StringView(unit).substr(0, unit.find(':'));
-        for (auto [m, same] : module_closure(unit, within, true, seen))
+        for (auto [m, same] : module_closure(unit, within, true, seen)) {
             for (const ModuleName& n : m->names)
                 if (same || n.exported) v.names[n.sym].push_back(&n);
+            for (const ModuleUsing& u : m->usings)
+                if (same || u.exported) v.usings.push_back(u);
+        }
         v.built = true;
     }
     auto list = [&](u32 sym) {
@@ -286,6 +329,7 @@ void Parser::InModule::flip(bool on) {
         for (auto& [f, next] : links) std::swap(f->next_overload, next);
     else
         for (usize i = links.size(); i--;) std::swap(links[i].first->next_overload, links[i].second);
+    direct(on);
 }
 
 void Parser::InModule::leave() {

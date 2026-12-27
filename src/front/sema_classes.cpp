@@ -191,6 +191,7 @@ Expr* Parser::var_template_ref(TemplateDef* td, SrcLoc loc) {
     usize var_init = td->var_init;
     TemplateDef* ooc = var_init ? nullptr : member_var_template_ooc(td, &var_init);
     Vec<TArg> targs = template_args(td, parse_template_arg_list(td));
+    InModule context(*this, td->pos, td->runtime);  // [basic.lookup]: the names where it was defined
     if (!var_init && (in_runtime() || !td->owner || !td->owner->is_struct() || any_dependent(targs)))
         fatal(loc, "static member variable template '{}' is used before its definition",
               String(interner().name(td->name)));
@@ -4143,6 +4144,7 @@ bool Parser::deferred_constraint_holds(Func* f) {
     it->second.state = -1;
     usize rp = it->second.rp;
     Vec<Var*> params = it->second.params;
+    InModule context(*this, rp, f->runtime);
     SavedState st = save();
     push_floor_scope();
     cur_ns_ = f->ns;

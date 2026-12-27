@@ -5675,9 +5675,14 @@ class Parser {
         Type* type;
         bool exported;
     };
+    struct ModuleUsing {
+        u32 ns, target;  // the namespace that holds the directive and the one it names; no target: std
+        bool exported;
+    };
     struct ModuleNames {
         Vec<ModuleName> names;
         Vec<ModuleTag> tags;
+        Vec<ModuleUsing> usings;
         Vec<Pair<String, bool>> imports;  // and whether each is exported
     };
     UnorderedMap<String, ModuleNames> module_names_;
@@ -5701,6 +5706,10 @@ class Parser {
             fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
     }
     void check_exported_using(const Entry& e, u32 name, SrcLoc loc);
+    void check_exported_partial(SrcLoc loc) {  // [module.interface]
+        if (module_state_.unbraced_export == i64(cur_ns_) && !class_body_depth_)
+            fatal(loc, "'export' cannot declare a partial specialization outside braces");
+    }
     // What other units cannot use although it is in the one program: functions and variables a header declares in a
     // global module fragment ([module.global.frag]), and classes defined in a private module fragment
     // ([module.private.frag]). Each carries the tokens of the unit that declared it, which may use it.
@@ -5770,6 +5779,11 @@ class Parser {
         return e.kind == EntryKind::Func && e.ns == static_cast<Func*>(e.p)->ns;
     }
     UnorderedSet<String> imported_modules_;
+    UnorderedSet<usize> exported_usings_;  // using-directives after `export`, by where each took effect
+    void note_exported_using(usize at) {
+        if (module_state_.exporting) exported_usings_.insert(at);
+    }
+    void import_using(const ModuleUsing& u);
     ModuleNames* module_record() { return module_state_.unit.empty() ? nullptr : &module_names_[module_state_.unit]; }
     void record_name(u32 sym, const Entry& e) {
         ModuleNames* m = module_record();
@@ -5800,6 +5814,7 @@ class Parser {
         usize locals = 0, funcs = 0;
         bool built = false, scanned = false;
         void end_unit() { differ.clear(), listed.clear(), locals = funcs = 0, scanned = false; }
+        Vec<ModuleUsing> usings;
     };
     UnorderedMap<String, UnitView> unit_views_;
     UnorderedSet<const void*> here_;  // the current unit's declarations, up to here_locals_ and here_funcs_
@@ -5821,6 +5836,9 @@ class Parser {
         InModule* below = nullptr;         // the view this one displaced
         String outer;
         bool switched = false;
+        Vec<ModuleUsing> usings;  // the view's using-directives
+        usize std_pos = SIZE_MAX;
+        bool std_directive = false;
         // Library code names what it uses by its namespace, so it keeps the view in place.
         InModule(Parser& parser, usize at, bool library) : p(parser) {
             if (!library && !p.module_spans_.empty()) enter(at);
@@ -5833,6 +5851,7 @@ class Parser {
         void enter(usize at);
         void leave();
         void flip(bool on);
+        void direct(bool on);
     };
     InModule* module_view_ = nullptr;  // the view in place, when it is not the current unit's
     static constexpr u32 view_all = ~0u;  // the unit of a view record that every unit sees

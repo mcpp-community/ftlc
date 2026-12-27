@@ -21,6 +21,7 @@ struct ModuleState {
     usize pos = 0;                    // where its purview starts
     String unit;                      // its name with the partition, if importers can name it
     bool exporting = false;           // the declaration being read is exported
+    i64 unbraced_export = -1;         // the namespace of the `export` without braces being read
     bool global_linkage = false;      // inside a linkage specification, which attaches to the global module
     UnorderedSet<String> importable;  // the importable modules of the units so far
 

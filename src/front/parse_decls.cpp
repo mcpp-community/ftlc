@@ -4454,6 +4454,7 @@ void Parser::using_directive() {
     if (sym == S_std && q < 0) {
         if (cur_ns_ && depth() == 0 && !nss_[cur_ns_].using_std_pos) {
             nss_[cur_ns_].using_std_pos = in_runtime() || pos_ < user_start_ ? SIZE_MAX : pos_;
+            note_exported_using(pos_);
             forget_all_lookups();
         }
         return;
@@ -4465,6 +4466,7 @@ void Parser::using_directive() {
     if (depth() == 0) {
         forget_all_lookups();
         usize at = in_runtime() || pos_ < user_start_ ? 0 : pos_;
+        note_exported_using(at);
         if (at && view_filter_)
             using_views_[at] = {view_unit(), read_of_line(toks_[at - 1].loc().line)};
         for (u32 n = cur_ns_;; n = nss_[n].parent) {
@@ -5638,7 +5640,7 @@ void Parser::top_level() {
         next();
         if (accept(Tok::KwNamespace)) {
             if (!in_runtime() && peek().kind == Tok::Ident && peek().sym == S_std)
-                using_std_ = true, using_std_at_.push_back(pos_);
+                using_std_ = true, using_std_at_.push_back(pos_), note_exported_using(pos_);
             using_directive();
             return;
         }

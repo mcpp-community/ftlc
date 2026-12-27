@@ -1696,16 +1696,25 @@ void Parser::unit_weak_end() {
 
 void Parser::unit_usings_end() {
     auto own = [&](usize at) {
-        return at > tu_start_ && !(module_state_.exports && at > module_state_.pos) && in_tu_main(toks_[at - 1].loc())
-            && !in_group_header(toks_[at - 1].loc());
+        return at > tu_start_ && in_tu_main(toks_[at - 1].loc()) && !in_group_header(toks_[at - 1].loc());
     };
+    // Those of an interface unit's purview go too; an import brings them back.
+    ModuleNames* record = module_record();
+    auto keep = [&](u32 ns, u32 target, usize at) {
+        if (record && at > module_state_.pos) record->usings.push_back({ns, target, exported_usings_.contains(at)});
+    };
+    for (usize at : using_std_at_)
+        if (own(at)) keep(0, 0, at);
     erase_if(using_std_at_, own);
     bool any = using_std_ && using_std_at_.empty();
     using_std_ = !using_std_at_.empty();
     for (NsInfo& n : nss_) {
-        if (n.using_std_pos && n.using_std_pos != SIZE_MAX && own(n.using_std_pos)) n.using_std_pos = 0, any = true;
+        const u32 ns = u32(&n - nss_.data());
+        if (n.using_std_pos && n.using_std_pos != SIZE_MAX && own(n.using_std_pos))
+            keep(ns, 0, n.using_std_pos), n.using_std_pos = 0, any = true;
         for (usize i = n.usings.size(); i-- > 0;)
             if (own(n.using_pos[i])) {
+                keep(ns, n.usings[i], n.using_pos[i]);
                 n.usings.erase(n.usings.begin() + i);
                 n.using_pos.erase(n.using_pos.begin() + i);
                 any = true;
