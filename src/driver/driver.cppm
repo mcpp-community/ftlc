@@ -66,6 +66,10 @@ struct Options {
     String p1689_file, p1689_target;
     String module_mapper;
     bool modules = false;
+    bool defer_check = false;    // -fdefer-check
+    bool summary_only = false;   // write only a unit's link summary
+    Vec<String> warning_flags;   // the -W options, for units checked at link time
+    Vec<String> unit_system_dirs;  // the system directories of those units
     String plugin_out;
     String profile, pgo_train;
     int opt_level = 0;
