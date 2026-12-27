@@ -5607,6 +5607,7 @@ class Parser {
     void top_level();
     bool module_decl();
     void declare_module(const String& name, bool exported, SrcLoc loc);
+    [[noreturn]] void unknown_module(const String& name, SrcLoc loc, const char* why);
     String module_name_;            // the module of the current unit, without a partition
     bool module_exports_ = false;   // later units import it: what it declares stays visible
     usize module_pos_ = 0;          // where its purview starts

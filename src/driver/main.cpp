@@ -2205,14 +2205,18 @@ Ftl::ModuleMapper module_mapper(const Options& opt) {
     return m;
 }
 
-// The interface units `decls` imports, directly and indirectly, each after what it imports.
+// The interface units `decls` imports, directly and indirectly, each after what it imports. A missing one is an error
+// only where the parser reaches the import: the scan does not evaluate conditional directives.
 void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls, StringSet& seen, Vec<Unit>& units) {
     for (const String& name : decls.imports) {
         if (Ftl::is_std_module(name) || !seen.insert(name).second) continue;
         String path = mapper.path(name), data;
-        if (!Ftl::read_regular_file(path, data))
-            Ftl::fatal("module '%s' has no compiled interface '%s': compile its interface unit first", name.c_str(),
-                       path.c_str());
+        if (!Ftl::read_regular_file(path, data)) {
+            static UnorderedMap<String, String> missing;
+            missing.emplace(name, path);
+            Ftl::parse_setup.missing_interfaces = &missing;
+            continue;
+        }
         Unit u;
         if (!deserialize_unit(data, u))
             Ftl::fatal("'%s' is not a module interface written by this ftlc", path.c_str());

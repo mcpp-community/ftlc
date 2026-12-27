@@ -5502,7 +5502,7 @@ bool Parser::module_decl() {
     else {
         if (name.starts_with(':')) name = module_name_ + name;
         if (!modules_.contains(name))
-            fatal(loc, "module '{}' is not declared by any unit before this one: add its interface unit", name);
+            unknown_module(name, loc, "is not declared by any unit before this one: add its interface unit");
     }
     return true;
 }
@@ -5513,7 +5513,14 @@ void Parser::declare_module(const String& name, bool exported, SrcLoc loc) {
         if (!modules_.insert(name).second) fatal(loc, "module '{}' is declared by two units", name);
         module_exports_ = true, module_pos_ = pos_;
     } else if (!modules_.contains(name))
-        fatal(loc, "module '{}' has no interface unit before this one", name);
+        unknown_module(name, loc, "has no interface unit before this one");
+}
+
+void Parser::unknown_module(const String& name, SrcLoc loc, const char* why) {
+    if (auto* missing = parse_setup.missing_interfaces)
+        if (auto it = missing->find(name); it != missing->end())
+            fatal(loc, "module '{}' has no compiled interface '{}': compile its interface unit first", name, it->second);
+    fatal(loc, "module '{}' {}", name, why);
 }
 
 bool Parser::import_decl() {
