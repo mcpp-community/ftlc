@@ -2,9 +2,8 @@
 # by g++ when there is none or it fails; it must build itself to the same bytes and reproduce every SHA-256 of
 # checksums.txt.
 name: release
+# Manual only in this fork: its source tree differs from the upstream release that checksums.txt describes.
 on:
-  push:
-    branches: [master]
   workflow_dispatch:
 permissions: {}
 concurrency: {group: release, queue: max}
