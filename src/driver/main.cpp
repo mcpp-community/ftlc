@@ -233,6 +233,8 @@ struct Options {
     Vec<Lang> input_langs;
     String facts;
     String p1689_file, p1689_target;
+    String module_mapper;
+    bool modules = false;
     String plugin_out;
     String profile, pgo_train;
     int opt_level = 0;
@@ -330,11 +332,23 @@ static u64 target_attr_isa_x64(StringView spec) {
     return s.bits();
 }
 
+#include "ftlc_src_digest.h"
 #if __has_include("ftlc_version.h")
 #include "ftlc_version.h"
 #else
 #define FTLC_VERSION_FULL ""
 #endif
+
+// Named g++, gcc or c++ (or <triple>-g++ ...), as a build system's compiler is: the driver then
+// answers and accepts what such a caller expects of GCC. An mcpp toolchain is a directory whose
+// bin/g++ is this ftlc.
+bool invoked_as_gcc(StringView argv0) {
+    StringView base = argv0.substr(argv0.rfind('/') + 1);
+    for (StringView name : {"g++", "gcc", "c++"})
+        if (base.ends_with(name) && (base.size() == name.size() || base[base.size() - name.size() - 1] == '-'))
+            return true;
+    return false;
+}
 
 String target_triple() {
     const char* wasm = Ftl::target_ptr_size == 8 ? "wasm64" : "wasm32";
@@ -849,6 +863,7 @@ Options parse_args(int argc, char** argv) {
     Options o;
     IsaState isa;
     if (argc < 2) help();
+    const bool gcc_driver = invoked_as_gcc(argv[0]);
     bool raw_diagnostics = false;
     Vec<String> ignored_hardening;
     Vec<String> no_effect;
@@ -926,8 +941,9 @@ Options parse_args(int argc, char** argv) {
             o.preprocess = o.deps = o.deps_only = true, o.user_deps = a == "-MM";
         else if (a.starts_with("-fdeps-file=")) o.p1689_file = a.substr(12);
         else if (a.starts_with("-fdeps-target=")) o.p1689_target = a.substr(14);
-        else if (a == "-fmodules-ts" || a.starts_with("-fdeps-format=") || a.starts_with("-fmodule-mapper="))
-            continue;
+        else if (a == "-fmodules" || a == "-fmodules-ts" || a == "-fno-modules") o.modules = a != "-fno-modules";
+        else if (a.starts_with("-fmodule-mapper=")) o.module_mapper = a.substr(16);
+        else if (a.starts_with("-fdeps-format=")) continue;
         else if (Ftl::target_os_macos && a == "-arch" && i + 1 < argc) {
             if (StringView(argv[++i]) != "arm64")
                 option_error("'-arch %s': this ftlc builds arm64 programs only", argv[i]);
@@ -936,16 +952,24 @@ Options parse_args(int argc, char** argv) {
         else if (!Ftl::target_is_x64 && a.starts_with("-mbranch-protection=")) {
             if (a != "-mbranch-protection=none" && !contains(ignored_hardening, a)) ignored_hardening.push_back(a);
         } else if (a == "-dumpmachine" || a == "-dumpversion" || a == "-dumpfullversion") {
-            if (a == "-dumpmachine") std::puts(target_triple().c_str());
+            String triple = target_triple();
+            // The programs are static and carry their own C library: not a glibc target.
+            if (gcc_driver && triple.ends_with("-linux-gnu")) triple.replace(triple.size() - 3, 3, "musl");
+            if (a == "-dumpmachine") std::puts(triple.c_str());
             else std::puts(a == "-dumpversion" ? "16" : "16.2.0");
             std::exit(0);
         } else if (a.starts_with("-print-prog-name=") || a.starts_with("-print-file-name=")) {
             std::puts(a.c_str() + 17);
             std::exit(0);
+        } else if (a == "-print-sysroot") {
+            std::puts("");
+            std::exit(0);
         } else if (a == "-print-search-dirs") {
             std::puts("install: \nprograms: \nlibraries: ");
             std::exit(0);
         }
+        else if (gcc_driver && i + 1 < argc && (a == "-isysroot" || a == "-dumpdir" || a == "-dumpbase" || a == "-B")) ++i;
+        else if (gcc_driver && a.starts_with("-B")) continue;
         else if (a == "-include" && i + 1 < argc) {
             String f = argv[++i];
             if (struct stat st; stat(f.c_str(), &st) == 0 && S_ISREG(st.st_mode) && f[0] != '/')
@@ -1117,6 +1141,8 @@ Options parse_args(int argc, char** argv) {
             help(t);
         }
         else if (a == "--version" || a == "-V") {
+            // A build system reads the compiler family from the first line, and keys caches on it.
+            if (gcc_driver) std::printf("g++ (ftlc %s, source %.12s) 16.2.0\n", ftlc_public_version, FTLC_SRC_DIGEST);
             print_version(stdout);
             if constexpr (Ftl::host_is_experimental)
                 std::fputs(Ftl::experimental_host(Ftl::diag_color()).c_str(), stdout);
