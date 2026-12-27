@@ -1,6 +1,6 @@
 # FTLC 模块标准完全实现：实施计划
 
-**日期：** 2026-12-28 · **状态：** 实施中 · **设计：** [子设计方案](2026-12-27-ftlc-module-conformance-design.md) · **附件：** [一致性探针](2026-12-27-module-conformance-probe.py)
+**日期：** 2026-12-28 · **状态：** 实施中 · **设计：** [子设计方案](2026-12-27-ftlc-module-conformance-design.md) · **用例：** [`tests/cppiso/`](../../tests/cppiso/run.py)
 
 ## 0. 执行约定
 

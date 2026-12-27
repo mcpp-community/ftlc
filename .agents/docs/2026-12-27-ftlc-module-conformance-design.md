@@ -1,6 +1,6 @@
 # FTLC 模块标准完全实现、构建 mcpp 与性能：子设计方案
 
-**日期：** 2026-12-27；第 3 版 2026-12-28 · **状态：** 已评审，实施中 · **上级：** [设计方案](2026-12-27-mcpp-modules-design.md)、[第一、二阶段实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · **本方案的实施计划：** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR：** mcpp-community/ftlc#2 · **附件：** [一致性探针](2026-12-27-module-conformance-probe.py)
+**日期：** 2026-12-27；第 3 版 2026-12-28 · **状态：** 已评审，实施中 · **上级：** [设计方案](2026-12-27-mcpp-modules-design.md)、[第一、二阶段实施计划](2026-12-27-mcpp-modules-implementation-plan.md) · **本方案的实施计划：** [2026-12-28](2026-12-28-ftlc-module-conformance-implementation-plan.md) · **PR：** mcpp-community/ftlc#2 · **用例：** [`tests/cppiso/`](../../tests/cppiso/run.py)
 
 ## 0. 结论
 
