@@ -460,6 +460,7 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "\tor under $XDG_CACHE_HOME)\n"
      "FTLC_CACHE_SIZE\tthe cache's largest size (default: 2G)\n"
      "FTLC_JOBS\tthe default thread count (as -j)\n"
+     "FTLC_ACCEL=off\tturn off what only makes builds faster\n"
      "FTLC_RUN_CACHE_MAX\thow many programs 'ftlc run' keeps (default: 256)\n"
      "FTLC_DIFF_TIMEOUT\tseconds each --diff-opt run may take\n"
      "SOURCE_DATE_EPOCH\tsets __DATE__ and __TIME__\n"
@@ -3576,7 +3577,7 @@ StringView uncached_variable() {
     static constexpr StringView same_output[] = {"FTLC_CACHE=", "FTLC_CACHE_DIR=", "FTLC_CACHE_SIZE=",
         "FTLC_CACHE_VERIFY=", "FTLC_NOCACHE=", "FTLC_JOBS=", "FTLC_MIN_PARALLEL_WORK=",
         "FTLC_VERIFY_IR=", "FTLC_RUN_CACHE_MAX=", "FTLC_DIFF_TIMEOUT=", "FTLC_REQUIRE_LEVEL=",
-        "FTLC_LINK_AGAIN="};
+        "FTLC_LINK_AGAIN=", "FTLC_ACCEL="};
     for (char** e = environ; *e; ++e) {
         StringView v(*e);
         if (v.starts_with("FTLC_") && none_of(same_output, [&](StringView a) { return v.starts_with(a); }))
@@ -3665,6 +3666,15 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 #endif
 }
 
+// How many front ends at once keep huge pages (see main_on_large_stack).
+constexpr int huge_page_slots = 4;
+
+// FTLC_ACCEL=off turns off what only makes builds faster.
+static bool accel_off() {
+    const char* v = std::getenv("FTLC_ACCEL");
+    return v && std::strcmp(v, "off") == 0;
+}
+
 int main_on_large_stack(int argc, char** argv) {
     using namespace Ftl;
     auto [rsp_argc, rsp_argv] = expand_response_files(argc, argv);
@@ -3693,8 +3703,10 @@ int main_on_large_stack(int argc, char** argv) {
     WpArgs wp = expand_wp_options(argc, argv);
     Options opt = parse_args(wp.argc, wp.argv);
     // A build runs many compiles that make no code at once, and the kernel compacting memory for all their huge
-    // pages costs far more than the pages save.
-    if ((opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly) Ftl::disable_huge_pages();
+    // pages costs far more than the pages save: beyond the first few running, they go without.
+    if ((opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly && !accel_off()
+        && !Ftl::claim_huge_page_slot(huge_page_slots))
+        Ftl::disable_huge_pages();
 #if defined(__ftl_windows__)
     if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
         && opt.output.find('.', opt.output.rfind('/') + 1) == String::npos && !opt.output.starts_with("/dev/")

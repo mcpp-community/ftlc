@@ -92,6 +92,8 @@ void* new_arena_chunk();
 void release_arena_chunk(void* m, usize size);
 void enable_arena_chunk_prefault();
 void disable_huge_pages();
+// Whether this process is among the first `slots` front ends running now, which keep huge pages.
+bool claim_huge_page_slot(int slots);
 
 class Arena {
    public:

@@ -25,6 +25,8 @@ module;
 #include <sys/stat.h>
 #if defined(__linux__)
 #include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/un.h>
 #endif
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -105,6 +107,27 @@ void enable_arena_chunk_prefault() { prefetching = true; }
 void disable_huge_pages() {
 #if defined(__linux__)
     prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0);
+#endif
+}
+
+// A slot is an abstract socket name, which the kernel frees when the process that bound it ends.
+bool claim_huge_page_slot(int slots) {
+#if defined(__linux__)
+    int fd = socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return true;
+    sockaddr_un name{};
+    name.sun_family = AF_UNIX;
+    for (int k = 0; k < slots; ++k) {
+        int n = std::snprintf(name.sun_path + 1, sizeof name.sun_path - 1, "ftlc-huge-pages-%u-%d", unsigned(getuid()), k);
+        if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
+            return true;  // bound until the process ends
+        if (errno != EADDRINUSE) return true;  // no way to count: keep them
+    }
+    close(fd);
+    return false;
+#else
+    static_cast<void>(slots);
+    return true;
 #endif
 }
 
