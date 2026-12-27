@@ -39,7 +39,7 @@ Once S1 differs because of an intended change, it becomes a comparison of the ru
 
 | ID | Metric | Threshold | State | Applies from |
 |---|---|---|---|---|
-| N1 | Conformance cases | only increase; all pass at the end of M4 | 26/46 | every milestone |
+| N1 | Conformance cases | only increase; all pass at the end of M4 | 101, no known failures | every milestone |
 | N2 | Full FTLC build through `mcpp` | default at most 10% over the current; deferred checking ≤ 4 s | 6.7 s / 3.9 s | from M2 |
 | N3 | Change one FTLC implementation unit | ≤ 2.5 s; ≤ 1.6 s with the resident compiler | 2.5 s | from M2; the latter M6 |
 | N4 | `mcpp` steps before the link (deferred checking) | ≤ 5 s | 2.9 s | from M2 |
@@ -47,6 +47,7 @@ Once S1 differs because of an intended change, it becomes a comparison of the ru
 | N6 | Acceleration switches | byte-identical output on and off | — | from M2 |
 | N7 | Self-hosting | `stage2` equals `stage3` | met | every milestone |
 | N8 | LLVM builds FTLC and the module tests pass | everything outside the known list passes | met | every milestone |
+| N9 | Change a non-template, non-`constexpr` function body or a comment in an interface unit | only that unit is compiled; wall time ≤ 1.1x the same change in an implementation unit | 181 units, 7.6-7.9 s | M4b |
 
 ## 2. Milestones and tasks
 
@@ -108,6 +109,23 @@ At the end of M3, take stock of what follows in the `mcpp` link and report, then
 | U6 | Cross-unit merging | `cppiso/modules/`, `ir/` | U3 | same header in several units and templates across units pass | M |
 | C1 | Diagnostics (header unit messages included), ownership of the global names of `std` | `cppiso/modules/` | U3, F3 | N1 all pass | M |
 
+### M4b Interface-only BMI
+
+Goal: building from `.cppm` alone is as fast to rebuild as `.cppm` + `.cpp`.
+
+Today the BMI is the unit record, with the whole source text, so any edit of an interface unit rebuilds every importer. The unit record written into the object keeps the whole source (linking is unchanged); only the BMI changes:
+
+- It holds what importers can observe. Function bodies are replaced by a "defined elsewhere" marker unless the function is a template or a member of one, is `constexpr` or `consteval`, or has a deduced return type. The private module fragment and comments are left out. A body with preprocessor directives, or whose braces come from a macro, is kept.
+- Its bytes must not change when only positions move. Line numbers for diagnostics go into a side file that the build system does not track; a missing or stale side file only costs accuracy of positions.
+- `mcpp` compares a BMI that is not GCC's byte for byte, so no change to `mcpp` is needed.
+
+| ID | Task | Where | Depends on | Done when | Size |
+|---|---|---|---|---|---|
+| I1 | Write the interface-only BMI and the side file; parse the marker | `modules/cppiso/modules/`, `driver/`, `front/` | U4 | N9; conformance cases and output unchanged | L |
+| I2 | Incremental benchmark matrix: body, signature, comment, one line, many lines, new unit, changed import, in interface and implementation units, with upstream alongside | `tests/bench/` | — | one command prints the matrix | S |
+
+The link (whole-program front end and code generation, about 3 s for FTLC's own tree) is the floor for both layouts and is not part of this milestone.
+
 ### M5 Building mcpp, final acceptance
 
 | ID | Task | Depends on | Done when | Size |
@@ -134,6 +152,7 @@ T1 → Q1 → T3 → H0 → H1        → H2, H3, H4, H5
 H2, H3, H4, H5 → L1 → U0 → U1 → U2
 U2                            → U3, U5
 U3                            → U4, U6, C1
+U4                            → I1
 F3                            → C1
 U6, F1, F2                    → B1
 B1, C1, U4, U5, A1            → V1
@@ -181,7 +200,9 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M2 | done (PR #4 merged into `main`): F1, F2, F3, A1; P1 measured |
 | X1 | done (PR #5 merged into `main`) |
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
-| M4–M5 | not started |
+| M4 | done (U3, U4, U5, U6, C1, gates; see below) |
+| M4b | not started |
+| M5 | not started |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -223,3 +244,19 @@ Found during M2, recorded for later:
 - All compile steps and the link pass with no source patches and no stubs. Cold release build: 58 s (same tree with GCC 16.1: 211-236 s; single runs).
 - The resulting `mcpp` starts but cannot start subprocesses. Cause, present in upstream 0.4.28: a C++ function pointer passed to an `extern "C"` function written in assembly (`openkal-linux`, `__okl_clone`) stays FTLC's internal function number instead of becoming an address. Ten lines reproduce it.
 - Re-estimate of M5: B1 is this conversion plus what running `mcpp test` then finds (M); N5 (cold build at most 40 s) needs about 30 % more.
+
+### M4 notes
+
+- Diagnostics: misplaced module declarations, imports and exports; `export` after a declaration without it; exported using-declarations of names with internal linkage; a partial specialization declared by `export` outside braces.
+- Visibility: what only a global or private module fragment declares is not usable by importers; a class defined in a private fragment is incomplete to them; `import std;` declares no C names in the global namespace.
+- Delayed work (templates, concepts, `requires` clauses, default template arguments, variable templates, in-class bodies) is read with the names and using-directives of its own module.
+- Library declarations, which are read on demand anywhere, are exempt from all module rules.
+- Views of another unit's names live on a parser-owned stack, so error recovery and soft failures leave them correctly after `longjmp`.
+
+Known limitations:
+
+- In a unit with `import std;`, an unqualified C name is still found (more lenient than GCC); `::name` is rejected.
+- A function with internal linkage (`static`, unnamed namespace) in a header included by several units is one function in the program. Upstream 0.4.28 does the same without modules.
+- Exporting explicit specializations and instantiations is accepted, as the draft allows; GCC rejects it.
+- `ir/vectorize.cpp` creates two instructions in the arguments of one call, so its output depends on the argument evaluation order of the compiler that built FTLC. A build by LLVM differs from upstream in 2 of 103 outputs; compare with a candidate built by FTLC. To be fixed in M5.
+
