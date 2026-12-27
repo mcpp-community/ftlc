@@ -5,7 +5,10 @@ export int report(Loc at, const char* text);
 export int report(const char* text);
 export template <class T> int report(Tag<sizeof(T)>, const T&) { return 0; }
 export int check(Loc at);
-export namespace scale { enum { Base = 1 }; }
+export namespace scale {
+enum { Base = 1 };
+constexpr int Unit = 1;  // external linkage in a module interface, without inline
+}
 export template <class T> T twice(T x) = delete;
 export int twice(int x);
 export namespace detail { struct Note { int bias = 0; }; }

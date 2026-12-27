@@ -6536,7 +6536,8 @@ void Parser::top_level() {
             decl_internal_ = depth() == 0
                 && ((ds.is_static && (ds.static_kw || !ds.is_tls))
                     || (!cxx() && ds.is_constexpr)
-                    || (cxx() && !ds.is_extern && !ds.is_inline && ty->kind != TypeKind::Ref
+                    // [basic.link]: const is not internal in a module interface or partition
+                    || (cxx() && !module_exports_ && !ds.is_extern && !ds.is_inline && ty->kind != TypeKind::Ref
                         && (ty->elem()->is_ptr() ? (ds.is_constexpr && !ds.is_constinit) || (gcv & Var::obj_const)
                                          : ds.is_const && !((spec_cv_ | ty->cv) & Type::cv_volatile))
                         && !declared_extern()));
