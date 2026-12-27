@@ -3,7 +3,7 @@
 
   perf.py gate --seed FTLC [--work DIR]     build both sides as releases are built, then measure and judge them
   perf.py build OUT --seed FTLC [--upstream]  build one side: stage1, the runtime memo, stage2 (OUT/ftlc)
-  perf.py measure REF CAND                  measure two release binaries
+  perf.py measure REF CAND [--slack N]      measure two release binaries; --slack raises the time limits by N
 
 FTLC is a compiler that compiles C++ modules. The upstream side is verify.py's BASELINE; both sides are built by the
 same seed. A copy of REF runs beside the two (the A/A control): a workload whose control strays more than 2% is
@@ -102,8 +102,8 @@ PROGRAMS = {
 
 
 class Bench:
-    def __init__(self, ref, cand, work: pathlib.Path, runs: int):
-        self.work, self.runs = work, runs
+    def __init__(self, ref, cand, work: pathlib.Path, runs: int, slack: float):
+        self.work, self.runs, self.slack = work, runs, slack
         control = work / "control"
         shutil.copy(ref, control)
         self.bins = [("ref", str(ref)), ("control", str(control)), ("cand", str(cand))]
@@ -129,6 +129,7 @@ class Bench:
         return times, memory
 
     def judge(self, label, fn, limit):
+        limit += self.slack
         for attempt in (1, 2):
             times, memory = self.sample(fn)
             low = {n: min(v) for n, v in times.items()}
@@ -149,8 +150,8 @@ class Bench:
         return verdict
 
 
-def measure(ref, cand, tree: pathlib.Path, gen: pathlib.Path, work: pathlib.Path, runs: int):
-    bench = Bench(ref, cand, work, runs)
+def measure(ref, cand, tree: pathlib.Path, gen: pathlib.Path, work: pathlib.Path, runs: int, slack: float = 0.0):
+    bench = Bench(ref, cand, work, runs, slack)
     unity = ["-std=c++23", f"-I{tree}/src", f"-I{gen}", str(tree / "src/unity.cpp")]
     cxx = ["-std=c++23"]
 
@@ -230,6 +231,7 @@ def main():
     two.add_argument("ref")
     two.add_argument("cand")
     two.add_argument("--runs", type=int, default=9)
+    two.add_argument("--slack", type=float, default=0.0, help="for shared machines, where 2%% is below the noise")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ftlc-perf.") as tmp:
         scratch = pathlib.Path(tmp)
@@ -239,12 +241,12 @@ def main():
             return 0
         if args.command == "measure":
             tree = baseline_tree(scratch)
-            gen = scratch / "gen"
+            gen, cand = scratch / "gen", pathlib.Path(args.cand).resolve()
             gen.mkdir()
-            sh(f"{pathlib.Path(args.cand).resolve()} -std=c++23 -O3 src/tools/mkembed.cpp -o {scratch}/mkembed && "
-               f"{scratch}/mkembed src {gen} >/dev/null", tree)
-            return status(measure(pathlib.Path(args.ref).resolve(), pathlib.Path(args.cand).resolve(), tree, gen,
-                                  scratch, args.runs))
+            sh(f"{cand} -std=c++23 -O3 src/tools/mkembed.cpp -o {scratch}/mkembed && {scratch}/mkembed src {gen} >/dev/null && "
+               f"{cand} -std=c++23 -O3 -Isrc -I{gen} src/tools/mkimage.cpp -o {scratch}/mkimage && "
+               f"{scratch}/mkimage {gen}/libimage.bin {gen}/libimage_embed.cpp >/dev/null", tree)
+            return status(measure(pathlib.Path(args.ref).resolve(), cand, tree, gen, scratch, args.runs, args.slack))
         work = pathlib.Path(args.work).resolve() if args.work else scratch / "builds"
         work.mkdir(parents=True, exist_ok=True)
         seed = pathlib.Path(args.seed).resolve()

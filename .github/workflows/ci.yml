@@ -1,0 +1,67 @@
+# Checks of the C++ Modules line: LLVM and FTLC both build it, it emits what the merged upstream release emits, the
+# module tests pass, it reaches a fixed point on itself, every target still compiles, and it is not much slower.
+name: ci
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      FLAGS: -std=c++23 -fmodules -O3 -Wall -Wextra -Wno-unused-parameter
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # the upstream release is taken from history
+      - name: Install xlings
+        uses: openxlings/setup-xlings@cc88ad23fc3c620964a7219575528a8c83434e1f # v1
+      - name: Install mcpp
+        run: |
+          xlings install mcpp -y
+          test -x /usr/bin/time || sudo apt-get install -y time
+      - name: LLVM builds FTLC
+        run: |
+          MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
+          install -D "$(find target -type f -path '*/bin/ftlc')" build/ci/seed
+      - name: Upstream and this tree, built as releases are
+        run: |
+          python3 tools/perf.py build build/ci/upstream --seed build/ci/seed --upstream
+          python3 tools/perf.py build build/ci/ftlc --seed build/ci/seed
+      - name: Output identical to upstream
+        run: python3 tools/verify.py compare build/ci/upstream/ftlc build/ci/ftlc/ftlc
+      - name: Module tests
+        run: |
+          clang=$(find "$HOME/.mcpp" -path '*/xim-x-llvm/23.1.6/bin/clang++' | head -1)
+          test -n "$clang"
+          tools/toolchain.py build/ci/ftlc/ftlc build/ci/toolchain
+          python3 tests/cppiso/run.py build/ci/ftlc/ftlc --clang "$clang" --mcpp "path:$PWD/build/ci/toolchain"
+      - name: Self-host to a fixed point
+        run: tools/selfhost.sh build/ci/ftlc/ftlc
+      - name: Every target compiles
+        run: |
+          for target in a64-linux a64-macos wasm32-wasi wasm64-wasi x64-windows; do
+            arch=${target%%-*} os=${target#*-} gen=build/ci/gen/$target
+            defines="-DFTL_ARCH_${arch^^} -DFTL_OS_${os^^}"
+            build/ci/ftlc/mkembed src "$gen" "$target"
+            build/ci/ftlc/ftlc $FLAGS -DFTLC_MKIMAGE $defines -Isrc -I"$gen" $(tools/sources.sh lex) \
+              src/tools/mkimage.cpp -o "build/ci/mkimage-$target"
+            "build/ci/mkimage-$target" "$gen/libimage.bin" "$gen/libimage_embed.cpp"
+            build/ci/ftlc/ftlc $FLAGS $defines -Isrc -I"$gen" $(tools/sources.sh) "$gen/runtime_embed.cpp" \
+              "$gen/libimage_embed.cpp" -static -o "build/ci/cross-$target"
+          done
+      # A shared runner cannot resolve the 2% of the gates: this only catches large regressions (exit 2 is noise).
+      - name: Speed against upstream
+        run: |
+          rc=0
+          python3 tools/perf.py measure build/ci/upstream/ftlc build/ci/ftlc/ftlc --runs 5 --slack 0.13 || rc=$?
+          test "$rc" != 1
