@@ -5706,6 +5706,27 @@ class Parser {
     Vec<ModuleSpan> module_spans_;
     String context_unit_;  // the unit whose names InModule has put in place
 
+    // What a module unit sees, by symbol: fixed once the unit has ended. The rest is for the current unit: the symbols
+    // whose entries differ between its view and this one, and how much of its declarations has been looked at.
+    struct UnitView {
+        UnorderedMap<u32, Vec<const ModuleName*>> names;
+        Vec<u32> differ;
+        UnorderedSet<u32> listed;
+        usize locals = 0, funcs = 0;
+        bool built = false, scanned = false;
+        void end_unit() { differ.clear(), listed.clear(), locals = funcs = 0, scanned = false; }
+    };
+    UnorderedMap<String, UnitView> unit_views_;
+    UnorderedSet<const void*> here_;  // the current unit's declarations, up to here_locals_ and here_funcs_
+    usize here_locals_ = 0, here_funcs_ = 0;
+    UnitView& view_of(const String& unit);  // brought up to date with the current unit
+    bool view_differs(u32 sym, const Vec<const ModuleName*>& names) const;
+    void end_unit_views() {
+        for (auto& [unit, v] : unit_views_) v.end_unit();
+        here_.clear();
+        here_locals_ = here_funcs_ = 0;
+    }
+
     // While code is instantiated or parsed late, the names its own unit sees: those of a module unit for that unit's
     // code, the current unit's for its own. One view is in place at a time; flip() swaps it in or out.
     struct InModule {
@@ -5715,8 +5736,9 @@ class Parser {
         InModule* below = nullptr;         // the view this one displaced
         String outer;
         bool switched = false;
-        InModule(Parser& parser, usize at) : p(parser) {
-            if (!p.module_spans_.empty()) enter(at);
+        // Library code names what it uses by its namespace, so it keeps the view in place.
+        InModule(Parser& parser, usize at, bool library) : p(parser) {
+            if (!library && !p.module_spans_.empty()) enter(at);
         }
         ~InModule() {
             if (switched) leave();

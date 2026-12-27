@@ -131,31 +131,22 @@ void Parser::InModule::enter(usize at) {
     p.note_lookup_change();
     if (!span) return;
 
-    UnorderedSet<const void*> here = p.imported_;  // the current unit's declarations
-    for (const auto& [sym, q] : p.tu_local_) here.insert(q);
-    for (const auto& [sym, f] : p.tu_main_funcs_) here.insert(f);
-
-    UnorderedSet<String> seen;
-    const StringView within = StringView(span->unit).substr(0, span->unit.find(':'));
-    UnorderedSet<u32> replaced;
-    for (auto [m, same] : p.module_closure(span->unit, within, true, seen))
-        for (const ModuleName& n : m->names) {
-            if (!same && !n.exported) continue;
-            auto& st = p.table_[n.sym];
-            if (replaced.insert(n.sym).second) {
-                saved.push_back({n.sym, st});
-                erase_if(st, [&](const Entry& e) { return e.depth == 0 && here.contains(e.p); });
-            }
-            if (!declares_function(n.entry)) {
-                st.push_back(n.entry);
+    UnitView& view = p.view_of(span->unit);
+    for (u32 sym : view.differ) {
+        auto& st = p.table_[sym];
+        saved.push_back({sym, st});
+        erase_if(st, [&](const Entry& e) { return e.depth == 0 && p.here_.contains(e.p); });
+        for (const ModuleName* n : view.names.find(sym)->second) {
+            if (!declares_function(n->entry)) {
+                st.push_back(n->entry);
                 continue;
             }
-            Func* f = static_cast<Func*>(n.entry.p);
+            Func* f = static_cast<Func*>(n->entry.p);
             auto overloads = std::ranges::find_if(st, [&](const Entry& e) {
                 return e.depth == 0 && e.ns == f->ns && e.kind == EntryKind::Func;
             });
             if (overloads == st.end()) {
-                st.push_back(n.entry);
+                st.push_back(n->entry);
                 st.back().ns = f->ns;
                 continue;
             }
@@ -165,8 +156,67 @@ void Parser::InModule::enter(usize at) {
             links.push_back({last, std::exchange(last->next_overload, f)});
             links.push_back({f, std::exchange(f->next_overload, nullptr)});
         }
+    }
     p.module_view_ = this;
     p.note_lookup_change();
+}
+
+// Only where the two views differ is anything exchanged, so what is shared costs nothing each time.
+Parser::UnitView& Parser::view_of(const String& unit) {
+    for (; here_locals_ < tu_local_.size(); ++here_locals_) here_.insert(tu_local_[here_locals_].second);
+    for (; here_funcs_ < tu_main_funcs_.size(); ++here_funcs_) here_.insert(tu_main_funcs_[here_funcs_].second);
+    UnitView& v = unit_views_[unit];
+    if (!v.built) {
+        UnorderedSet<String> seen;
+        const StringView within = StringView(unit).substr(0, unit.find(':'));
+        for (auto [m, same] : module_closure(unit, within, true, seen))
+            for (const ModuleName& n : m->names)
+                if (same || n.exported) v.names[n.sym].push_back(&n);
+        v.built = true;
+    }
+    auto list = [&](u32 sym) {
+        if (v.listed.insert(sym).second) v.differ.push_back(sym);
+    };
+    if (!v.scanned) {
+        for (const auto& [sym, names] : v.names)
+            if (view_differs(sym, names)) list(sym);
+        v.scanned = true;
+    } else {
+        for (usize i = v.locals; i < tu_local_.size(); ++i)
+            if (v.names.contains(tu_local_[i].first)) list(tu_local_[i].first);
+        for (usize i = v.funcs; i < tu_main_funcs_.size(); ++i)
+            if (v.names.contains(tu_main_funcs_[i].first)) list(tu_main_funcs_[i].first);
+    }
+    v.locals = tu_local_.size(), v.funcs = tu_main_funcs_.size();
+    return v;
+}
+
+bool Parser::view_differs(u32 sym, const Vec<const ModuleName*>& names) const {
+    static const Vec<Entry> none;
+    const Vec<Entry>& st = sym < table_.size() ? table_[sym] : none;
+    auto holds = [](const Entry& e, const void* p) {
+        if (e.p == p) return true;
+        if (e.kind == EntryKind::Func)
+            for (const Func* f = static_cast<const Func*>(e.p); f; f = f->next_overload)
+                if (f == p) return true;
+        return false;
+    };
+    // Something of the view that the table lacks, or a declaration of the current unit that the view lacks.
+    for (const ModuleName* n : names) {
+        const u32 ns = declares_function(n->entry) ? static_cast<Func*>(n->entry.p)->ns : n->entry.ns;
+        if (!any_of(st, [&](const Entry& e) { return e.depth == 0 && e.ns == ns && holds(e, n->entry.p); })) return true;
+    }
+    for (const Entry& e : st) {
+        if (e.depth != 0 || !here_.contains(e.p)) continue;
+        auto in_view = [&](const void* p) {
+            return any_of(names, [&](const ModuleName* n) { return n->entry.p == p; });
+        };
+        if (!in_view(e.p)) return true;
+        if (e.kind == EntryKind::Func)
+            for (const Func* f = static_cast<const Func*>(e.p)->next_overload; f; f = f->next_overload)
+                if (!in_view(f)) return true;
+    }
+    return false;
 }
 
 void Parser::InModule::flip(bool on) {
