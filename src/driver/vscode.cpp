@@ -6,19 +6,7 @@ module;
 #include <fcntl.h>
 #include <unistd.h>
 #include <cerrno>
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
 #include <sys/stat.h>
-#include "config.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.driver;
 

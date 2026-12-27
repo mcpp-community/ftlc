@@ -3,21 +3,8 @@
 
 module;
 
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
 #include "config.h"
-#include "ir/ops.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.codegen;
 

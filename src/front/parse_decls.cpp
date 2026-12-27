@@ -4,26 +4,11 @@
 module;
 
 #include <cerrno>
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
-#include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "config.h"
-#include "front/saved_state.h"
-#include "ir/ops.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.front;
 

@@ -2,17 +2,14 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 module;
+#include <cstring>
+#include "version.h"
 
 #include <cerrno>
-#include <cctype>
-#include <climits>
-#include <csetjmp>
 #include <cstdarg>
-#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 #include <dirent.h>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>
@@ -20,19 +17,13 @@ module;
 #include <fcntl.h>
 #include <glob.h>
 #include <poll.h>
-#include <setjmp.h>
 #include <signal.h>
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #include "config.h"
-#include "ir/ops.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
 #include "support/diag_macros.h"
-#include "support/sanity.h"
-#include "version.h"
 
 module ftlc.driver;
 

@@ -3,13 +3,8 @@
 
 module;
 
-#include <climits>
-#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
-#include <cstring>
 #include "config.h"
-#include "support/sanity.h"
 
 export module ftlc.base:targets;
 

@@ -2,16 +2,11 @@
 // Copyright (c) 2026 Rysana, Inc.
 
 module;
+#include "support/sanity.h"
 
 #include <cerrno>
-#include <climits>
 #include <csetjmp>
-#include <cstdarg>
 #include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
 #if ((defined(__GNUC__) && !defined(__FTLC__) && !defined(FTLC_SYSTEM_MALLOC)) && (defined(FTLC_POISON_FREE)))
 #include <malloc.h>
@@ -30,9 +25,6 @@ module;
 #endif
 #include <sys/syscall.h>
 #include <unistd.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.base;
 

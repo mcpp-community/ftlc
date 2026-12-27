@@ -3,20 +3,9 @@
 
 module;
 
-#include <climits>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <fcntl.h>
-#include <setjmp.h>
 #include <unistd.h>
 #include "config.h"
-#include "ir/ops.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.ir;
 

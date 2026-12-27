@@ -3,12 +3,6 @@
 
 module;
 
-#include <climits>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
-#include "support/sanity.h"
 
 export module ftlc.base:hash;
 

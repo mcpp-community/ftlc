@@ -3,15 +3,9 @@
 
 module;
 
-#include <climits>
-#include <cstddef>
-#include <cstdint>
-#include <cstdlib>
-#include <cstring>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>
 #endif
-#include "support/sanity.h"
 
 export module ftlc.base:scan;
 

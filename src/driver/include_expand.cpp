@@ -4,27 +4,14 @@
 module;
 
 #include <cerrno>
-#include <climits>
-#include <csetjmp>
-#include <cstdarg>
-#include <cstddef>
-#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <dirent.h>
 #if ((defined(__x86_64__)))
 #include <emmintrin.h>
 #endif
 #include <fcntl.h>
-#include <setjmp.h>
 #include <sys/stat.h>
 #include <unistd.h>
-#include "config.h"
-#include "lex/keywords.h"
-#include "plugin/macros.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.driver;
 

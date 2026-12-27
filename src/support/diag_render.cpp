@@ -3,18 +3,9 @@
 
 module;
 
-#include <climits>
 #include <cstdarg>
-#include <cstddef>
-#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <setjmp.h>
 #include <unistd.h>
-#include "config.h"
-#include "support/diag_macros.h"
-#include "support/sanity.h"
 
 module ftlc.base;
 
