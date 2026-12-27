@@ -1,210 +1,209 @@
-# FTLC 模块标准完全实现：实施计划
+# Full C++ Modules conformance in FTLC: implementation plan
 
-**日期：** 2026-12-28 · **状态：** 实施中 · **设计：** [子设计方案](2026-12-27-ftlc-module-conformance-design.md) · **用例：** [`tests/cts/`](../../tests/cts/modules.cpp)
+**Date:** 2026-12-28 · **Status:** in progress · **Design:** [sub-design](2026-12-27-ftlc-module-conformance-design.md) · **Cases:** [`tests/cts/`](../../tests/cts/modules.cpp)
 
-## 0. 执行约定
+## 0. Conventions
 
-- 每个里程碑一个 PR 到 `main`，任务完成即提交作为检查点。
-- 里程碑开始时合上游（第 4 节），中途不合。
-- 每个里程碑结束时跑第 1 节全部门禁，不过不合入。
-- 子代理最多一个，仅在必要时用（沿用此前约束）。
-- 规模 S / M / L 为相对大小。
-- 迁移到 C++ Modules + `mcpp` 的各阶段可以同时做优化，门禁照过（2026-12-28）。
-- 测试按 [mtest](https://github.com/mcpp-community/mtest) 标准布局放在 `tests/{unit,e2e,cts,bench}`，新测试写成对应种类的用例（2026-12-28）。
+- One PR into `main` per milestone; commit each finished task as a checkpoint.
+- Merge upstream at the start of a milestone (§4), never in the middle.
+- Run every gate of §1 at the end of each milestone; no merge unless they pass.
+- At most one subagent, only when needed (as before).
+- Sizes S / M / L are relative.
+- Optimizations may be done along the way while moving to C++ Modules + `mcpp`, as long as the gates pass (2026-12-28).
+- Tests follow [mtest](https://github.com/mcpp-community/mtest)'s standard layout in `tests/{unit,e2e,cts,bench}`; new tests are written as cases of the matching kind (2026-12-28).
 
-## 1. 验收标准
+## 1. Acceptance
 
-### 1.1 测法
+### 1.1 Method
 
-- 基线 `B`：当前 `upstream/<版本>` 按发布流程（`stage1` → 运行时代码缓存 → `stage2`）构建。候选 `C`：本分支按同样流程构建。同一个种子编译器。
-- 同机轮换顺序运行；另放一份 `B` 的副本做 A/A。`FTLC_NOCACHE=1`。
-- 单项耗时不足 0.5 s 的负载成批重复到 0.5 s 以上再比。
-- 取最小值之比和中位数之比，以最小值为准。A/A 偏离超过 2% 时本次结果作废重测。
+- Baseline `B`: the current `upstream/<version>` built as releases are (`stage1` → runtime code cache → `stage2`). Candidate `C`: this branch built the same way. Same seed compiler.
+- Run alternately on the same machine; a copy of `B` serves as A/A. `FTLC_NOCACHE=1`.
+- A load shorter than 0.5 s is repeated in a batch up to more than 0.5 s before comparing.
+- Take the ratio of minima and of medians; the minimum decides. If A/A deviates by more than 2%, the run is void and repeated.
 
-### 1.2 相对上游的门禁（不能比上游差）
+### 1.2 Gates against upstream (no worse than upstream)
 
-| ID | 指标 | 负载 | 阈值 `C / B` | 现状 |
+| ID | Metric | Load | Threshold `C / B` | State |
 |---|---|---|---|---|
-| S1 | 生成的非模块程序 | `train` 语料，`-O0`、`-O3`，六个目标 | 逐字节一致 | 达标 |
-| S2 | 完整编译耗时 | hello（C、C++）、标准头、`import std`、语料、`unity.cpp -O3` | ≤ 1.02 | 达标（0.92–1.02） |
-| S3 | 单个 `-c`、`-E`、`-fsyntax-only` | `unity.cpp`、标准头 | ≤ 1.02 | 达标（0.98–1.01） |
-| S4 | 32 个 `-c` 并发 | 标准头单元 | ≤ 1.00；内存碎片化时目标 ≤ 0.65 | 达标（0.60） |
-| S5 | 峰值内存 | S2、S3 的负载 | ≤ 1.02 | 达标 |
-| S6 | 一条命令构建编译器 | 两边各自的源码 | ≤ 1.05 | 达标（1.02） |
-| S7 | 二进制大小 | `stage2` | ≤ 1.05 | 达标（1.002） |
+| S1 | Generated non-module programs | `train` corpus, `-O0`, `-O3`, six targets | byte-identical | met |
+| S2 | Whole compile time | hello (C, C++), standard headers, `import std`, corpus, `unity.cpp -O3` | ≤ 1.02 | met (0.92–1.02) |
+| S3 | One `-c`, `-E`, `-fsyntax-only` | `unity.cpp`, standard headers | ≤ 1.02 | met (0.98–1.01) |
+| S4 | 32 concurrent `-c` | standard header units | ≤ 1.00; target ≤ 0.65 with fragmented memory | met (0.60) |
+| S5 | Peak memory | the loads of S2, S3 | ≤ 1.02 | met |
+| S6 | One command building the compiler | each side's own sources | ≤ 1.05 | met (1.02) |
+| S7 | Binary size | `stage2` | ≤ 1.05 | met (1.002) |
 
-S1 一旦因有意改动而不一致，须改为比较语料程序的运行时间（≤ 1.02）并在 PR 里说明。
+Once S1 differs because of an intended change, it becomes a comparison of the run time of the corpus programs (≤ 1.02), explained in the PR.
 
-### 1.3 上游没有的项目
+### 1.3 Items upstream does not have
 
-| ID | 指标 | 阈值 | 现状 | 何时生效 |
+| ID | Metric | Threshold | State | Applies from |
 |---|---|---|---|---|
-| N1 | 一致性用例 | 只增不减；M4 结束时全部通过 | 26/46 | 每个里程碑 |
-| N2 | FTLC 经 `mcpp` 全量构建 | 默认不超过现状加 10%；延后检查 ≤ 4 s | 6.7 s / 3.9 s | M2 起 |
-| N3 | FTLC 改一个实现单元 | ≤ 2.5 s；常驻编译器开启时 ≤ 1.6 s | 2.5 s | M2 起；后者 M6 |
-| N4 | `mcpp` 链接前步骤（延后检查） | ≤ 5 s | 2.9 s | M2 起 |
-| N5 | `mcpp` 冷构建 | ≤ 40 s | 链接失败 | M5 |
-| N6 | 加速开关 | 开和关的产物逐字节一致 | — | M2 起 |
-| N7 | 自举 | `stage2` 与 `stage3` 一致 | 达标 | 每个里程碑 |
-| N8 | LLVM 能构建 FTLC，模块测试通过 | 名单外全部通过 | 达标 | 每个里程碑 |
+| N1 | Conformance cases | only increase; all pass at the end of M4 | 26/46 | every milestone |
+| N2 | Full FTLC build through `mcpp` | default at most 10% over the current; deferred checking ≤ 4 s | 6.7 s / 3.9 s | from M2 |
+| N3 | Change one FTLC implementation unit | ≤ 2.5 s; ≤ 1.6 s with the resident compiler | 2.5 s | from M2; the latter M6 |
+| N4 | `mcpp` steps before the link (deferred checking) | ≤ 5 s | 2.9 s | from M2 |
+| N5 | `mcpp` cold build | ≤ 40 s | link fails | M5 |
+| N6 | Acceleration switches | byte-identical output on and off | — | from M2 |
+| N7 | Self-hosting | `stage2` equals `stage3` | met | every milestone |
+| N8 | LLVM builds FTLC and the module tests pass | everything outside the known list passes | met | every milestone |
 
-## 2. 里程碑与任务
+## 2. Milestones and tasks
 
-### M0 门禁与现有问题（在 PR #2 上）
+### M0 Gates and existing problems (on PR #2)
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| T0 | 探针用例并入 `tests/cppiso/module/<条款>/`，带“预期失败”名单；现有 `tests/modules` 归入 | `tests/` | — | 一条命令得出通过数，名单只能缩小 | M |
-| T1 | 性能脚本：第 1.1 节的测法与 S2–S5、S7 负载 | `tools/perf.py`，扩展 `tools/verify.py` | — | 一条命令给出各项比值和 A/A | S |
-| Q1 | 大页：仅当已有 4 个前端在运行且空闲内存碎片化时关闭，否则同上游；`FTLC_ACCEL=off` 不关 | `driver/main.cpp`、`support/` | T1 | S3 ≤ 1.02 且 S4 ≤ 1.00 | S |
-| T2 | CI：PR 上构建（FTLC 种子与 LLVM）、输出对比、模块与一致性用例；性能只做带 A/A 的宽松检查 | `.github/workflows/ci.yml` | T0、T1 | PR 上自动给出结果 | M |
-| T3 | 合入 PR #2（合并提交），默认分支改为 `main` | 仓库 | Q1、评审 | `main` 即 C++ Modules 版本 | S |
+| T0 | Merge the probe cases into `tests/cppiso/module/<clause>/` with an "expected to fail" list; fold in the existing `tests/modules` | `tests/` | — | one command gives the pass count, the list can only shrink | M |
+| T1 | Performance script: the method of §1.1 with the loads of S2–S5, S7 | `tools/perf.py`, extending `tools/verify.py` | — | one command gives every ratio and A/A | S |
+| Q1 | Huge pages: turn them off only when 4 front ends already run and free memory is fragmented, otherwise as upstream; `FTLC_ACCEL=off` keeps them | `driver/main.cpp`, `support/` | T1 | S3 ≤ 1.02 and S4 ≤ 1.00 | S |
+| T2 | CI: on PRs build (FTLC seed and LLVM), compare output, run module and conformance tests; performance only as a loose check with A/A | `.github/workflows/ci.yml` | T0, T1 | PRs get results automatically | M |
+| T3 | Merge PR #2 (merge commit), default branch becomes `main` | repository | Q1, review | `main` is the C++ Modules line | S |
 
-### M1 头文件收敛
+### M1 Header convergence
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| H0 | 检查脚本：全局模块片段里只允许名单内的 `#include` | `tools/check_headers.py` | T3 | 列出全部违规；进 CI | S |
-| H1 | 删多余引用（项目宏头、用不到宏的 C 标准头） | 各模块单元 | H0 | LLVM 构建通过，门禁全过 | S |
-| H2 | 同名极值常量分区；`offsetof`、`va_*`、`NULL`、`assert` 替换 | `ftlc.base` | H1 | 同上，使用处不因常量改动 | M |
-| H3 | `ftlc.sys`：系统头、`errno`、信号、标准流 | `modules/sys/`、22 个文件 | H1 | 只有 `ftlc.sys` 引系统头；六个目标通过 | M |
-| H4 | `X(...)` 清单改 `.def`；`config.h`、`sanity.h` 拆解 | `ir/`、`lex/`、`front/`、`support/` | H1 | 这些头删除 | S |
-| H5 | 单一使用者私有头和 `version.h` 改分区 | `arch/`、`os/`、`support/` | H1 | 允许名单之外为零 | S |
+| H0 | Check script: global module fragments may only `#include` what is on the list | `tools/check_headers.py` | T3 | lists every violation; in CI | S |
+| H1 | Delete unneeded includes (project macro headers, C standard headers whose macros are unused) | module units | H0 | LLVM build passes, all gates pass | S |
+| H2 | Partition of limit constants with the same names; replace `offsetof`, `va_*`, `NULL`, `assert` | `ftlc.base` | H1 | same, use sites unchanged for constants | M |
+| H3 | `ftlc.sys`: system headers, `errno`, signals, standard streams | `modules/sys/`, 22 files | H1 | only `ftlc.sys` includes system headers; six targets pass | M |
+| H4 | `X(...)` lists become `.def`; take apart `config.h`, `sanity.h` | `ir/`, `lex/`, `front/`, `support/` | H1 | these headers are gone | S |
+| H5 | Private headers with a single user and `version.h` become partitions | `arch/`, `os/`, `support/` | H1 | nothing outside the allowed list | S |
 
-### M2 小修复与加速开关
+### M2 Small fixes and acceleration switches
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| F1 | K1、K3 | `front/` | T0 | 对应用例通过 | S |
-| F2 | C 库缺口与 `iconv` | `rt/` | T0 | `mcpp` 全部 `-c` 不用声明桩通过 | M |
-| F3 | `import std` / `std.compat` 不带出宏 | `lex/`、`cppiso/` | T0 | 两条宏用例通过 | S |
-| A1 | 延后检查开关：只预处理、记依赖与头摘要、写记录和 BMI；归档成员补符号清单；`FTLC_ACCEL=off` 总开关 | `modules/accel/modules/` | T1 | N2、N4、N6；静态库与改头文件重链有测试 | M |
-| P1 | 量函数体占导入耗时的比例，值得就跳过 | `front/` | T1 | 数据记入本文；做了则复测 | S |
+| F1 | K1, K3 | `front/` | T0 | the matching cases pass | S |
+| F2 | C library gaps and `iconv` | `rt/` | T0 | every `mcpp` `-c` passes without stub declarations | M |
+| F3 | `import std` / `std.compat` bring no macros | `lex/`, `cppiso/` | T0 | the two macro cases pass | S |
+| A1 | Deferred checking switch: only preprocess, record dependencies and header digests, write record and BMI; symbol list for archive members; master switch `FTLC_ACCEL=off` | `modules/accel/modules/` | T1 | N2, N4, N6; tests for static libraries and relinking after header changes | M |
+| P1 | Measure the share of function bodies in import time; skip them if worth it | `front/` | T1 | numbers recorded here; remeasure if done | S |
 
-### X1 测试改为 mtest 布局（M2 与 M3 之间）
+### X1 Tests in mtest's layout (between M2 and M3)
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| X1 | 三个 Python 运行器改写成 mtest 用例：一致性到 `cts/`（数据 `cts/cppiso/module/<条款>/`），延后检查与 C 库到 `e2e/`，新增 `unit/` 和 `bench/`；CI 用 `mcpp test --no-programs` | `tests/`、`mcpp.toml`、CI | M2 | 通过数与原脚本一致；名单只减不增的语义保留 | M |
+| X1 | Rewrite the three Python runners as mtest cases: conformance to `cts/` (data `cts/cppiso/module/<clause>/`), deferred checks and C library to `e2e/`, new `unit/` and `bench/`; CI uses `mcpp test --no-programs` | `tests/`, `mcpp.toml`, CI | M2 | pass counts equal the old scripts'; the list still only shrinks | M |
 
-### M3 按单元隔离
+### M3 Per-unit isolation
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| L1 | 建 `modules/cppiso/modules/`，把本分支写进上游文件的模块代码移过来，模块状态独立成类。只搬代码 | `cppiso/`、`driver/`、`front/` | M1 | 产物与搬之前一致 | M |
-| U0 | 列出按名字建键的表；回滚加比对检查的原型 | `front/` | L1 | 非模块语料在“每单元回滚”下输出一致、比对无差异；定 C-a 或 C-b | M |
-| U1 | 按单元回滚到快照 | `front/` | U0 | 同名实体、分区 `static` 用例通过 | L |
-| U2 | 导出表提取与重放 | `cppiso/modules/` | U1 | K2、K5、K6 消失；`mcpp` 链接走到代码生成 | L |
+| L1 | Create `modules/cppiso/modules/`, move the module code this branch wrote into upstream files there, module state in a class of its own. Code motion only | `cppiso/`, `driver/`, `front/` | M1 | output unchanged by the move | M |
+| U0 | List the tables keyed by name; prototype of rollback with a comparison check | `front/` | L1 | the non-module corpus gives the same output under "rollback per unit" and the comparison finds no difference; decide C-a or C-b | M |
+| U1 | Roll back to the snapshot per unit | `front/` | U0 | same-name entity and partition `static` cases pass | L |
+| U2 | Extract and replay export tables | `cppiso/modules/` | U1 | K2, K5, K6 are gone; the `mcpp` link reaches code generation | L |
 
-M3 结束时立即清点 `mcpp` 链接后续问题并回报，重估 M5。
+At the end of M3, take stock of what follows in the `mcpp` link and report, then re-estimate M5.
 
-### M4 语义完整
+### M4 Full semantics
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| U3 | 归属与链接类型；`export` 记到声明上 | `cppiso/modules/`、`front/ast` | U2 | 链接类用例通过 | M |
-| U4 | 可见与可达；私有片段；ADL | `cppiso/modules/` | U3 | 可见性类用例通过 | M |
-| U5 | 延迟工作按单元结清，清查找缓存 | `front/` | U2 | 上下文类用例通过 | M |
-| U6 | 跨单元合并 | `cppiso/modules/`、`ir/` | U3 | 同头文件多单元、模板跨单元用例通过 | M |
-| C1 | 诊断（含头单元文案）、`std` 全局名字归属 | `cppiso/modules/` | U3、F3 | N1 全部通过 | M |
+| U3 | Ownership and linkage; record `export` on declarations | `cppiso/modules/`, `front/ast` | U2 | linkage cases pass | M |
+| U4 | Visibility and reachability; private fragment; ADL | `cppiso/modules/` | U3 | visibility cases pass | M |
+| U5 | Settle delayed work per unit, clear lookup caches | `front/` | U2 | context cases pass | M |
+| U6 | Cross-unit merging | `cppiso/modules/`, `ir/` | U3 | same header in several units and templates across units pass | M |
+| C1 | Diagnostics (header unit messages included), ownership of the global names of `std` | `cppiso/modules/` | U3, F3 | N1 all pass | M |
 
-### M5 mcpp 构建与验收
+### M5 Building mcpp, final acceptance
 
-| ID | 任务 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Depends on | Done when | Size |
 |---|---|---|---|---|
-| B1 | `mcpp` 链接与运行问题清理 | U6、F1、F2 | `mcpp test` 通过（G2） | M–L（未知） |
-| V1 | 全量验证与性能报告；FTLC 构建的 `mcpp` 再构建 `mcpp` 和 FTLC | B1、C1、U4、U5、A1 | 第 1 节全部达标，含 N5 | M |
-| P2 | 惰性 BMI，仅当 N5 未达 | V1、P1 | N5 | L |
+| B1 | Fix the remaining `mcpp` link and run problems | U6, F1, F2 | `mcpp test` passes (G2) | M–L (unknown) |
+| V1 | Full verification and performance report; the `mcpp` built by FTLC builds `mcpp` and FTLC again | B1, C1, U4, U5, A1 | everything in §1 met, N5 included | M |
+| P2 | Lazy BMI, only if N5 is missed | V1, P1 | N5 | L |
 
-### M6 常驻编译器（可选）
+### M6 Resident compiler (optional)
 
-| ID | 任务 | 改哪里 | 依赖 | 完成标准 | 规模 |
+| ID | Task | Where | Depends on | Done when | Size |
 |---|---|---|---|---|---|
-| R1 | 运行时开关启动守护进程；只重解析改过的单元；接口变了才处理导入方；空闲退出；异常时回落到普通编译。先做 Linux | `modules/accel/server/` | U2、U4、V1 | 开和关产物一致；N3 后半；记录常驻内存 | L |
+| R1 | A run-time switch starts a daemon; reparses only changed units; processes importers only when an interface changed; exits when idle; falls back to a normal compile on failure. Linux first | `modules/accel/server/` | U2, U4, V1 | same output on and off; the second half of N3; record resident memory | L |
 
-## 3. 依赖关系
+## 3. Dependencies
 
-箭头表示“完成后才能开始”。
+An arrow means "can start after".
 
 ```
-T0、T1                        → T2
-T0                            → F1、F2、F3
-T1                            → A1、P1
-T1 → Q1 → T3 → H0 → H1        → H2、H3、H4、H5
-H2、H3、H4、H5 → L1 → U0 → U1 → U2
-U2                            → U3、U5
-U3                            → U4、U6、C1
+T0, T1                        → T2
+T0                            → F1, F2, F3
+T1                            → A1, P1
+T1 → Q1 → T3 → H0 → H1        → H2, H3, H4, H5
+H2, H3, H4, H5 → L1 → U0 → U1 → U2
+U2                            → U3, U5
+U3                            → U4, U6, C1
 F3                            → C1
-U6、F1、F2                    → B1
-B1、C1、U4、U5、A1            → V1
-V1                            → P2（按需）、R1
+U6, F1, F2                    → B1
+B1, C1, U4, U5, A1            → V1
+V1                            → P2 (as needed), R1
 ```
 
-- 关键路径：T1 → Q1 → T3 → H1 → L1 → U0 → U1 → U2 → U3 → U6 → B1 → V1。
-- F1、F2、F3、A1、P1 在关键路径之外，可与 M1、M3 交错进行。
-- U0 是闸门：回滚做不完整就改 C-b，U1、U2 的规模随之重估。
+- Critical path: T1 → Q1 → T3 → H1 → L1 → U0 → U1 → U2 → U3 → U6 → B1 → V1.
+- F1, F2, F3, A1 and P1 are off the critical path and can interleave with M1 and M3.
+- U0 is a gate: if rollback cannot be made complete, switch to C-b and re-estimate U1 and U2.
 
-## 4. 上游合并流程
+## 4. Merging upstream
 
-1. 取上游最新版本，推为 `upstream/<版本>`。
-2. 从 `main` 开 `sync/<版本>`，合并 `upstream/<版本>`。冲突按本分支写法解决；工作流文件保留本分支的。
-3. 更新 `tools/verify.py` 的 `BASELINE` 和三个 `mcpp.toml` 的版本号。
-4. 跑全部门禁，基线换成新版本。重点看缺声明（上游靠跨单元泄漏可见性）和新引入的头文件。
-5. 经 PR 用合并提交进入 `main`。
+1. Take upstream's latest release and push it as `upstream/<version>`.
+2. Create `sync/<version>` from `main` and merge `upstream/<version>`. Resolve conflicts in the style of this branch; keep this branch's workflow files.
+3. Update `BASELINE` in `tools/verify.py` and the version in the three `mcpp.toml` files.
+4. Run every gate with the new release as baseline. Watch for missing declarations (upstream relies on visibility leaking across units) and new headers.
+5. Enter `main` through a PR with a merge commit.
 
-节奏：里程碑开始时做，间隔不超过一周。超过半天停下来回报。
+Cadence: at the start of a milestone, at most a week apart. If it takes more than half a day, stop and report.
 
-## 5. 风险与回退
+## 5. Risks and fallbacks
 
-| 风险 | 回退 |
+| Risk | Fallback |
 |---|---|
-| U0 回滚做不完整 | 改 C-b（每单元一个解析器实例） |
-| A1 静态库符号清单代价过高 | 归档成员不延后，照常检查 |
-| H 线与上游冲突过多 | 只保留 H1、H3，其余缓做 |
-| B1 规模超预期 | 单列里程碑，先交付 G1、G3、G4、G5 |
+| U0 rollback cannot be made complete | switch to C-b (one parser instance per unit) |
+| A1's symbol list for static libraries is too expensive | do not defer archive members, check them as usual |
+| The H line conflicts too much with upstream | keep only H1 and H3, postpone the rest |
+| B1 is larger than expected | a milestone of its own; deliver G1, G3, G4, G5 first |
 
-## 6. 评审结论（2026-12-28）
+## 6. Review conclusions (2026-12-28)
 
-1. 第 1 节阈值认可：完整编译与单个 `-c` 1.02，编译器自身构建 1.05。
-2. `mcpp` 构建路径单独设目标，不要求追平上游一条命令的耗时。
-3. 大页按 Q1 处理。
-4. Q1 完成后合入 PR #2，默认分支改为 `main`。
-5. 按里程碑顺序实现；每个节点提交并更新 PR。
-6. 新目录放在顶层目录 `modules/` 下（原为 `src/ext/`，M3 时移出）。
+1. The thresholds of §1 are accepted: 1.02 for whole compiles and a single `-c`, 1.05 for building the compiler itself.
+2. The `mcpp` build path has targets of its own and need not match upstream's one-command time.
+3. Huge pages as in Q1.
+4. Merge PR #2 after Q1; default branch becomes `main`.
+5. Implement in milestone order; commit and update the PR at each node.
+6. New code goes to the top-level directory `modules/` (first placed in `src/ext/`, moved out during M3).
 
-## 7. 进度
+## 7. Progress
 
-| 里程碑 | 状态 |
+| Milestone | State |
 |---|---|
-| M0 | 完成（PR #2 合入 `main`） |
-| M1 | 完成（PR #3 合入 `main`） |
-| M2 | 完成（PR #4 合入 `main`）：F1、F2、F3、A1；P1 已量 |
-| X1 | 完成（PR #5 合入 `main`） |
-| M3 | L1 完成：模块代码移入 `ftlc.cppiso.modules`，产物逐字节一致（本机 103/103、五个交叉目标各 102/102） |
-| M4–M5 | 未开始 |
+| M0 | done (PR #2 merged into `main`) |
+| M1 | done (PR #3 merged into `main`) |
+| M2 | done (PR #4 merged into `main`): F1, F2, F3, A1; P1 measured |
+| X1 | done (PR #5 merged into `main`) |
+| M3 | L1 done: module code moved into `ftlc.cppiso.modules`, output byte-identical (103/103 native, 102/102 on each of five cross targets) |
+| M4–M5 | not started |
 
-合并方式：每个里程碑一个 PR，squash 合入 `main`。
+Merging: one PR per milestone, squashed into `main`.
 
-### M2 实测（本机，32 线程）
+### M2 measurements (local machine, 32 threads)
 
-| 项 | 结果 | 目标 |
+| Item | Result | Target |
 |---|---|---|
-| N1 一致性用例 | 51 条，已知失败 17 条 | 只增不减 |
-| N2 FTLC 经 `mcpp` 全量构建 | 默认 6.8 s；`-fdefer-check` 6.0 s；`fast` 4.3 s | 默认 ≤ 7.4 s 达标；延后 ≤ 4 s 未达 |
-| N3 改一个实现单元 | 默认 5.8–6.5 s；延后 5.2 s；`fast` 3.4 s | ≤ 2.5 s 未达。M0 的树同样操作 5.8 s，非 M2 引入；原记的 2.5 s 用此测法复现不出 |
-| N4 `mcpp` 链接前步骤 | 默认 32 s；延后 3.7–3.9 s | ≤ 5 s 达标 |
-| N6 开关一致性 | 模块用例的程序产物逐字节一致；`mcpp` 两种链接报错一致 | 一致 |
+| N1 conformance cases | 51 cases, 17 known failures | only increase |
+| N2 full FTLC build through `mcpp` | default 6.8 s; `-fdefer-check` 6.0 s; `fast` 4.3 s | default ≤ 7.4 s met; deferred ≤ 4 s missed |
+| N3 change one implementation unit | default 5.8–6.5 s; deferred 5.2 s; `fast` 3.4 s | ≤ 2.5 s missed. The M0 tree takes 5.8 s for the same operation, so M2 did not introduce it; the 2.5 s recorded earlier cannot be reproduced with this method |
+| N4 `mcpp` steps before the link | default 32 s; deferred 3.7–3.9 s | ≤ 5 s met |
+| N6 same output with switches | programs of the module cases byte-identical; both kinds of `mcpp` link report the same errors | identical |
 
-`mcpp` 的链接仍停在 K6（U2 处理）。到报错为止的链接时间：默认和 `fast` 5.2 s；`-fdefer-check` 冷缓存 24.6 s（1618 个单元逐个检查），热缓存 5.2 s。即全量构建：默认约 37 s，`-fdefer-check` 约 28 s，`fast` 约 9 s。
+The `mcpp` link still stops at K6 (handled by U2). Link time up to the error: default and `fast` 5.2 s; `-fdefer-check` 24.6 s with a cold cache (1618 units checked one by one), 5.2 s with a warm one. So the full build takes about 37 s by default, about 28 s with `-fdefer-check`, about 9 s with `fast`.
 
-P1：最重的导入单元（`-c` 0.3–0.9 s）里，导入接口的函数体占 16–36%（0.08–0.26 s）。决定在 U2 之后再做跳过：U2 改写导入处理，现在做要返工；且只有 `-c` 检查和链接时的逐单元检查受益。
+P1: in the heaviest importing units (`-c` 0.3–0.9 s), bodies of imported interfaces are 16–36% (0.08–0.26 s). Skipping is decided after U2: U2 rewrites import handling, so doing it now would mean rework; and only the `-c` checks and the per-unit checks at link time benefit.
 
-M2 中发现，记入后续：
+Found during M2, recorded for later:
 
-- 一条命令编译多个模块单元时，导出声明不写 `import` 也可见（提供方靠前时）。阶段 1 缺陷，用例 `module.import/export-needs-import`，U4 处理。
-- 纯预处理单线程会让大文件 `-E` 慢 5%（性能门发现），现只对依赖扫描和延后检查单线程。
+- When one command compiles several module units, an exported declaration is visible without `import` (if the provider comes first). A stage 1 defect, case `module.import/export-needs-import`, handled by U4.
+- Running pure preprocessing on one thread slows `-E` of large files by 5% (found by the performance gate); only dependency scans and deferred checks use one thread now.
 
-### 遗留
+### Open items
 
-- `mcpp` 的工具缓存只摘要工具包自己的目录。`tools/mkimage` 编译 `../../src` 下的词法器和运行时，这些文件改动后工具不重建，本地增量构建的 `ftlc` 带旧库镜像（告警一次，改从源码词法分析，功能不受影响）。CI 是全新检出，不受影响。M5 处理：在 `mcpp` 侧让工具缓存摘要覆盖声明的包外输入，或把生成镜像改成根包的步骤。
-
+- `mcpp`'s tool cache digests only the tool package's own directory. `tools/mkimage` compiles the lexer and runtime under `../../src`; after changes there the tool is not rebuilt, so a locally built incremental `ftlc` carries a stale library image (one warning, then it lexes from source; no functional effect). CI checks out fresh and is unaffected. M5: make `mcpp`'s tool cache digest cover declared inputs outside the package, or turn image generation into a step of the root package.
