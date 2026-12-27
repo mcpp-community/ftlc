@@ -1602,10 +1602,10 @@ void Parser::end_translation_unit() {
         if (auto it = tags_.find(key); it != tags_.end() && it->second == t) tags_.erase(it);
         if (ModuleNames* m = module_record(); m && !imported_.contains(t))
             m->tags.push_back({key, t, exported_.contains(t)});
-        if (imported_.contains(t) || attached_.contains(t)) continue;
+        if (imported_.contains(t)) continue;
         auto p = tu_tag_pos_.find(t);
         usize at = p != tu_tag_pos_.end() ? p->second : SIZE_MAX;
-        auto [prev, fresh] = tu_prev_tags_.try_emplace(key, TuTag{t, at});
+        auto [prev, fresh] = tu_prev_tags_.try_emplace(merge_key(key, owner_of(t)), TuTag{t, at});
         if (!fresh && prev->second.t == t && prev->second.pos == SIZE_MAX) prev->second.pos = at;
         if (!group_tags_.empty()) tu_tag_pos_.erase(t);
     }
@@ -1728,8 +1728,8 @@ void Parser::undo_unit_edits(Vec<UnitUndo>& log) {
                 if (st[i].depth != 0 || st[i].ns != u.bits) continue;
                 if (st[i].p == u.p) {
                     st.erase(st.begin() + i);
-                    if (u.kind == UnitEdit::Var && !attached_.contains(u.p))
-                        unit_hidden_vars_[u.bits << 32 | u.key] = static_cast<Var*>(u.p);
+                    if (u.kind == UnitEdit::Var)
+                        unit_hidden_vars_[hidden_var_key(u.bits, u.key, owner_of(u.p))] = static_cast<Var*>(u.p);
                     break;
                 }
                 if (u.kind != UnitEdit::Entry || st[i].kind != EntryKind::Func) continue;
@@ -1804,7 +1804,7 @@ void Parser::unit_funcs_end() {
             else st.erase(st.begin() + i);
             f->next_overload = nullptr;
             if (!gone && !module_state_.unit.empty()) record_name(sym, {EntryKind::Func, 0, f, 0, false, f->ns});
-            if (!gone && !imported_.contains(f) && !attached_.contains(f)) unit_hidden_funcs_[sym].push_back(f);
+            if (!gone && !imported_.contains(f)) unit_hidden_funcs_[sym].push_back(f);
             break;
         }
     }
@@ -1816,7 +1816,8 @@ Func* Parser::unhide_func(u32 name, Type* ty, const ParamCv& pcv) {
     auto it = unit_hidden_funcs_.find(name);
     if (it == unit_hidden_funcs_.end()) return nullptr;
     for (usize i = 0; i < it->second.size(); ++i)
-        if (Func* f = it->second[i]; f->ns == cur_ns_ && same_signature(f->ty, ty) && f->param_cv == pcv) {
+        if (Func* f = it->second[i]; f->ns == cur_ns_ && same_signature(f->ty, ty) && f->param_cv == pcv
+            && owner_of(f) == module_owner()) {
             it->second.erase(it->second.begin() + i);
             return f;
         }

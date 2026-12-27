@@ -180,7 +180,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M1 | done (PR #3 merged into `main`) |
 | M2 | done (PR #4 merged into `main`): F1, F2, F3, A1; P1 measured |
 | X1 | done (PR #5 merged into `main`) |
-| M3 | L1, U1, U2 done (see below); the `mcpp` link stock-take and the end-of-milestone gates remain |
+| M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4–M5 | not started |
 
 Merging: one PR per milestone, squashed into `main`.
@@ -214,4 +214,12 @@ Found during M2, recorded for later:
 - U1, U2: every unit's main-file names are removed at its end; interface units record them and `import` replays them (exported ones outside the module, all within it). Code of another unit is instantiated with that unit's names in place.
 - Declarations attached to the global module (global module fragments, linkage specifications) still merge across units; those attached to a named module do not.
 - U5 pulled forward: in-class bodies of an interface unit are parsed before its names go away.
-- Left for later: using-directives of interface units are still global; delayed contexts of class and variable templates are only partly covered; entering a unit's names costs time proportional to their number.
+- Entering another unit's view exchanges only the names that differ; before this the one-command build of the module tree was 23-27 % slower.
+- Module linkage: functions, variables and classes declared in one implementation unit and defined in another are one entity within their module.
+- Left for later: using-directives of interface units are still global; delayed contexts of class and variable templates are only partly covered.
+
+### M3 stock-take: `mcpp` with FTLC (2026-12-28)
+
+- All compile steps and the link pass with no source patches and no stubs. Cold release build: 58 s (same tree with GCC 16.1: 211-236 s; single runs).
+- The resulting `mcpp` starts but cannot start subprocesses. Cause, present in upstream 0.4.28: a C++ function pointer passed to an `extern "C"` function written in assembly (`openkal-linux`, `__okl_clone`) stays FTLC's internal function number instead of becoming an address. Ten lines reproduce it.
+- Re-estimate of M5: B1 is this conversion plus what running `mcpp test` then finds (M); N5 (cold build at most 40 s) needs about 30 % more.

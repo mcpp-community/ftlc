@@ -716,6 +716,7 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
     }
     if (f) set_defaults(f, params), tu_funcs_.insert(f), note_fn_view(f, name, loc);
     else if (f = make(); block_fn_decl_ && cxx() && !in_runtime() && !f->extern_c && !lib_set) {
+        if (u32 owner = module_owner()) attached_.emplace(f, owner);
         unit_hidden_funcs_[name].push_back(f);
         return f;
     }
@@ -723,7 +724,7 @@ Func* Parser::declare_func_impl(u32 name, Type* ty, SrcLoc loc, Vec<Var*>& param
         && in_tu_main(loc) && !in_group_header(loc))
         tu_main_funcs_.push_back({name, f});
     if (module_state_.exporting) exported_.insert(f);
-    if (module_state_.attached()) attached_.insert(f);
+    if (u32 owner = module_owner()) attached_.emplace(f, owner);
     f->hides_rt = lib_set;
     if (!lx_.asm_labels.empty() || f->extern_c || (unit_langs_ && f->c_linkage == 1)) [[unlikely]] {
         u32 label = asm_label(name, loc);
@@ -2690,6 +2691,7 @@ bool Parser::operands_better(Func* x, Func* y, Expr* l, Expr* r) {
 }
 
 Expr* Parser::default_arg(Func* f, u32 pos, SrcLoc use) {
+    InModule context(*this, pos, f->runtime);  // [basic.lookup]: the names where it was declared
     SavedState st = save();
     SavedSite sv = enter_site(f->is_ctor ? Site::Ctor : Site::Call, st.pos, use);
     push_floor_scope();

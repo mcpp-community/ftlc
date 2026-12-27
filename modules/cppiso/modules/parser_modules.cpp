@@ -138,7 +138,7 @@ void Parser::InModule::enter(usize at) {
         erase_if(st, [&](const Entry& e) { return e.depth == 0 && p.here_.contains(e.p); });
         for (const ModuleName* n : view.names.find(sym)->second) {
             if (!declares_function(n->entry)) {
-                st.push_back(n->entry);
+                push_name(st, n->entry);
                 continue;
             }
             Func* f = static_cast<Func*>(n->entry.p);
@@ -242,9 +242,10 @@ void Parser::import_name(const ModuleName& n) {
     if (!declares_function(e)) {
         if (any_of(st, [&](const Entry& x) { return x.depth == 0 && x.ns == e.ns && x.p == e.p; })) return;
         imported_names_.insert(name_key(n.sym, e));
-        if (e.kind == EntryKind::Func) unit_undo_.push_back({UnitEdit::Entry, n.sym, e.p, e.ns});
-        else tu_local_.push_back({n.sym, e.p});
-        st.push_back(e);
+        // Removed at the end of the unit by namespace and entity: a using-declaration may name the same entity.
+        unit_undo_.push_back({UnitEdit::Entry, n.sym, e.p, e.ns});
+        here_.insert(e.p);
+        push_name(st, e);
         return;
     }
     Func* f = static_cast<Func*>(e.p);

@@ -1506,10 +1506,11 @@ Type* Parser::struct_spec() {
     if (view_filter_ && slot && cxx() && !anon && depth() == 0 && class_body_depth_ == 0 && !in_runtime())
         tu_view_decls_[slot].push_back({view_unit(), read_of_line(loc.line)});
     if (tu_main_lines_ && (!anon || td_anon) && depth() == 0 && !nested_outer_ && in_tu_main(loc))
-        if (auto prev = tu_prev_tags_.find(key); prev != tu_prev_tags_.end() && (!slot || slot == prev->second.t)) {
+        if (auto prev = tu_prev_tags_.find(merge_key(key, module_owner()));
+            prev != tu_prev_tags_.end() && (!slot || slot == prev->second.t)) {
             bool def = is(Tok::LBrace) || (cxx() && is(Tok::Colon) && peek(1).kind != Tok::Colon);
             if (def && prev->second.pos != SIZE_MAX) {
-                if (Type* same = tu_same_class(key, name, loc)) {
+                if (Type* same = tu_same_class(merge_key(key, module_owner()), name, loc)) {
                     if (!slot && cxx()) declare(name, EntryKind::Type, same, 0, loc);
                     if (!slot) tu_tag(key, same, loc);
                     slot = same;
@@ -7211,7 +7212,7 @@ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     own |= !own && decl_internal_ && tu_main_lines_ && header_static_again(lookup(name), loc);
     if (!in_runtime()) {
         if (!unit_hidden_vars_.empty() && !decl_internal_
-            && unit_hidden_vars_.contains(u64{cxx() ? cur_ns_ : 0} << 32 | name))
+            && unit_hidden_vars_.contains(hidden_var_key(cxx() ? cur_ns_ : 0, name, module_owner())))
             if (const Entry* o = lookup(name); !(o && o->depth == 0 && o->kind == EntryKind::Var && o->ns == cur_ns_))
                 if (Var* h = unhide_var(name)) declare(name, EntryKind::Var, h, 0, loc);
         check_global_redecl(name, ty, ds, loc);

@@ -9320,6 +9320,7 @@ Expr* Parser::field_init_on(const Field& f, Type* cls, Expr* obj, Expr*& seq, Sr
 
 Expr* Parser::field_init(const Field& f, Type* cls) {
     if (f.init || !f.init_pos) return f.init;
+    InModule context(*this, f.init_pos, false);
     SavedState st = save();
     pos_ = f.init_pos;
     no_gt_ = false;

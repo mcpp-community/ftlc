@@ -2911,7 +2911,7 @@ class Parser {
     UnorderedMap<u64, Var*> unit_hidden_vars_;
     bool bringing_ = false;
     Var* unhide_var(u32 name, u32 ns = UINT32_MAX) {
-        auto it = unit_hidden_vars_.find(u64{ns != UINT32_MAX ? ns : cxx() ? cur_ns_ : 0} << 32 | name);
+        auto it = unit_hidden_vars_.find(hidden_var_key(ns != UINT32_MAX ? ns : cxx() ? cur_ns_ : 0, name, module_owner()));
         if (it == unit_hidden_vars_.end()) return nullptr;
         Var* v = it->second;
         unit_hidden_vars_.erase(it);
@@ -2954,7 +2954,7 @@ class Parser {
     }
     [[gnu::noinline]] void tu_tag(u32 key, Type* t, SrcLoc loc) {
         if (module_state_.exporting) exported_.insert(t);
-        if (module_state_.attached()) attached_.insert(t);
+        if (u32 owner = module_owner()) attached_.emplace(t, owner);
         (in_group_header(loc) ? group_tags_ : tu_tags_).push_back({key, t});
     }
     bool in_group_header(SrcLoc loc) const {
@@ -5672,13 +5672,39 @@ class Parser {
     };
     UnorderedMap<String, ModuleNames> module_names_;
     UnorderedSet<const void*> exported_;  // functions and classes declared after `export`
-    UnorderedSet<const void*> attached_;  // attached to a named module, so not merged with other units' declarations
+    // Entities attached to a named module, with its number: they merge with other units' declarations in that module only.
+    UnorderedMap<const void*, u32> attached_;
+    UnorderedMap<String, u32> module_ids_;
+    u32 module_owner() {  // of what is declared now; 0 for the global module
+        if (!module_state_.attached()) return 0;
+        return module_ids_.try_emplace(module_state_.name, u32(module_ids_.size() + 1)).first->second;
+    }
+    u32 owner_of(const void* p) const {
+        auto it = attached_.find(p);
+        return it == attached_.end() ? 0 : it->second;
+    }
+    static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
+    u32 merge_key(u32 key, u32 owner) {  // under which a class of an earlier unit is looked for
+        return owner ? interner().intern(std::to_string(owner) + "@" + String(interner().name(key))) : key;
+    }
     UnorderedSet<u64> exported_here_;     // names the current unit declares after `export`: namespace and name
     UnorderedSet<const void*> imported_;  // functions and tags brought in by an import of the current unit
     // Names brought in likewise. An alias or a using-declaration of an imported entity is a name of its own.
     UnorderedSet<Pair<u64, u64>, U64PairHash> imported_names_;
     static Pair<u64, u64> name_key(u32 sym, const Entry& e) {
         return {u64(e.ns) << 32 | sym, u64(reinterpret_cast<std::uintptr_t>(e.p))};
+    }
+    // Puts a recorded name into a stack. [basic.scope.hiding]: a function or variable hides a class or enumeration of
+    // the same name and scope, whichever was declared first.
+    static void push_name(Vec<Entry>& st, const Entry& e) {
+        auto at = st.end();
+        if (e.kind == EntryKind::Type)
+            at = std::ranges::find_if(st, [&](const Entry& x) {
+                return x.depth == 0 && x.ns == e.ns
+                    && (x.kind == EntryKind::Func || x.kind == EntryKind::Var
+                        || (x.kind == EntryKind::Template && !static_cast<TemplateDef*>(x.p)->is_class));
+            });
+        st.insert(at, e);
     }
     // Whether the entry is where its function was declared, not where a using-declaration put it.
     static bool declares_function(const Entry& e) {
