@@ -26,6 +26,12 @@ struct ParseSetup {
     const UnorderedMap<String, String>* missing_interfaces = nullptr;  // modules -c found no BMI for, and where
     usize c_lib_begin = 0, c_lib_end = 0;
     bool main_optional = false;
+    // For a parse that leaves units out: asked at the first token of each unit whether to parse it, and before a unit
+    // ends whether the program ends there instead. Units are counted in the order they are parsed. Null: every unit.
+    bool (*parse_unit)(void* data, usize unit) = nullptr;
+    bool (*end_at_unit)(void* data, usize unit) = nullptr;
+    void* unit_data = nullptr;
+    usize units = 0;  // with parse_unit: how many there are
 };
 extern ParseSetup parse_setup;
 

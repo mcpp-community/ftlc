@@ -1796,6 +1796,7 @@ struct Unit {
     bool modules = false;   // compiled with -fmodules
     bool imported = false;  // read from a compiled interface, to compile the unit that imports it
     bool interface_view = false;  // written as a compiled interface, which has no link summary
+    u32 check_tag = 0;       // for a shared check: which unit this is, however the units are ordered
     u8 unchecked = 0;        // by -fdefer-check (Accel::check_at_*): the link checks it and reports what it finds
     u32 system_from = 0;     // unchecked: include_dirs from here on are system directories
     Vec<String> warning_flags;  // unchecked: its -W options
@@ -2884,6 +2885,12 @@ void link_again(const Ftl::Program& prog, const Vec<Ftl::IR::UndefinedUse>& unde
 
 
 
+// Set in the processes that check several units at once.
+static Ftl::Accel::SharedCheck* shared_check = nullptr;
+// The unit that is the first of each of their programs checked alone, which what a program takes from its first unit
+// comes from.
+static const Unit* shared_first = nullptr;
+
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     using namespace Ftl;
     bool check_later = object && units && opt.defer_check && !opt.syntax_only && !opt.summary_only && Accel::can_defer
@@ -2945,8 +2952,9 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         for (const Unit& u : *units)
             if (!u.cxx && !first_c) first_c = &u;
         const Unit& u0 = (*units)[0];
-        opt.x87_long_double = static_cast<Options::Tri>(u0.x87_long_double), opt.zmm = u0.zmm;
-        opt.macro_prefix_map = u0.macro_prefix_map;
+        const Unit& leading = shared_first ? *shared_first : u0;
+        opt.x87_long_double = static_cast<Options::Tri>(leading.x87_long_double), opt.zmm = leading.zmm;
+        opt.macro_prefix_map = leading.macro_prefix_map;
         if (first_c) {
             opt.c_stdc_version = first_c->c_stdc_version, opt.c_before_c23 = first_c->c_before_c23;
             opt.gnu89_inline = first_c->gnu89_inline;
@@ -2990,6 +2998,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             Ftl::diag_set_quiet_files(std::move(quiet));
         }
         every_header = !pull_units(*units, plan, main_lines);
+        if (shared_check && every_header) return 1;  // each alone may know which headers it asks for
         bool may = any_of(plan.units, [](const auto& u) { return u.intrinsics; });
         if (may && (every_header || includes_intrinsics(plan.text, include_offsets(plan.text)))) {
             if (!plan.text.empty() && plan.text.back() != '\n') plan.text += '\n', ++plan.next_line;
@@ -3308,6 +3317,17 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         emitters = Plugin::with_hook(lx.plugins_used, true);
     Plugin::whole_program = !object;
     parse_setup.main_optional = opt.assembly || object || opt.reactor;
+    if (shared_check) {
+        if (mixed || !lx.plugins_used.empty()) return 1;
+        Vec<u32> order;
+        for (const Unit& u : *units) order.push_back(u.check_tag);
+        shared_check->place(order);
+        if (!shared_check->stands_for_any()) return 1;
+        parse_setup.parse_unit = &Accel::SharedCheck::parse_unit;
+        parse_setup.end_at_unit = &Accel::SharedCheck::end_at_unit;
+        parse_setup.unit_data = shared_check;
+        parse_setup.units = order.size();
+    }
     Program prog = parse(lx, user_start, cxx);
     if (opt.test_crash == 1) raise(Sys::SigSegv);
     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
@@ -3318,6 +3338,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         if (!checks.empty()) Plugin::run_checks(checks, typed_view(prog));
     }
     if (diag_errors() || diag_fix_mode() != FixMode::Off) diag_finish();
+    if (shared_check) return 0;  // the check is the parse
     if (hygiene && warn_on(Warn::Include)) {
         Vec<IncludeFile> h_files;
         Vec<IncludeEdge> h_edges;
@@ -3728,6 +3749,198 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 #endif
 }
 
+// A unit to check at link time: its place in the link, the key its result is kept under, and the interfaces it
+// imports.
+struct UnitCheck {
+    usize unit;
+    Ftl::Hash128 key;
+    Vec<usize> imports;
+};
+
+// What files ask of the library (prelude_selection), which a program parsed as a whole loads for all its units alike:
+// what they surely ask, and what only under a condition, which may not be asked after all.
+struct LibraryRequests {
+    Vec<String> sure, maybe;
+    bool all = false, all_maybe = false;
+    bool computed = false;  // an #include a macro names: one not understood loads the whole library
+
+    void scan(StringView text) {
+        PreludeSelection sel = prelude_selection(text, nullptr, true);
+        UnorderedSet<StringView> outside;  // headers and "import" asked under no condition
+        usize next = 0, depth = 0, at = 0;
+        lines(text, [&](StringView line) {
+            usize end = at + line.size(), a = line.find_first_not_of(" \t");
+            StringView rest = a == StringView::npos ? StringView() : line.substr(a);
+            if (rest.starts_with('#')) {
+                StringView d = rest.substr(1);
+                d.remove_prefix(min(d.find_first_not_of(" \t"), d.size()));
+                if (d.starts_with("if")) ++depth;
+                else if (d.starts_with("endif") && depth) --depth;
+            } else if (!depth && (rest.starts_with("import") || rest.starts_with("export import"))) {
+                outside.insert("import");
+            }
+            for (; next < sel.scan.includes.size() && sel.scan.includes[next] <= end; ++next) {
+                usize from = text.find_first_of("<\"\n", sel.scan.includes[next] + 8);
+                usize word = text.find_first_not_of(" \t", sel.scan.includes[next] + 1);  // at "include"
+                usize named = text.find_first_not_of(" \t", min(text.find_first_of(" \t<\"\n", word), text.size()));
+                computed |= named != StringView::npos && !StringView("<\"\n").contains(text[named]);
+                if (depth || from == StringView::npos || text[from] == '\n') continue;
+                usize to = text.find_first_of(">\"\n", from + 1);
+                if (to != StringView::npos) outside.insert(text.substr(from + 1, to - from - 1));
+            }
+            at = end + 1;
+        });
+        for (StringView h : sel.headers) (outside.contains(h) ? sure : maybe).push_back(String(h));
+        if (sel.all) (outside.contains("import") || outside.contains("bits/stdc++.h") ? all : all_maybe) = true;
+    }
+    void add(const LibraryRequests& r) {
+        sure.insert(sure.end(), r.sure.begin(), r.sure.end());
+        maybe.insert(maybe.end(), r.maybe.begin(), r.maybe.end());
+        all |= r.all, all_maybe |= r.all_maybe, computed |= r.computed;
+    }
+    // Which sections of the library that loads.
+    String sections() const {
+        Vec<StringView> surely(sure.begin(), sure.end()), perhaps(maybe.begin(), maybe.end());
+        String loaded;
+        for (const auto& [names, text] : Ftl::prelude_sections())
+            loaded += Ftl::prelude_section_wanted(names, surely, all)        ? '2'
+                      : Ftl::prelude_section_wanted(names, perhaps, all_maybe) ? '1'
+                                                                               : '0';
+        return loaded;
+    }
+};
+
+// The first unit of the program checking a unit alone parses.
+static usize leading_unit(const UnitCheck& check) { return check.imports.empty() ? check.unit : check.imports[0]; }
+
+// What the check of a unit takes from all the units it parses together: units whose checks agree on it can be checked
+// together. Empty: the unit has to be checked alone.
+static String check_settings(const Vec<Unit>& units, const UnitCheck& check, const Vec<u64>& isa,
+                             const Vec<u8>& intrinsics, const Vec<LibraryRequests>& requests) {
+    const Unit& first = units[leading_unit(check)];
+    int opt_level = 0;
+    u8 contracts = 0;
+    u64 features = 0;
+    bool strict_std = false, cxx26 = false, includes = false, modules = false;
+    LinkFlags link;
+    LibraryRequests asked;
+    std::set<StringView> after;
+    auto take = [&](usize k) {
+        const Unit& u = units[k];
+        if (!u.cxx || u.link.unsigned_char != first.link.unsigned_char) return false;
+        after.insert(u.after_dirs.begin(), u.after_dirs.end());
+        opt_level = max(opt_level, u.opt_level), contracts = max(contracts, u.contracts);
+        features |= isa[k], strict_std |= u.strict_std, cxx26 |= u.cxx26;
+        includes |= intrinsics[k] != 0, modules |= u.modules;
+        asked.add(requests[k]);
+        for (const LinkFlagField& f : link_flag_fields)
+            if (u.link.*f.flag != LinkFlags{}.*f.flag) link.*f.flag = u.link.*f.flag;
+        return true;
+    };
+    if (!take(check.unit) || !std::ranges::all_of(check.imports, take)) return {};
+    String key;
+    for (u64 v : {u64(opt_level), u64(contracts), features, u64(strict_std), u64(cxx26), u64(includes), u64(modules),
+                  u64(first.x87_long_double), u64(first.zmm)})
+        key += std::to_string(v) + " ";
+    for (const LinkFlagField& f : link_flag_fields) key += link.*f.flag ? '1' : '0';
+    for (StringView d : after) key += d, key += '\0';
+    for (const auto& [from, to] : first.macro_prefix_map) key += from + '\0' + to + '\0';
+    key += '\n' + asked.sections() + (asked.computed ? "+" : "");
+    return key;
+}
+
+// Parsing what a unit imports is most of its check, and many units import much the same. Those of `todo` that agree on
+// their settings are checked by processes that share that work (Accel::SharedCheck), and the ones that pass are taken
+// out of it. Those left are checked alone, as -c would, which says what is wrong with them.
+static void check_shared(const Options& opt, const Vec<Unit>& units, Vec<UnitCheck>& todo,
+                         const Ftl::Accel::Checked& checked) {
+    Vec<u64> isa(units.size());
+    Vec<u8> intrinsics(units.size()), needed(units.size());
+    for (const UnitCheck& c : todo) {
+        needed[c.unit] = 1;
+        for (usize j : c.imports) needed[j] = 1;
+    }
+    Vec<LibraryRequests> requests(units.size());
+    UnorderedMap<String, LibraryRequests> of_header;  // read once, whichever units read it
+    for (usize k = 0; k < units.size(); ++k) {
+        const Unit& u = units[k];
+        if (!needed[k]) continue;
+        isa[k] = pragma_program_isa(u.src, u.isa);
+        intrinsics[k] = may_include_intrinsics(u.src, !u.include_dirs.empty(), u.predefs);
+        requests[k].scan(u.src);
+        requests[k].scan(u.predefs);
+        for (const String& h : u.headers) {
+            auto [it, added] = of_header.try_emplace(h.substr(h.find(' ') + 1));
+            if (String text; added && Ftl::read_regular_file(it->first, text)) it->second.scan(text);
+            requests[k].add(it->second);
+        }
+    }
+    Vec<Pair<String, Vec<usize>>> alike;  // the settings, and the units to check that have them
+    UnorderedMap<String, usize> at;
+    for (usize i = 0; i < todo.size(); ++i) {
+        String key = check_settings(units, todo[i], isa, intrinsics, requests);
+        if (key.empty()) continue;
+        auto [it, added] = at.try_emplace(key, alike.size());
+        if (added) alike.push_back({std::move(key), {}});
+        alike[it->second].second.push_back(i);
+    }
+    Vec<Vec<u32>> headers(units.size());  // by unit: those it reads, numbered
+    UnorderedMap<StringView, u32> header_ids;
+    for (usize k = 0; k < units.size(); ++k) {
+        if (!needed[k]) continue;
+        for (const String& h : units[k].headers) {
+            StringView path = StringView(h).substr(h.find(' ') + 1);
+            headers[k].push_back(header_ids.try_emplace(path, u32(header_ids.size())).first->second);
+        }
+    }
+    Vec<Ftl::Accel::SharedCheck> groups;
+    Vec<Vec<usize>> parsed;  // by group: the units its processes parse between them
+    Vec<u8> target(units.size());
+    // The large groups first: those that run longest.
+    std::ranges::stable_sort(alike, [](const auto& a, const auto& b) { return a.second.size() > b.second.size(); });
+    for (const auto& [key, list] : alike) {
+        Ftl::Accel::SharedCheck group;
+        group.headers = &headers;
+        Vec<u32> wanted(units.size());  // by unit: how many of the group's checks parse it
+        for (usize i : list) {
+            Vec<u32> parses;
+            for (usize j : todo[i].imports) parses.push_back(u32(j));
+            parses.push_back(u32(todo[i].unit));
+            for (u32 j : parses) ++wanted[j];
+            target[todo[i].unit] = 1;
+            group.add(u32(i), std::move(parses));
+        }
+        // What more of the checks parse comes first, as far as imports allow: the processes then part later.
+        Vec<usize> order;
+        for (usize k = 0; k < units.size(); ++k)
+            if (wanted[k]) order.push_back(k);
+        std::ranges::stable_sort(order, [&](usize a, usize b) { return wanted[a] > wanted[b]; });
+        groups.push_back(std::move(group)), parsed.push_back(std::move(order));
+    }
+    if (groups.empty()) return;
+    if (Ftl::Accel::job_pool[0] < 0) Ftl::Accel::open_job_pool(usize(Ftl::jobs()) - 1);
+    Vec<u32> passed = Ftl::Accel::check_together(groups, [&](usize g, Ftl::Accel::SharedCheck& check) {
+        // What is wrong is said by the check of the unit alone.
+        if (int fd = open("/dev/null", Ftl::Sys::OWrOnly); fd >= 0) dup2(fd, 2), close(fd);
+        Ftl::diag_set_no_warnings(true);
+        Vec<Unit> with;
+        for (usize k : parsed[g])
+            with.push_back(units[k]), with.back().check_tag = u32(k), with.back().imported = !target[k];
+        Options together = opt;
+        together.summary_only = true, together.deps = false;
+        shared_check = &check;
+        shared_first = &units[leading_unit(todo[check.ids[0]])];
+        return compile(together, &with, "/dev/null") == 0;
+    });
+    Vec<u8> done(todo.size());
+    for (u32 i : passed)
+        if (i < done.size()) done[i] = 1, checked.store(todo[i].key, {});
+    usize kept = 0;
+    for (usize i = 0; i < todo.size(); ++i)
+        if (!done[i]) todo[kept++] = std::move(todo[i]);
+    todo.resize(kept);
+}
+
 // The units -c left to the link (-fdefer-check): check each by itself, with the interfaces it imports, as -c would
 // have, several at once. That finds what parsing the program as a whole does not, such as a missing #include that
 // another unit supplies, and gives the symbols that choosing members of libraries needs. With -fdefer-check=fast a
@@ -3772,12 +3985,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
         units[k].defs = std::move(done.defs), units[k].undefs = std::move(done.undefs);
         return units[k].summarized = true;
     };
-    struct Check {
-        usize unit;
-        Ftl::Hash128 key;
-        Vec<usize> imports;
-    };
-    Vec<Check> todo;
+    Vec<UnitCheck> todo;
     for (usize k = 0; k < units.size(); ++k) {
         if (!wanted(units[k])) continue;
         Vec<usize> imports = imports_of(k);
@@ -3791,6 +3999,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
         if (checked.load(key, summary) && (!members || take_summary(k, "ftlc-unit 1\n" + summary))) continue;
         todo.push_back({k, key, std::move(imports)});
     }
+    if (!members && !cache_session && !Ftl::Accel::off() && todo.size() > 1) check_shared(opt, units, todo, checked);
     if (todo.empty()) return true;
     String dir = Ftl::temp_root() + "/ftlc-link-XXXXXX";
     if (!mkdtemp(dir.data())) Ftl::fatal("cannot create a temporary directory: %s", std::strerror(Ftl::Sys::error()));
@@ -4132,7 +4341,7 @@ int compile_main(Options& opt) {
         && any_of(units, [](const Unit& u) { return u.unchecked == Ftl::Accel::check_at_link; });
     usize jobs = usize(Ftl::jobs());
     if (!beside) return check_unchecked(opt, units, checked, [=] { return jobs; }) ? link() : 1;
-    return Ftl::Accel::link_beside_check(link, [&](auto&& link_working) {
+    return Ftl::Accel::link_beside_check(jobs, link, [&](auto&& link_working) {
         return check_unchecked(opt, units, checked, [&] { return link_working() ? jobs / 2 : jobs; });
     });
 }

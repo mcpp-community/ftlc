@@ -24,4 +24,20 @@ UTest sealed{"a sealed cache entry comes back whole, and damage is rejected", []
     expect(!Ftl::BuildCache::unseal(entry, "MAGIC-1\n", body)) << "a changed byte";
 }};
 
+// A header's declarations are preprocessed in the first unit that reads it, so only a check that parses that unit has
+// them.
+UTest shared{"a shared check takes on a unit only where it parses the first reader of each of its headers", [] {
+    // Units 0 and 1 read header 7, unit 0 first. Unit 2 imports unit 0.
+    const std::vector<std::vector<std::uint32_t>> headers{{7}, {7}, {}};
+    Ftl::Accel::SharedCheck check;
+    check.headers = &headers;
+    check.add(0, {0});
+    check.add(1, {1});
+    check.add(2, {0, 2});
+    check.place({0, 1, 2});
+    expect(eq(check.standing.at(0), std::uint64_t{0b101})) << "unit 1 does not parse unit 0, which reads its header";
+    check.place({1, 0, 2});
+    expect(eq(check.standing.at(0), std::uint64_t{0b010})) << "with unit 1 first, only it has the header";
+}};
+
 }

@@ -12,9 +12,15 @@ namespace Ftl {
 Program Parser::run() {
     if (has_exc_) init_exceptions();
     install_diag_context();
+    // Units taken for others would be left out in their place.
+    if (parse_setup.parse_unit && unit_starts_.size() != parse_setup.units)
+        fatal(peek().loc(), "internal: the units of the program are miscounted");
     while (peek().kind != Tok::Eof) {
+        if (parse_setup.parse_unit && skip_unit()) continue;
         if (tu_main_lines_) {
             if (peek().kind == Tok::Ident && peek().sym == sym_tu_end_) {
+                // Left here, the unit ends as the last one of a program does.
+                if (parse_setup.parse_unit && end_program_here()) break;
                 next();
                 end_translation_unit();
                 if (unit_langs_) set_lang(lang_at(pos_));
@@ -1494,6 +1500,22 @@ bool Parser::view_hides(const void* p, bool enums) const {
         if (auto [unit, read] = it->second[i];
             unit == tu_count_ || unit == view_all || (read && reads_have(reads, read)))
             return false;
+    return true;
+}
+
+bool Parser::skip_unit() {
+    if (next_unit_ >= unit_starts_.size() || pos_ < unit_starts_[next_unit_]) return false;
+    if (pos_ > unit_starts_[next_unit_]) fatal(peek().loc(), "internal: a unit was parsed unasked");
+    if (parse_setup.parse_unit(parse_setup.unit_data, next_unit_++)) return false;
+    pos_ = next_unit_ < unit_starts_.size() ? unit_starts_[next_unit_] : user_end_ - 1;  // the end of the program
+    ++tu_count_;
+    tu_start_ = pos_;
+    return true;
+}
+
+bool Parser::end_program_here() {
+    if (!parse_setup.end_at_unit(parse_setup.unit_data, tu_count_)) return false;
+    pos_ = user_end_ - 1;
     return true;
 }
 

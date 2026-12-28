@@ -511,7 +511,7 @@ class Parser {
         token_room_ = 65536 + lx.lazy_bytes / 2 + lx.lib_demand_room + coro_room;
         toks_.reserve(toks_.size() + token_room_ + min<usize>(lx.plugin_attrs.size() * 16384, usize{1} << 22));
         prog_end_ = toks_.size();
-        if (unit_langs_ || unit_hides_) {
+        if (unit_langs_ || unit_hides_ || parse_setup.parse_unit) {
             lib_cxx_ = cxx;
             user_end_ = toks_.size();
             c_lib_begin_ = parse_setup.c_lib_begin;
@@ -2849,6 +2849,9 @@ class Parser {
     // Whether the token being parsed belongs to a unit that sees none of the library's macros.
     bool macros_hidden() const;
     Vec<usize> unit_starts_;
+    usize next_unit_ = 0;  // with parse_setup.parse_unit: the unit that unit_starts_[next_unit_] begins
+    bool skip_unit();
+    bool end_program_here();
     void record_unit_starts() {
         unit_starts_.push_back(user_start_);
         for (usize i = user_start_; i < prog_end_; ++i)

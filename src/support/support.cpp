@@ -153,7 +153,15 @@ struct Pool {
     u32 placed = 0;
 };
 Pool& pool() {
-    static Pool* p = new Pool;
+    static Pool* p = [] {
+        Pool* made = new Pool;
+#if defined(__linux__) || defined(__APPLE__)
+        // A forked child has only the thread that forked: the pool there has no workers, though it counts them, and
+        // its lock may be held by one of them. It starts afresh.
+        pthread_atfork(nullptr, nullptr, [] { new (&pool()) Pool; });
+#endif
+        return made;
+    }();
     return *p;
 }
 thread_local u32 worker_placed = 0;
