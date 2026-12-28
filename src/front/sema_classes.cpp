@@ -5296,7 +5296,11 @@ Expr* Parser::list_init(Type* cls, Expr* obj, Expr* list, SrcLoc loc, InitKind k
                          && !probe_convertible(a->is_lvalue() || a->kind == ExprKind::Str ? lvalue_of(a) : a->ty, et))
                     && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && !is_init_list(et) && !et->is_owning()
                          && !has_user_ctor(et) && !et->sd->polymorphic && !list_fits_aggregate(a, et))
-                    && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd && et->sd->user_class
+                    // A library class is tried only when braces nest inside the element: otherwise every
+                    // `{key, value}` of a table would be tried twice.
+                    && !(a->kind == ExprKind::InitList && et->is_struct() && et->sd
+                         && (et->sd->user_class
+                             || any_of(a->args(), [](const Expr* x) { return x->kind == ExprKind::InitList; }))
                          && !is_init_list(et) && has_user_ctor(et) && !list_converts(et, a));
                 if (viable && a->kind != ExprKind::InitList && a->kind != ExprKind::Desig && !et->is_class())
                     *worst = max(*worst, seq_rank(implicit_seq(a, et)));
