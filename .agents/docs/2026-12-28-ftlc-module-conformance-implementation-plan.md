@@ -258,7 +258,7 @@ Known limitations:
 - In a unit with `import std;`, an unqualified C name is still found (more lenient than GCC); `::name` is rejected.
 - A function with internal linkage (`static`, unnamed namespace) in a header included by several units is one function in the program. Upstream 0.4.28 does the same without modules.
 - Exporting explicit specializations and instantiations is accepted, as the draft allows; GCC rejects it.
-- `ir/vectorize.cpp` creates two instructions in the arguments of one call, so its output depends on the argument evaluation order of the compiler that built FTLC. A build by LLVM differs from upstream in 2 of 103 outputs; compare with a candidate built by FTLC. To be fixed in M5.
+- `ir/vectorize.cpp` creates two instructions in the arguments of one call, so its output depends on the argument evaluation order of the compiler that built FTLC. A build by LLVM differs from upstream in 2 of 103 outputs; compare with a candidate built by FTLC. Fixed in M5.
 
 ### M4b notes
 
@@ -281,6 +281,8 @@ A rebuild that compiles one or two units still spends most of its time in the li
 
 - Starts its subprocesses: assembly that calls or jumps indirectly is now given code addresses for function pointers (x86-64; other targets still warn).
 - Its tests needed three front-end fixes, all present in upstream 0.4.28: braces around braces for a `std::initializer_list` of library classes; `std::to_underlying` for a type that is not an enumeration; a member pointer through `decltype` and a member type.
+
+Output no longer depends on the compiler that built FTLC. Where two arguments of one call each emitted instructions (in vectorization, builtins, loop and table folding, nonnull checks and `mulhi` emulation), the code now names the arguments in the order the upstream build emits. A build by LLVM gives the same 103 outputs as upstream (before: 101).
 
 Speed of building `mcpp` (32 threads, free memory fragmented, other builds on the machine, so single figures move by 30 %):
 
