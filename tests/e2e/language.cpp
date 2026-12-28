@@ -133,10 +133,18 @@ template <class T> void ask(const char* name) {
                 std::is_nothrow_copy_constructible_v<T>, std::is_nothrow_move_constructible_v<T>,
                 std::is_nothrow_copy_assignable_v<T>, std::is_nothrow_swappable_v<T>);
 }
+// An assignment gives an lvalue also when what is assigned to is not one.
+template <class T> void kinds() {
+    using L = decltype(std::declval<T&>() = std::declval<const T&>());
+    using R = decltype(std::declval<T>() = std::declval<const T&>());
+    using C = decltype(T(std::declval<const T&>()));
+    std::printf("%d%d%d\n", std::is_lvalue_reference_v<L>, std::is_lvalue_reference_v<R>, std::is_reference_v<C>);
+}
 int main() {
     for (int round = 0; round < 2; ++round) {
         ask<Plain>("Plain"), ask<Wrap>("Wrap"), ask<Wrap2>("Wrap2"), ask<Outer>("Outer");
         ask<MoveOnly>("MoveOnly"), ask<Holder>("Holder"), ask<Holder2>("Holder2");
+        kinds<Plain>(), kinds<Wrap>(), kinds<Outer>();
     }
 }
 )";
@@ -197,7 +205,7 @@ E2E language{"language rules", [] {
     };
     "a copy asked about more than once gets the same answer"_test = [] {
         const std::string round = "Plain 010 11 0101\nWrap 000 11 0000\nWrap2 000 11 0000\nOuter 000 11 0000\n"
-                                  "MoveOnly 00 0101\nHolder 00 0101\nHolder2 00 0101\n";
+                                  "MoveOnly 00 0101\nHolder 00 0101\nHolder2 00 0101\n110\n110\n110\n";
         expect(eq(run("repeated-copies", repeated_copies), round + round));
     };
     "a function pointer across C units that name different structs alike"_test = [] {
