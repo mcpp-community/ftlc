@@ -205,7 +205,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M5 | done; N5 met with P2, N3 with the link-time work; N2 with `-fdefer-check` met later (see "Sharing the parse of the checks") |
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 | Link time | done: a shorter link and build, and the deferred checks beside the link (see "Targets after the link-time work") |
-| Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 3.97 s median against 4 s, after the dependency scan stopped reading embedded files (see "Sharing the parse of the checks") |
+| Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 3.95 s median against 4 s (see "Sharing the parse of the checks") |
 | Cache across directories | fixed: an interface's identity no longer depends on where files lie, so objects `mcpp` takes from its global cache link from any project directory; acceptance builds had used `--cache off` and missed it |
 
 Merging: one PR per milestone, squashed into `main`.
@@ -398,11 +398,16 @@ The `mcpp` link was timed before the order rule. The rule holds the order within
 
 Checked on the final code: the accept or reject of 120 deleted imports and includes is the same as with `-c`; the output of 103 compiles is unchanged; self-hosting gives identical stages; `mcpp` built with and without `-fdefer-check` gives the same bytes.
 
-What was left of N2 was the link itself, the checks that do not fit beside it, and the dependency scans, which every compile waits for. The last scan to end was that of the unit embedding the library image: it expanded 13 MB to read no module declaration from it. A scan now leaves an embedded file unread and names it as before (0.13 s to under 0.01 s). Full builds with `-fdefer-check`, in turn on an idle machine:
+What was left of N2 was the link itself, the checks that do not fit beside it, and the work before the link. Two changes followed:
 
-| Compiler | Median | Range | Runs |
+- A dependency scan leaves an embedded file unread. The unit that embeds the library image took 0.13 s to scan and now takes under 0.01 s.
+- `mkimage` no longer writes the library image a second time, as a 26 MB string literal for compilers without `#embed`: FTLC and Clang, which build these sources, both have it. `build.mcpp` waits for `mkimage` before anything else starts.
+
+Full builds with `-fdefer-check`, in turn on an idle machine, with the compiler built as releases are:
+
+| Change | Median before | Median after | Runs each |
 |---|---|---|---|
-| before | 4.02 s | 3.95-4.15 s | 12 |
-| after | 3.97 s | 3.94-4.04 s | 11 |
+| Scan leaves embedded files unread | 4.01 s | 4.01 s | 7-8 |
+| No string literal | 4.01 s | 3.95 s | 12 |
 
-N2 is met at the median with about 1 % to spare; single runs can exceed 4 s.
+The gain first reported for the scan change (4.02 to 3.97 s) did not reproduce. **N2 is met**: median 3.95 s, range 3.92-4.01 s, 11 of 12 runs at most 4 s. The margin is about 1 %.
