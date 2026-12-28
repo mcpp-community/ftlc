@@ -4,6 +4,7 @@
   perf.py gate --seed FTLC [--work DIR]     build both sides as releases are built, then measure and judge them
   perf.py build OUT --seed FTLC [--upstream]  build one side: stage1, the runtime memo, stage2 (OUT/ftlc)
   perf.py measure REF CAND [--slack N]      measure two release binaries; --slack raises the time limits by N
+  perf.py build-time REF CAND --seed FTLC   only S6, for the two directories `build` wrote
 
 FTLC is a compiler that compiles C++ modules. The upstream side is verify.py's BASELINE; both sides are built by the
 same seed. A copy of REF runs beside the two (the A/A control): a workload whose control strays more than 2% is
@@ -197,7 +198,7 @@ def measure(ref, cand, tree: pathlib.Path, gen: pathlib.Path, work: pathlib.Path
     return verdicts
 
 
-def build_time(sides, seed, gens, work, runs):
+def build_time(sides, seed, gens, work, runs, slack=0.0):
     """S6: one command building each tree, by one seed."""
     times = {name: [] for name in sides}
     for _ in range(runs):
@@ -205,9 +206,10 @@ def build_time(sides, seed, gens, work, runs):
             start = time.monotonic()
             side.compile(seed, gens[name], "-w", work / "built")
             times[name].append(time.monotonic() - start)
-    ratio = min(times["cand"]) / min(times["ref"])
-    verdict = "ok" if ratio <= 1.05 else "FAIL"
-    print(f"{'building the compiler':28s} ref {min(times['ref']):7.3f}s  cand/ref min {ratio:.3f}  limit 1.05  {verdict}")
+    ratio, limit = min(times["cand"]) / min(times["ref"]), 1.05 + slack
+    verdict = "ok" if ratio <= limit else "FAIL"
+    print(f"{'building the compiler':28s} ref {min(times['ref']):7.3f}s  cand/ref min {ratio:.3f}  limit {limit:.2f}  "
+          f"{verdict}")
     return verdict
 
 
@@ -233,6 +235,12 @@ def main():
     two.add_argument("cand")
     two.add_argument("--runs", type=int, default=9)
     two.add_argument("--slack", type=float, default=0.0, help="for shared machines, where 2%% is below the noise")
+    three = sub.add_parser("build-time")
+    three.add_argument("ref", help="what `build --upstream` wrote")
+    three.add_argument("cand", help="what `build` wrote")
+    three.add_argument("--seed", required=True)
+    three.add_argument("--runs", type=int, default=9)
+    three.add_argument("--slack", type=float, default=0.0)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="ftlc-perf.") as tmp:
         scratch = pathlib.Path(tmp)
@@ -248,6 +256,11 @@ def main():
                f"{cand} -std=c++23 -O3 -Isrc -I{gen} src/tools/mkimage.cpp -o {scratch}/mkimage && "
                f"{scratch}/mkimage {gen}/libimage.bin {gen}/libimage_embed.cpp >/dev/null", tree)
             return status(measure(pathlib.Path(args.ref).resolve(), cand, tree, gen, scratch, args.runs, args.slack))
+        if args.command == "build-time":
+            sides = {"ref": upstream_side(scratch), "cand": candidate_side()}
+            gens = {"ref": pathlib.Path(args.ref).resolve() / "gen", "cand": pathlib.Path(args.cand).resolve() / "gen"}
+            seed = pathlib.Path(args.seed).resolve()
+            return status([build_time(sides, seed, gens, scratch, args.runs, args.slack)])
         work = pathlib.Path(args.work).resolve() if args.work else scratch / "builds"
         work.mkdir(parents=True, exist_ok=True)
         seed = pathlib.Path(args.seed).resolve()

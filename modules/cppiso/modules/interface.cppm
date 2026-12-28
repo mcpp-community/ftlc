@@ -52,7 +52,7 @@ inline String without_bodies(StringView src, const Vec<BodyText>& bodies) {
         }
         if (plain && !open) ranges.push_back({from, to + 1, b.out_of_class});
     }
-    std::ranges::sort(ranges, {}, &Range::from);
+    sort(ranges, [](const Range& a, const Range& b) { return a.from < b.from; });
     String out;
     usize done = 0;
     for (const Range& r : ranges) {
