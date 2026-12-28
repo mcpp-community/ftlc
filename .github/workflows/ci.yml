@@ -34,7 +34,7 @@ jobs:
       - name: LLVM builds FTLC
         run: |
           MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
-          install -D "$(find target -type f -path '*/bin/ftlc')" build/ci/seed
+          install -D "$(find target -type f -path '*/bin/ftlc' -not -path 'target/.build/*')" build/ci/seed
       - name: Upstream and this tree, built as releases are
         run: |
           python3 tools/perf.py build build/ci/upstream --seed build/ci/seed --upstream
@@ -44,7 +44,7 @@ jobs:
       - name: Tests
         run: |
           # the Clang that mcpp used for the LLVM build
-          clang=$(grep -ohE '[^" ]+/bin/clang\+\+' target/*/*/compile_commands.json | head -1)
+          clang=$(grep -ohE '[^" ]+/bin/clang\+\+' $(find target -name compile_commands.json -not -path '*/.build-mcpp/*') | head -1)
           "$clang" --version
           tools/toolchain.py build/ci/ftlc/ftlc build/ci/toolchain
           MCPP_TOOLCHAIN=llvm@23.1.6 MCPP_BIN_FTLC="$PWD/build/ci/ftlc/ftlc" FTLC_TEST_CLANG="$clang" \

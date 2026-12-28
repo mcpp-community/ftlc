@@ -76,7 +76,7 @@ jobs:
           if ! { test -x seed/ftlc && seed/ftlc -std=c++23 -fmodules -c probe.cppm -o probe.o; }; then
             xlings install mcpp -y
             MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
-            install -D "$(find target -type f -path '*/bin/ftlc')" seed/ftlc
+            install -D "$(find target -type f -path '*/bin/ftlc' -not -path 'target/.build/*')" seed/ftlc
           fi
           rm -rf probe.cppm probe.o gcm.cache
       - name: Generated sources
