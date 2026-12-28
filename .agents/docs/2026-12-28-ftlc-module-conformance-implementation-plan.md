@@ -319,6 +319,7 @@ N2 was not re-measured on an idle machine (16-20 s under load against 6.8 s idle
 Why N5 is missed:
 
 - 57 of the compiler invocations need more than 500 MB and take 237 of the 589 CPU seconds. Most are implementation units of `mcpp`'s build preparation module: importing alone is 93% of their time and about 790 MB, although the 150 interfaces are 1.4 MB of text.
+- A single `import mcpp.manifest` costs 296 MB and 0.85 s; `import std`, which the compiler loads on demand, 38 MB and 0.03 s.
 - The cost is instantiation: a class template named by an imported declaration is instantiated, its members' trailing requires-clauses are evaluated at once, and the type trait probes in them build whole expressions (member-wise copy of large structs with its cleanups) that stay in the AST arena.
 - Ways to lower it, none done: lazy BMIs (P2), so that unused declarations are not parsed; evaluating member constraints when the member is used; releasing what a probe builds. The last two change the front end inherited from upstream and need care to keep S1.
 
