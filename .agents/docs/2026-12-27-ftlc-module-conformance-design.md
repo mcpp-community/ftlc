@@ -122,7 +122,7 @@ Measured on the local 32 threads; the "reachable" column is a target or an infer
 
 Further headroom, most certain first:
 
-1. With per-unit isolation (M3), the merged parse rejects missing declarations itself, so the per-unit checks of `-fdefer-check` can go, and the link of the strict level (24.6 s with a cold cache) should come down to the order of `fast`.
+1. The per-unit checks of `-fdefer-check` cannot go: with per-unit isolation (M3) the merged parse rejects missing declarations, but not declarations that only another unit completes (§5.8). They run beside the link's front end instead.
 2. Skip non-inline function bodies on import: bodies are 16–36% of the heaviest importing units. Only `-c` and the per-unit checks benefit.
 3. A resident compiler: saves the front end repeated at link time (about 0.85 s for FTLC, at least 5.9 s for `mcpp`).
 4. Lazy BMIs, interface digests: only if N5 is missed.
@@ -298,7 +298,7 @@ Principle: acceleration does not change semantics, each item can be turned off o
 
 Limits of deferred checking: errors and warnings come at link time (`-W` options are recorded in the unit record and applied at the link); header digests are still recorded, or changing a header would not relink; picking static library members needs a symbol list, obtained by the per-unit check at link time.
 
-The merged parse does not stop "another unit happens to provide the declaration" (a missing `#include` or `import` whose provider comes first in link order); that is upstream behaviour. So `-fdefer-check` checks each unit by default and `fast` gives that up. After M3's per-unit isolation (U1, U2) the merged parse rejects it itself, and the per-unit check can go for module builds.
+The merged parse does not stop "another unit happens to provide the declaration" (a missing `#include` or `import` whose provider comes first in link order); that is upstream behaviour. So `-fdefer-check` checks each unit by default and `fast` gives that up. M3's per-unit isolation (U1, U2) makes the merged parse reject a missing declaration, but not a declaration that only another unit completes: a class definition, a default argument, the body of a `constexpr` function, a deduced return type, an array bound, or the enumerators of an opaque enum. So the per-unit check stays.
 
 ### 5.9 Branches and upstream
 

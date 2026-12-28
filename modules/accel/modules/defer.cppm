@@ -6,10 +6,10 @@
 //
 // Deferred checks (-fdefer-check): ftlc -c preprocesses the unit and writes its dependencies, its unit record and,
 // for an interface, the compiled interface, and leaves the check to the link. The link checks each such unit by
-// itself, with the interfaces it imports, as -c would have, several at once, and keeps what passed in the cache
-// directory, so that a unit is checked again only when something its check reads has changed. With
+// itself, with the interfaces it imports, as -c would have, several at once and beside its own work, and keeps what
+// passed in the cache directory, so that a unit is checked again only when something its check reads has changed. With
 // -fdefer-check=fast a unit is only checked as part of the program, which is faster and misses what another unit
-// happens to supply, such as a declaration whose #include the unit lacks.
+// happens to supply, such as a declaration whose #include the unit lacks or a class only another unit defines.
 
 export module ftlc.driver:accel.defer;
 
@@ -62,6 +62,65 @@ Vec<u8> fork_each(usize n, usize jobs, auto&& fn) {
     }
 #endif
     return passed;
+}
+
+// The link running beside the checks waits here for their result before it writes its output.
+inline int output_gate = -1;
+inline void await_checks() {
+#if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
+    if (output_gate < 0) return;
+    u8 passed = 0;
+    if (read(output_gate, &passed, 1) != 1 || !passed) std::exit(1);
+    close(output_gate);
+    output_gate = -1;
+#endif
+}
+
+// Runs `link` and `check` at once, each in a process of its own: the value of `link`, or 1 if `check` returned false.
+// What the link writes to stderr is held back until the check has passed, and the link writes no output before that:
+// after a check that fails, it is as if the link had not run.
+int link_beside_check(auto&& link, auto&& check) {
+#if defined(__wasi__) || defined(__ftl_windows__) || defined(_WIN32)
+    return check() ? link() : 1;
+#else
+    String name = Ftl::temp_root() + "/ftlc-held-XXXXXX";
+    int held = mkstemp(name.data()), gate[2];
+    if (held >= 0) unlink(name.c_str());
+    if (held < 0 || pipe(gate) != 0) return check() ? link() : 1;
+    bool color = Ftl::diag_color();
+    pid_t linking = Ftl::Run::fork_child();
+    if (linking == 0) {
+        close(gate[1]);
+        output_gate = gate[0];
+        dup2(held, 2);
+        Ftl::diag_set_color(color ? Ftl::ColorMode::Always : Ftl::ColorMode::Never);
+        std::exit(link());
+    }
+    pid_t checking = Ftl::Run::fork_child();
+    if (checking == 0) {
+        close(gate[0]);
+        close(gate[1]);
+        std::exit(check() ? 0 : 1);
+    }
+    auto wait_for = [](pid_t pid) {
+        int ws = 0;
+        return Ftl::Run::exit_status(waitpid(pid, &ws, 0) < 0 ? -1 : ws);
+    };
+    u8 passed = wait_for(checking) == 0;
+    // The read end stays open here, so this cannot raise SIGPIPE when the link has already ended.
+    if (write(gate[1], &passed, 1) != 1) kill(linking, Ftl::Sys::SigKill);
+    close(gate[0]);
+    close(gate[1]);
+    int status = wait_for(linking);
+    if (passed) {
+        char buffer[4096];
+        ssize_t n = 0;
+        for (off_t at = 0; (n = pread(held, buffer, sizeof buffer, at)) > 0; at += n)
+            std::fwrite(buffer, 1, usize(n), stderr);
+    }
+    close(held);
+    return passed ? status : 1;
+#endif
 }
 
 // The units that have passed their check: each one's link summary, under a hash of the compiler, the command and the

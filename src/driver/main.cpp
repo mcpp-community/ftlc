@@ -3510,6 +3510,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     if (cache_session) cache_session->inputs_done();
     String exe_bytes;
     if (cache_session) Ftl::output_copy = &exe_bytes;
+    Ftl::Accel::await_checks();
     exe.write(opt.output.c_str());
     Ftl::output_copy = nullptr;
     if (cache_session) cache_session->wrote('x', opt.output, std::move(exe_bytes));
@@ -3731,7 +3732,7 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 // have, several at once. That finds what parsing the program as a whole does not, such as a missing #include that
 // another unit supplies, and gives the symbols that choosing members of libraries needs. With -fdefer-check=fast a
 // unit is checked here only for those symbols.
-static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Accel::Checked& checked) {
+static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Accel::Checked& checked, int at_once) {
     bool members = any_of(units, &Unit::member);
     auto wanted = [&](const Unit& u) {
         return u.unchecked && (u.unchecked != Ftl::Accel::check_at_link_fast || members);
@@ -3795,8 +3796,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
     if (!mkdtemp(dir.data())) Ftl::fatal("cannot create a temporary directory: %s", std::strerror(Ftl::Sys::error()));
     auto file = [&](usize i) { return dir + "/" + std::to_string(i); };
     bool color = Ftl::diag_color();
-    usize jobs = usize(Ftl::jobs());
-    Vec<u8> passed = Ftl::Accel::fork_each(todo.size(), jobs, [&](usize i) {
+    Vec<u8> passed = Ftl::Accel::fork_each(todo.size(), usize(at_once), [&](usize i) {
         // Each says what it found in a file of its own, to be shown in the order of the units.
         String log = file(i) + ".log";
         if (int fd = open(log.c_str(), Ftl::Sys::OWrOnly | Ftl::Sys::OCreat, 0600); fd >= 0) dup2(fd, 2), close(fd);
@@ -4088,42 +4088,52 @@ int compile_main(Options& opt) {
         else if (first_mention(in)) read_objects(in, units);
     }
     bool unchecked = any_of(units, &Unit::unchecked);  // by -fdefer-check: this link checks them
-    if (unchecked
-        && !check_unchecked(opt, units, Ftl::Accel::checked_units(command_line.cache_flag, command_line.argc, command_line.argv)))
-        return 1;
-    select_members(units);
-    if (unchecked) {
-        Vec<String> unknown;  // reported by -c
-        bool unknown_off = false;
-        for (const Unit& u : units) {
-            if (!u.unchecked) continue;
-            for (const String& w : u.warning_flags) warning_option(w, unknown, unknown_off);
-            opt.unit_system_dirs.insert(opt.unit_system_dirs.end(),
-                                        u.include_dirs.begin() + min<usize>(u.system_from, u.include_dirs.size()),
-                                        u.include_dirs.end());
+    auto link = [&]() -> int {
+        select_members(units);
+        if (unchecked) {
+            Vec<String> unknown;  // reported by -c
+            bool unknown_off = false;
+            for (const Unit& u : units) {
+                if (!u.unchecked) continue;
+                for (const String& w : u.warning_flags) warning_option(w, unknown, unknown_off);
+                opt.unit_system_dirs.insert(opt.unit_system_dirs.end(),
+                                            u.include_dirs.begin() + min<usize>(u.system_from, u.include_dirs.size()),
+                                            u.include_dirs.end());
+            }
+            for (const String& w : opt.warning_flags) warning_option(w, unknown, unknown_off);  // the link's own win
         }
-        for (const String& w : opt.warning_flags) warning_option(w, unknown, unknown_off);  // the link's own win
-    }
-    if (opt.level_default) {
-        int objects = -1;
-        for (const Unit& u : units) objects = u.fresh ? objects : max(objects, u.opt_level);
-        if (objects >= 0) {
-            opt.opt_level = objects;
-            for (Unit& u : units) u.opt_level = u.fresh ? objects : u.opt_level;
+        if (opt.level_default) {
+            int objects = -1;
+            for (const Unit& u : units) objects = u.fresh ? objects : max(objects, u.opt_level);
+            if (objects >= 0) {
+                opt.opt_level = objects;
+                for (Unit& u : units) u.opt_level = u.fresh ? objects : u.opt_level;
+            }
         }
-    }
-    if (units.empty()) Ftl::fatal("undefined reference to 'main'");
-    bool all_w = std::all_of(units.begin(), units.end(), [](const Unit& u) { return u.no_warnings; });
-    if ((!sources && !unchecked) || all_w) {
-        Ftl::diag_set_no_warnings(true);
-        Ftl::Plugin::link_warnings = !all_w;
-    } else {
-        Vec<String> quiet;
-        for (const Unit& u : units)
-            if (u.unchecked ? u.no_warnings : !u.fresh) quiet.push_back(u.shown.empty() ? u.path : u.shown);
-        Ftl::diag_set_quiet_files(std::move(quiet));
-    }
-    return compile(opt, &units, nullptr);
+        if (units.empty()) Ftl::fatal("undefined reference to 'main'");
+        bool all_w = std::all_of(units.begin(), units.end(), [](const Unit& u) { return u.no_warnings; });
+        if ((!sources && !unchecked) || all_w) {
+            Ftl::diag_set_no_warnings(true);
+            Ftl::Plugin::link_warnings = !all_w;
+        } else {
+            Vec<String> quiet;
+            for (const Unit& u : units)
+                if (u.unchecked ? u.no_warnings : !u.fresh) quiet.push_back(u.shown.empty() ? u.path : u.shown);
+            Ftl::diag_set_quiet_files(std::move(quiet));
+        }
+        return compile(opt, &units, nullptr);
+    };
+    if (!unchecked) return link();
+    Ftl::Accel::Checked checked = Ftl::Accel::checked_units(command_line.cache_flag, command_line.argc, command_line.argv);
+    // The link picks members of libraries by what their checks find, and the cache is filled from what this process
+    // records. Otherwise the checks run beside the link, one job short of all, which its front end needs.
+    bool beside = !Ftl::Accel::off() && !cache_session && !opt.assembly && !opt.syntax_only
+        && none_of(units, &Unit::member)
+        && any_of(units, [](const Unit& u) { return u.unchecked == Ftl::Accel::check_at_link; });
+    if (!beside) return check_unchecked(opt, units, checked, Ftl::jobs()) ? link() : 1;
+    return Ftl::Accel::link_beside_check(link, [&] {
+        return check_unchecked(opt, units, checked, max(Ftl::jobs() - 1, 1));
+    });
 }
 
 #if defined(__FTLC__) && defined(__x86_64__) && defined(__linux__)

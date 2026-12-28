@@ -28,6 +28,10 @@ const std::map<std::string, std::string> files{
     {"helper.h", "inline int helper() { return 0; }\n"},
     {"gives.cpp", "#include \"helper.h\"\nint other();\nint main() { return helper() + other(); }\n"},
     {"other.cpp", "int other() { return helper(); }\n"},
+    // measure.cpp only declares a class that sized.cpp defines. No declaration is missing, so only the check of the
+    // unit by itself notices.
+    {"sized.cpp", "struct Shape { int sides; };\nint sized() { return 0; }\n"},
+    {"measure.cpp", "struct Shape;\nint measure() { return sizeof(Shape); }\nint main() { return measure(); }\n"},
 };
 const std::vector<std::string> module_units{"m.cppm", "twice.cpp", "unused.cpp", "main.cpp"};
 
@@ -164,6 +168,19 @@ E2E missing_include{"a missing #include that another unit supplies", [] {
             const auto r = tree.ftlc({"gives.o", "other.o", "-o", "app"});
             expect((r.status != 0) == rejected) << r.err;
             expect(r.err.contains("other.cpp:1:22: error") == rejected) << r.err;
+        };
+}};
+
+E2E completed_elsewhere{"what only another unit completes", [] {
+    for (const auto& [mode, rejected] : {std::pair{"-fdefer-check", true}, std::pair{"-fdefer-check=fast", false}})
+        test{mode} = [mode, rejected] {
+            const Tree tree("t");
+            tree.compile_all({"sized.cpp", "measure.cpp"}, {mode});
+            write(tree.dir / "app", "old");
+            const auto r = tree.ftlc({"sized.o", "measure.o", "-o", "app"});
+            expect((r.status != 0) == rejected) << r.err;
+            expect(r.err.contains("measure.cpp:2:") == rejected) << r.err;
+            expect((read(tree.dir / "app") == "old") == rejected) << "a link whose checks fail writes no output";
         };
 }};
 
