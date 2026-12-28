@@ -403,21 +403,23 @@ int jobs() {
         CpuMask m{};
         int cpus = 0, cores = 0;
         if (sched_getaffinity(0, sizeof m, reinterpret_cast<cpu_set_t*>(m.data())) == 0) {
-            int first = -1;
-            for (usize w = 0; w < m.size(); ++w) {
-                if (first < 0 && m[w]) first = int(w * 64) + std::countr_zero(m[w]);
-                cpus += std::popcount(m[w]);
-            }
-            char path[96], text[256] = {};
-            std::snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", first);
-            if (std::FILE* f = first >= 0 ? std::fopen(path, "r") : nullptr) {
-                if (!std::fgets(text, sizeof text, f)) text[0] = 0;
-                std::fclose(f);
-            }
-            int per_core = 0;
-            CpuMask s = cpu_list(text);
-            for (usize w = 0; w < m.size(); ++w) per_core += std::popcount(s[w] & m[w]);
-            cores = per_core > 1 ? (cpus + per_core - 1) / per_core : cpus;
+            // One job for each physical core allowed: count the CPUs that are the first of their siblings. Cores need
+            // not have the same number of threads.
+            for (usize w = 0; w < m.size(); ++w)
+                for (u64 bits = m[w]; bits; bits &= bits - 1) {
+                    int cpu = int(w * 64) + std::countr_zero(bits);
+                    ++cpus;
+                    char path[96], text[256] = {};
+                    std::snprintf(path, sizeof path, "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
+                    if (std::FILE* f = std::fopen(path, "r")) {
+                        if (!std::fgets(text, sizeof text, f)) text[0] = 0;
+                        std::fclose(f);
+                    }
+                    CpuMask s = cpu_list(text);
+                    usize low = 0;
+                    while (low < s.size() && !(s[low] & m[low])) ++low;
+                    cores += low == s.size() || int(low * 64) + std::countr_zero(s[low] & m[low]) == cpu;
+                }
         }
         if (cpus <= 0) cores = cpus = int(std::thread::hardware_concurrency());
         if (int q = cgroup_cpus(); q > 0 && (cpus <= 0 || q < cpus)) cpus = q, cores = min(cores, q);

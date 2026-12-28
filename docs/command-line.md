@@ -88,9 +88,11 @@ ftlc -fdefer-check=fast -c app.cpp   # and do not check it by itself at the link
 ```
 
 With `-fdefer-check` the link checks each such file by itself, several at once, so it accepts and rejects what
-`-c` would have, and a file that passed is not checked again until something its check reads changes. Errors and
-warnings come from the link. With `-fdefer-check=fast` a file is only checked as part of the program: faster,
-but what another file happens to supply, such as a declaration whose `#include` this file lacks, goes unreported.
+`-c` would have, and a file that passed is not checked again until something its check reads changes. The checks
+run while the link does its own work, and the link writes nothing unless they all pass. Errors and warnings come
+from the link. With `-fdefer-check=fast` a file is only checked as part of the program: faster, but what another
+file happens to supply, such as a declaration whose `#include` this file lacks or the definition of a class it
+only declares, goes unreported.
 `FTLC_ACCEL=off` turns deferred checks off; the program built is the same either way.
 
 ## Warnings and diagnostics
