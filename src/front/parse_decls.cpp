@@ -1235,7 +1235,8 @@ Expr* e = expression();
                     Type* t = type_name();
                     expect(Tok::RParen);
                     base = t;
-                    if (sfinae_ && !in_pattern_ && !t->is_enum && (t->is_scalar() || t->is_class() || t->kind == TypeKind::Void))
+                    if (sfinae_ && !in_pattern_ && !t->is_enum
+                        && (t->is_scalar() || t->is_class() || t->is_owning() || t->kind == TypeKind::Void))
                         sfinae_fail_ = true;
                     if (t->is_enum)
                         for (Type* c :
