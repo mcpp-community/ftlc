@@ -2159,11 +2159,18 @@ Vec<Ftl::BodyText> omitted_text(const Ftl::Program& prog, StringView main_file) 
     return out;
 }
 
+// The time to read through each unit's text, about a nanosecond a byte.
+static u64 scan_work(const Vec<Unit>& units) {
+    u64 work = 0;
+    for (const Unit& u : units) work += u.src.size();
+    return work;
+}
+
 // Units reordered so that each follows the interface units it imports; others keep their order.
 void order_by_imports(Vec<Unit>& units) {
     if (none_of(units, &Unit::modules)) return;
-    Vec<Ftl::ModuleDecls> decls;
-    for (const Unit& u : units) decls.push_back(unit_modules(u));
+    Vec<Ftl::ModuleDecls> decls(units.size());
+    Ftl::parallel_for(Ftl::iota_order(units.size()), scan_work(units), [&](u32 k) { decls[k] = unit_modules(units[k]); });
     auto name = [&](usize k) { return (units[k].shown.empty() ? units[k].path : units[k].shown).c_str(); };
     UnorderedMap<String, StringView> interfaces;
     for (usize k = 0; k < units.size(); ++k)
@@ -2947,6 +2954,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         for (bool LinkFlags::*l : {&LinkFlags::strict_aliasing, &LinkFlags::delete_null_checks, &LinkFlags::wrapv,
                                    &LinkFlags::rounding_math, &LinkFlags::unsigned_char, &LinkFlags::common})
             opt.link.*l = LinkFlags{}.*l;
+        unit_hides_macros.resize(units->size());
+        Ftl::parallel_for(Ftl::iota_order(units->size()), scan_work(*units), [&](u32 k) {
+            const Unit& u = (*units)[k];
+            String predefs = u.predefs;
+            unit_hides_macros[k] = u.modules && take_forced_includes(predefs).empty() ? Ftl::hidden_library_names(u.src)
+                                                                                      : u8{0};
+        });
         for (const Unit& u : *units) {
             auto name = [](const Unit& v) { return (v.shown.empty() ? v.path : v.shown).c_str(); };
             if (u.link.unsigned_char != (*units)[0].link.unsigned_char)
@@ -2957,8 +2971,6 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 Ftl::fatal("'%s' and '%s' disagree on -fgnu89-inline: FTLC links all C units with one inline rule",
                            name(u), name(*first_c));
             unit_langs.push_back(u.cxx), unit_common.push_back(u.link.common), unit_contracts.push_back(u.contracts);
-            String predefs = u.predefs;
-            unit_hides_macros.push_back(u.modules && take_forced_includes(predefs).empty() ? Ftl::hidden_library_names(u.src) : u8{0});
             cxx |= u.cxx;
             opt.opt_level = max(opt.opt_level, u.opt_level);
             opt.isa |= pragma_program_isa(u.src, u.isa);

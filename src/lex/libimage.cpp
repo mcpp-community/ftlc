@@ -447,10 +447,17 @@ bool demandable_name(StringView n) {
 bool droppable_name(StringView n) {
     if (!demandable_name(n)) return false;
     const Vec<String>& keep = compiler_names();
-    if (std::binary_search(keep.begin(), keep.end(), String(n))) return false;
+    if (std::ranges::binary_search(keep, n, {}, [](const String& k) { return StringView(k); })) return false;
     if (n == "__ftl_print_error") return false;
-    for (const String& k : keep) {
-        if (k.back() == '*' && n.starts_with(StringView(k).substr(0, k.size() - 1))) return false;
+    // The few names that stand for more than themselves: "prefix*", and "__family_" of names not spelled out.
+    static const Vec<StringView> patterns = [&] {
+        Vec<StringView> out;
+        for (const String& k : keep)
+            if (k.back() == '*' || (k[0] == '_' && k.size() >= 5 && k.back() == '_')) out.push_back(k);
+        return out;
+    }();
+    for (StringView k : patterns) {
+        if (k.back() == '*' && n.starts_with(k.substr(0, k.size() - 1))) return false;
         if (k[0] == '_' && k.size() >= 5 && k.back() == '_' && n.size() > k.size() && n.starts_with(k)
             && interner().find(k) < 0)
             return false;
@@ -1147,28 +1154,35 @@ void record_uses(SegSource& g, const Vec<u8>& is_key) {
 }
 
 void check_demand_records(const Vec<SegSource>& segs) {
+    struct At {
+        const SegSource* g;
+        usize k;
+    };
+    UnorderedMap<u32, Vec<At>> named;  // the records of each name, in the order of the segments
+    for (const SegSource& g : segs)
+        for (usize k = 0; k < g.drop.name.size(); ++k) named[g.drop.name[k]].push_back({&g, k});
     for (const SegSource& h : segs)
         for (auto [id, entity] : h.hooks) {
             if (!hook_on_demand(id)) continue;
             auto world = [&](const SegSource& g) { return g.cxx == h.cxx && g.strict == h.strict; };
             Vec<u32> keys = {entity};
-            for (usize i = 0; i < keys.size(); ++i)
-                for (const SegSource& g : segs) {
+            for (usize i = 0; i < keys.size(); ++i) {
+                u32 key = keys[i] & ~by_runtime;
+                auto records = named.find(key);
+                if (records == named.end()) continue;
+                for (auto [at, k] : records->second) {
+                    const SegSource& g = *at;
                     if (!world(g)) continue;
                     const Droppable& d = g.drop;
-                    u32 key = keys[i] & ~by_runtime;
-                    for (usize k = 0; k < d.name.size(); ++k) {
-                        if (d.cond[k] || d.name[k] != key || (keys[i] != key && d.nested[k] == 2)) continue;
-                        if (std::binary_search(d.pinned.begin(), d.pinned.end(), key)) continue;
-                        if (d.nested[k])
-                            fatal("library image: '{}', a record the on-demand hook class '{}' names, is inside a "
-                                  "namespace", String(interner().name(key)),
-                                  String(interner().name(entity)));
-                        for (u32 u : d.uses[k])
-                            if (u32 w = g.kind != 1 ? u | by_runtime : u; !contains(keys, w))
-                                keys.push_back(w);
-                    }
+                    if (d.cond[k] || (keys[i] != key && d.nested[k] == 2)) continue;
+                    if (std::binary_search(d.pinned.begin(), d.pinned.end(), key)) continue;
+                    if (d.nested[k])
+                        fatal("library image: '{}', a record the on-demand hook class '{}' names, is inside a "
+                              "namespace", String(interner().name(key)), String(interner().name(entity)));
+                    for (u32 u : d.uses[k])
+                        if (u32 w = g.kind != 1 ? u | by_runtime : u; !contains(keys, w)) keys.push_back(w);
                 }
+            }
             Vec<u32> pins;
             for (const SegSource& g : segs)
                 if (world(g)) pins.insert(pins.end(), g.drop.pinned.begin(), g.drop.pinned.end());

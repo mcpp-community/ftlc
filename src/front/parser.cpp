@@ -1943,10 +1943,12 @@ bool Parser::link_earlier_unit_instance(Func* f) {
         named.push_back(prog_.funcs[i]);
     if (named.empty()) return false;
     reverse(named);
-    String sig = Types::signature(f), fk = key(f);
+    String sig, fk;  // of `f`, made for the first candidate: a key is searched for among all its template's instances
     for (Func* g : named)
         if (g != f && g->name == f->name && g->inst_of && g->inst_of != f->inst_of && g->body && !g->runtime
-            && same_type(g->ty, f->ty) && Types::signature(g) == sig && key(g) == fk) {
+            && same_type(g->ty, f->ty)
+            && Types::signature(g) == (sig.empty() ? sig = Types::signature(f) : sig)
+            && key(g) == (fk.empty() ? fk = key(f) : fk)) {
             f->link = g;
             f->lazy = nullptr;
             use(g);
