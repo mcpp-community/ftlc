@@ -1949,9 +1949,7 @@ Expr* Parser::finish_noexcept(Expr* x, const NoexceptSyntax& syntax) {
     bool nx = no_throw(x) && nn == not_noexcept_;
     not_noexcept_ = nn;
     for (usize k = mark; k < temps_.size() && nx; ++k)
-        if (Type* t = temps_[k]->ty; t->is_struct() && t->sd->dtor && !t->sd->dtor->runtime
-            && !t->sd->dtor->is_noexcept)
-            nx = false;
+        nx = !throwing_temp(temps_[k]);
     temps_.resize(mark);
     return int_lit(nx ? 1 : 0, bool_type, loc);
 }

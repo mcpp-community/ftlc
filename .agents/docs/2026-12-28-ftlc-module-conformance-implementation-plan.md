@@ -132,7 +132,7 @@ The link (whole-program front end and code generation, about 3 s for FTLC's own 
 |---|---|---|---|---|
 | B1 | Fix the remaining `mcpp` link and run problems | U6, F1, F2 | `mcpp test` passes (G2) | M–L (unknown) |
 | V1 | Full verification and performance report; the `mcpp` built by FTLC builds `mcpp` and FTLC again | B1, C1, U4, U5, A1 | everything in §1 met, N5 included | M |
-| P2 | Lazy BMI, only if N5 is missed | V1, P1 | N5 | L |
+| P2 | Cheaper importing, only if N5 is missed (planned as lazy BMIs; see the P2 notes) | V1, P1 | N5 | L |
 
 ### M6 Resident compiler (optional)
 
@@ -202,7 +202,8 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | done except targets N3 and N5 (default mode), both missed; P2 open (see below) |
+| M5 | done except target N3, missed; N5 met with P2 (see below) |
+| P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -316,10 +317,27 @@ Targets:
 
 N2 was not re-measured on an idle machine (16-20 s under load against 6.8 s idle in M2).
 
-Why N5 is missed:
+Why N5 was missed at V1:
 
 - 57 of the compiler invocations need more than 500 MB and take 237 of the 589 CPU seconds. Most are implementation units of `mcpp`'s build preparation module: importing alone is 93% of their time and about 790 MB, although the 150 interfaces are 1.4 MB of text.
 - A single `import mcpp.manifest` costs 296 MB and 0.85 s; `import std`, which the compiler loads on demand, 38 MB and 0.03 s.
 - The cost is instantiation: a class template named by an imported declaration is instantiated, its members' trailing requires-clauses are evaluated at once, and the type trait probes in them build whole expressions (member-wise copy of large structs with its cleanups) that stay in the AST arena.
-- Ways to lower it, none done: lazy BMIs (P2), so that unused declarations are not parsed; evaluating member constraints when the member is used; releasing what a probe builds. The last two change the front end inherited from upstream and need care to keep S1.
+- Ways to lower it considered then: lazy BMIs, so that unused declarations are not parsed; evaluating member constraints when the member is used; releasing what a probe builds.
 
+### P2 notes
+
+Profiling a heavy unit showed that reading the interfaces is not the cost, so lazy BMIs would not have lowered it. In one such unit, of 70678 member-wise expansions of a class copy or move, 69120 were in unevaluated operands (`noexcept`, type traits, `requires`), for only 1839 distinct combinations of class and kind.
+
+The front end now remembers, per class and kind of copy or move, whether such an expansion may throw, and builds a two-node stand-in the next time. It remembers only an expansion that succeeded without diagnostics, access checks, substitution failures or temporaries whose destructor may throw; every other one is expanded again, as before.
+
+Measured on an idle machine, M5 and P2 compilers alternating, three runs each:
+
+| Item | M5 | P2 |
+|---|---|---|
+| Heavy implementation unit (`-c`) | 1.0-1.2 s, 934 MB | 0.39-0.46 s, 231 MB |
+| N5 `mcpp` cold build, default | 38.9-39.8 s | 30.7-34.2 s: **met** (40 s) |
+| CPU time of that build (user) | 387-397 s | 267-281 s |
+
+- M5 itself is just under 40 s on an idle machine: the 51.6-54.6 s above were mostly load.
+- The figure of 25 s the design gives for lazy BMIs is not reached.
+- Both compilers build the same `mcpp` binary. Outputs stay identical to upstream (103 of 103), stage 2 equals stage 3, and the FTLC tests pass (222 cases, 2 skipped, one of them new: `tests/e2e/language.cpp`).

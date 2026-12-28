@@ -1520,6 +1520,12 @@ class Parser {
     Type* abbrev_trailing_ = nullptr;
     bool is_move_source(const Expr* e);
     Expr* copy_into(Expr* dst, Expr* src, SrcLoc loc, bool construct = false, InitKind k = InitKind::Direct, CopyPart part = {});
+    Expr* copy_into_expand(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKind k, CopyPart part);
+    // Of a copy or move within an unevaluated operand only its validity, type and noexcept are asked, so each kind of
+    // one class is expanded once: 1 = cannot throw, 2 = may throw.
+    UnorderedMap<u64, u8> unevaluated_copies_;
+    Func* may_throw_fn_ = nullptr;
+    static bool throwing_temp(const Var* v);
     Func* member_template_takes(Type* cls, bool construct, Expr* dst, Expr* src, bool rref, bool cnst);
     Expr* copy_array(Expr* dst, Expr* src, SrcLoc loc, bool construct = false, bool nested = false, CopyPart part = {});
     static bool declares_copy_assign(const Vec<Func*>& ops, Type* cls);

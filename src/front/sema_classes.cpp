@@ -6402,7 +6402,47 @@ Func* Parser::member_template_takes(Type* cls, bool construct, Expr* dst, Expr* 
     return takes ? f : nullptr;
 }
 
+bool Parser::throwing_temp(const Var* v) {
+    const Type* t = v->ty;
+    return t->is_struct() && t->sd->dtor && !t->sd->dtor->runtime && !t->sd->dtor->is_noexcept;
+}
+
 Expr* Parser::copy_into(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKind ik, CopyPart part) {
+    Type* cls = dst->ty;
+    // Memoized: a whole object of one class from a glvalue of it, when neither operand can throw by itself and the
+    // expansion succeeds without diagnostics, access checks or temporaries whose destructor may throw.
+    if (!unevaluated() || !cxx() || !cls->is_struct() || !cls->sd || !cls->sd->complete || !src->ty->is_struct()
+        || src->ty->sd != cls->sd || src->kind == ExprKind::InitList || obj_const(dst)
+        || !(src->xvalue || src->is_lvalue()) || !no_throw(src) || !no_throw(dst))
+        return copy_into_expand(dst, src, loc, construct, ik, part);
+    u64 key = u64(reinterpret_cast<uptr>(cls->sd)) << 17 | u64(construct) | u64(ik) << 1 | u64(src->xvalue) << 3
+            | u64(obj_const(src)) << 4 | u64(is_move_source(src)) << 5 | u64(comma_last(src)->xvalue) << 6
+            | u64(in_pattern_) << 7 | u64(part.subobject) << 8 | u64(part.member) << 9 | u64(part.src_const) << 10
+            | u64(cls->cv & 3) << 11 | u64(src->ty->cv & 3) << 13 | u64(in_runtime()) << 15 | u64(soft_depth > 0) << 16;
+    if (auto it = unevaluated_copies_.find(key); it != unevaluated_copies_.end()) {
+        Expr* r = comma(addr_of(src), dst);
+        if (it->second == 1) return r;
+        if (!may_throw_fn_) {
+            may_throw_fn_ = arena().make<Func>();
+            may_throw_fn_->name = interner().intern("__ftl_may_throw");
+            may_throw_fn_->ty = func(void_type, {}, false);
+        }
+        Expr* call = mk(ExprKind::Call, void_type, loc);
+        call->fn = may_throw_fn_;
+        return comma(call, r);
+    }
+    u32 access_before = access_asked_;
+    int diags_before = diag_errors() + diag_warnings();
+    usize temps_before = temps_.size();
+    Expr* r = copy_into_expand(dst, src, loc, construct, ik, part);
+    // `noexcept` also looks at the temporaries whose destructor may throw, which a remembered answer would not create.
+    if (r && !sfinae_fail_ && access_asked_ == access_before && diag_errors() + diag_warnings() == diags_before
+        && std::none_of(temps_.begin() + std::min(temps_before, temps_.size()), temps_.end(), throwing_temp))
+        unevaluated_copies_.emplace(key, no_throw(r) ? 1 : 2);
+    return r;
+}
+
+Expr* Parser::copy_into_expand(Expr* dst, Expr* src, SrcLoc loc, bool construct, InitKind ik, CopyPart part) {
     bool copy_init = ik == InitKind::Copy;
     Type* cls = dst->ty;
     if (!src->ty->is_struct() && src->kind != ExprKind::InitList && is_i128(cls))

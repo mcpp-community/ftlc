@@ -99,6 +99,48 @@ int main() {
 }
 )";
 
+// What an unevaluated operand asks of a copy or a move has one answer however often it is asked, also for a class that
+// is a member of another one.
+constexpr std::string_view repeated_copies = R"(#include <cstdio>
+#include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
+struct Plain { int a; std::string s; };
+struct Throwing {
+    Throwing() = default;
+    Throwing(const Throwing&) noexcept(false) {}
+    Throwing& operator=(const Throwing&) noexcept(false) { return *this; }
+};
+struct Wrap { Throwing t; std::string s; };
+struct Wrap2 { Wrap w; Plain p; };
+struct Outer { Wrap2 a; Plain p; std::vector<Plain> v; };
+struct MoveOnly {
+    MoveOnly() = default;
+    MoveOnly(MoveOnly&&) noexcept = default;
+    MoveOnly& operator=(MoveOnly&&) noexcept = default;
+};
+struct Holder { MoveOnly m; std::string s; };
+struct Holder2 { Holder h; Plain p; };
+template <class T> void ask(const char* name) {
+    std::printf("%s", name);
+    if constexpr (std::is_copy_assignable_v<T>) {
+        T* p = nullptr;
+        const T* c = nullptr;
+        std::printf(" %d%d%d", noexcept(*p = *c), noexcept(*p = std::move(*p)), noexcept(T(*c)));
+    }
+    std::printf(" %d%d %d%d%d%d\n", requires(T& a) { T(a); }, requires(T& a, const T& b) { a = b; },
+                std::is_nothrow_copy_constructible_v<T>, std::is_nothrow_move_constructible_v<T>,
+                std::is_nothrow_copy_assignable_v<T>, std::is_nothrow_swappable_v<T>);
+}
+int main() {
+    for (int round = 0; round < 2; ++round) {
+        ask<Plain>("Plain"), ask<Wrap>("Wrap"), ask<Wrap2>("Wrap2"), ask<Outer>("Outer");
+        ask<MoveOnly>("MoveOnly"), ask<Holder>("Holder"), ask<Holder2>("Holder2");
+    }
+}
+)";
+
 // C gives each unit its own types: two headers may name different anonymous structs alike, as liblzma's encoder and
 // decoder do. A function passed through a pointer from one unit to another must still be reached.
 constexpr std::pair<std::string_view, std::string_view> same_name_units[] = {
@@ -152,6 +194,11 @@ E2E language{"language rules", [] {
     };
     "a member pointer through decltype and a member type"_test = [] {
         expect(eq(run("nested-member", nested_member), std::string("2 1\n")));
+    };
+    "a copy asked about more than once gets the same answer"_test = [] {
+        const std::string round = "Plain 010 11 0101\nWrap 000 11 0000\nWrap2 000 11 0000\nOuter 000 11 0000\n"
+                                  "MoveOnly 00 0101\nHolder 00 0101\nHolder2 00 0101\n";
+        expect(eq(run("repeated-copies", repeated_copies), round + round));
     };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
