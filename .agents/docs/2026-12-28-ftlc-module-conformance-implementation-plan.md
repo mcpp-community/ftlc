@@ -202,7 +202,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | in progress (B1; see below) |
+| M5 | done except targets N3 and N5 (default mode), both missed; P2 open (see below) |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -291,3 +291,34 @@ Speed of building `mcpp` (32 threads, free memory fragmented, other builds on th
 - The compiler asked for huge pages for all its memory. With fragmented memory each fault may stall in compaction, which mostly fails. It now does without them whenever memory is fragmented. Link of `mcpp` (1620 units), same binary: 43–92 s with 65–140 s of system time, against 25–34 s and 7 s without. Cold build: 47–59 s before, 39–50 s without huge pages.
 - N5 (cold build at most 40 s) is met only in the quietest runs; to be measured again on an idle machine.
 - What remains of the link: parse and semantic analysis of the whole program on one thread (about half), then optimization and code generation. A change in one unit always pays it.
+
+### M5 final verification (V1)
+
+32 threads, shared machine under varying load, fragmented free memory.
+
+Correctness:
+
+- Conformance cases: 189, all pass. FTLC test programs: 10, 221 cases, 0 failures, 2 skipped.
+- `mcpp` built by FTLC: its 184 unit test programs pass (2852 cases). Of its 158 end-to-end programs, every case that fails also fails with a GCC-built `mcpp` run the same way on this machine (20 cases, local environment); one more failed once under parallel load and passes alone.
+- That `mcpp` builds `mcpp` byte-identically, and self-hosts FTLC to the same bytes as the GCC-built `mcpp` does. The examples build or fail exactly as with the GCC-built `mcpp`.
+- Gates S1-S7 on CI against upstream 0.4.28: all met (whole compiles 0.99-1.03x, building the compiler 1.043x, size 1.007x, memory equal, output identical).
+
+Targets:
+
+| ID | Result | |
+|---|---|---|
+| N3 change one implementation unit | 5.6 s at best (default) | missed, as since M2: the link compiles the whole program |
+| N4 steps of `mcpp` before the link, deferred checking | 5.2 s under load | marginal (target 5 s; 3.7-3.9 s in M2) |
+| N5 `mcpp` cold build, default | 51.6-54.6 s | **missed** (40 s) |
+| N5 with `-fdefer-check` | 95 s cold, 45 s with a warm check cache | missed: the link checks every unit |
+| N5 with `-fdefer-check=fast` | 38.2-39.4 s | met, without the per-unit checks |
+| N9 body in an interface unit, default | 1 unit; 1.01-1.09x an implementation unit | met; with deferred checking importers recompile (bodies stay, see M4b) |
+
+N2 was not re-measured on an idle machine (16-20 s under load against 6.8 s idle in M2).
+
+Why N5 is missed:
+
+- 57 of the compiler invocations need more than 500 MB and take 237 of the 589 CPU seconds. Most are implementation units of `mcpp`'s build preparation module: importing alone is 93% of their time and about 790 MB, although the 150 interfaces are 1.4 MB of text.
+- The cost is instantiation: a class template named by an imported declaration is instantiated, its members' trailing requires-clauses are evaluated at once, and the type trait probes in them build whole expressions (member-wise copy of large structs with its cleanups) that stay in the AST arena.
+- Ways to lower it, none done: lazy BMIs (P2), so that unused declarations are not parsed; evaluating member constraints when the member is used; releasing what a probe builds. The last two change the front end inherited from upstream and need care to keep S1.
+
