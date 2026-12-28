@@ -3162,6 +3162,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     }
     lex_options.files = !plan.first_line.empty() ? &plan : nullptr;
     lex_options.defer_macros = deferred ? StringView(all_intrinsic_macros()) : StringView();
+    lex_options.deps_only = opt.deps_only && !opt.dump_macros;
     if (any_of(unit_hides_macros, [](u8 h) { return h != 0; }))
         lex_options.unit_hides_macros = parse_setup.unit_hides_macros = &unit_hides_macros;
     if ((opt.deps || object || !embed_dirs.empty()) && lex_options.files)
