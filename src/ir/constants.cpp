@@ -894,7 +894,8 @@ bool scan_sorted_tables(const Module& m, Function& f) {
             Inst *in, *lut = dense_index(m, f, ib, x, vt, ys[0], span, map, ew, it, &in);
             Op below = sgn ? Op::Slt : Op::Ult;
             Inst* lo = ib.cmp(below, x, ib.constant(vt, ys[0]));
-            Inst* out = ib.select(lo, ib.constant(it, 0), ib.constant(it, n));
+            Inst* past = ib.constant(it, n);
+            Inst* out = ib.select(lo, ib.constant(it, 0), past);
             jv = ib.select(in, lut, out);
         } else {
             Inst* b = ib.constant(it, 0);
@@ -1342,7 +1343,8 @@ bool fold_counting_loops(Function& f) {
             k = step == 1 ? ib.make(Op::Sub, iv->ty, {n, s}) : ib.make(Op::Sub, iv->ty, {s, n});
         } else {
             Inst* first = ib.cmp(cmp->op, ib.make(Op::Add, iv->ty, {s, ib.constant(iv->ty, 1)}), n);
-            k = ib.select(first, ib.make(Op::Sub, iv->ty, {n, s}), ib.constant(iv->ty, 1));
+            Inst* one = ib.constant(iv->ty, 1);
+            k = ib.select(first, ib.make(Op::Sub, iv->ty, {n, s}), one);
         }
         Vec<Pair<Inst*, Inst*>> exit_value;
         for (usize q = 0; q < used.size(); ++q) {
@@ -1432,7 +1434,8 @@ bool count_up_loops(Function& f) {
         Inst* span = ib.make(Op::Sub, Ty::I64, {s, bound});
         if (cmp->op == Op::Sge) span = ib.make(Op::Add, Ty::I64, {span, ib.constant(Ty::I64, 1)});
         Inst* first = next->nsw || above_min(s) ? s : ib.make(Op::Add, Ty::I64, {s, ib.constant(Ty::I64, -1)});
-        Inst* k = ib.select(ib.cmp(cmp->op, first, bound), span, ib.constant(Ty::I64, 1));
+        Inst* one = ib.constant(Ty::I64, 1);
+        Inst* k = ib.select(ib.cmp(cmp->op, first, bound), span, one);
         Inst* j = f.new_inst(Op::Phi, Ty::I64);
         b->insert_at(0, j);
         usize pos = b->count_leading(Op::Phi);
