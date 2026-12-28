@@ -202,7 +202,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | done except target N3, missed; N5 met with P2 (see below) |
+| M5 | done; targets N2 (deferred checking) and N3 missed, N5 met with P2 (see below) |
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 
 Merging: one PR per milestone, squashed into `main`.
@@ -213,7 +213,7 @@ Merging: one PR per milestone, squashed into `main`.
 |---|---|---|
 | N1 conformance cases | 51 cases, 17 known failures | only increase |
 | N2 full FTLC build through `mcpp` | default 6.8 s; `-fdefer-check` 6.0 s; `fast` 4.3 s | default ≤ 7.4 s met; deferred ≤ 4 s missed |
-| N3 change one implementation unit | default 5.8–6.5 s; deferred 5.2 s; `fast` 3.4 s | ≤ 2.5 s missed. The M0 tree takes 5.8 s for the same operation, so M2 did not introduce it; the 2.5 s recorded earlier cannot be reproduced with this method |
+| N3 change one implementation unit | default 5.8–6.5 s; deferred 5.2 s; `fast` 3.4 s | ≤ 2.5 s missed. The M0 tree takes 5.8 s for the same operation, so M2 did not introduce it; the 2.5 s recorded earlier cannot be reproduced with this method. Later: these were full rebuilds, the method passed `--cache off` to `mcpp build`; see "Targets after P2" |
 | N4 `mcpp` steps before the link | default 32 s; deferred 3.7–3.9 s | ≤ 5 s met |
 | N6 same output with switches | programs of the module cases byte-identical; both kinds of `mcpp` link report the same errors | identical |
 
@@ -308,7 +308,7 @@ Targets:
 
 | ID | Result | |
 |---|---|---|
-| N3 change one implementation unit | 5.6 s at best (default) | missed, as since M2: the link compiles the whole program |
+| N3 change one implementation unit | 5.6 s at best (default); a full rebuild, see "Targets after P2" | missed |
 | N4 steps of `mcpp` before the link, deferred checking | 5.2 s under load | marginal (target 5 s; 3.7-3.9 s in M2) |
 | N5 `mcpp` cold build, default | 51.6-54.6 s | **missed** (40 s) |
 | N5 with `-fdefer-check` | 95 s cold, 45 s with a warm check cache | missed: the link checks every unit |
@@ -341,3 +341,23 @@ M5 and P2 compilers alternating, three runs each, keeping only runs the machine 
 - M5 itself is just under 40 s on an idle machine: the 51.6-54.6 s above were mostly load. The target holds on an idle machine only; with other builds running, both compilers exceed it (P2 up to 52 s).
 - The figure of 25 s the design gives for lazy BMIs is not reached.
 - Both compilers build the same `mcpp` binary. Outputs stay identical to upstream (103 of 103), stage 2 equals stage 3, the FTLC tests pass (222 cases, 2 skipped, one of them new: `tests/e2e/language.cpp`), and the 184 unit test programs of `mcpp` pass with the P2 compiler (2852 cases).
+
+### Targets after P2
+
+32 threads, `main` after P2, runs on an idle machine.
+
+| ID | Result | Target | State |
+|---|---|---|---|
+| N1 conformance cases | 189, all pass | all pass | met |
+| N2 full FTLC build through `mcpp` | default 6.6-6.8 s; `-fdefer-check` 6.8-6.9 s; `fast` 4.5-4.8 s | default ≤ 7.4 s; deferred ≤ 4 s | default met, deferred **missed** |
+| N3 change one implementation unit | 2.64-2.72 s, default and `fast` | ≤ 2.5 s | **missed** by about 0.2 s |
+| N4 `mcpp` compile steps before the link, deferred | 2.7-2.8 s | ≤ 5 s | met |
+| N5 `mcpp` cold build | 30.0-32.3 s | ≤ 40 s | met |
+| N6 same output with switches | identical (M2) | identical | met |
+| N7, N8 self-hosting, LLVM build | checked by CI | | met |
+| N9 body in an interface unit, default | 1 unit, 1.01-1.09x (V1) | ≤ 1.1x | met |
+
+- The N3 figures recorded before (5.8 s in M2, 5.6 s at V1) were full rebuilds: `--cache off` makes `mcpp build` recompile every unit. A rebuild without it compiles the changed unit and links.
+- N2 and N3 are both the link, about 2.2 s for FTLC's own units: parsing and analysis take about 1.0 s on one thread, optimization and code generation about 0.9 s. A rebuild of one unit is that plus about 0.35 s of `mcpp`.
+- Tried without enough gain: more than 12 threads; building FTLC with `--pgo-train` on itself (link 1-3% faster, not adopted); the compiler built as releases are (same link time).
+- The resident compiler (M6) would save the parse of unchanged units, which is enough for N3. It does not help N2, a cold build.
