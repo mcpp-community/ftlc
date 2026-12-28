@@ -2253,6 +2253,10 @@ struct Preprocessor {
         else if (found && S_ISCHR(st.st_mode) && limit < 0)
             fatal(loc, "cannot #embed the device '{}' without limit(N)", path);
         if (FILE* f = found ? std::fopen(path.c_str(), "rb") : nullptr) {
+            if (lex_options.deps_only && !Track::on()) {  // the cache records what was read, so it reads
+                std::fclose(f);
+                return;
+            }
             char buf[65536];
             usize want = limit >= 0 && !S_ISREG(st.st_mode) ? usize(limit) : ~usize{0};
             if (S_ISREG(st.st_mode) && st.st_size > 0)

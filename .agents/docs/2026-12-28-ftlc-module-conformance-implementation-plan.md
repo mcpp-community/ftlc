@@ -202,10 +202,10 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | done; N5 met with P2, N3 with the link-time work; N2 missed with `-fdefer-check` (narrowed since; see "Sharing the parse of the checks") |
+| M5 | done; N5 met with P2, N3 with the link-time work; N2 with `-fdefer-check` met later (see "Sharing the parse of the checks") |
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 | Link time | done: a shorter link and build, and the deferred checks beside the link (see "Targets after the link-time work") |
-| Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 4.1-4.3 s against 4 s (see "Sharing the parse of the checks") |
+| Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 3.97 s median against 4 s, after the dependency scan stopped reading embedded files (see "Sharing the parse of the checks") |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -397,4 +397,11 @@ The `mcpp` link was timed before the order rule. The rule holds the order within
 
 Checked on the final code: the accept or reject of 120 deleted imports and includes is the same as with `-c`; the output of 103 compiles is unchanged; self-hosting gives identical stages; `mcpp` built with and without `-fdefer-check` gives the same bytes.
 
-What is left of N2 is the link itself and the checks that do not fit beside it. Parsing each import once is done; the resident compiler (M6) does not help a cold build.
+What was left of N2 was the link itself, the checks that do not fit beside it, and the dependency scans, which every compile waits for. The last scan to end was that of the unit embedding the library image: it expanded 13 MB to read no module declaration from it. A scan now leaves an embedded file unread and names it as before (0.13 s to under 0.01 s). Full builds with `-fdefer-check`, in turn on an idle machine:
+
+| Compiler | Median | Range | Runs |
+|---|---|---|---|
+| before | 4.02 s | 3.95-4.15 s | 12 |
+| after | 3.97 s | 3.94-4.04 s | 11 |
+
+N2 is met at the median with about 1 % to spare; single runs can exceed 4 s.

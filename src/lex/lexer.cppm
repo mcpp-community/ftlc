@@ -321,6 +321,7 @@ struct LexOptions {
     u32 defer_line = 0;
     u8 contracts = 0;
     bool modules = false;
+    bool deps_only = false;  // the text is read for module declarations alone, so #embed leaves its file unread
     // -idirafter directories: searched after the built-in headers, as GCC searches them after its own.
     Vec<String> after_dirs;
 };

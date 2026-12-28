@@ -181,6 +181,41 @@ std::string run_c_units() {
     return e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out;
 }
 
+// A dependency scan names an embedded file without reading it, and finds the same module declarations; a build reads it.
+void check_embed() {
+    const fs::path dir = temp_dir() / "embed";
+    fs::create_directories(dir);
+    std::ofstream(dir / "data.bin", std::ios::binary) << "abc";
+    std::ofstream(dir / "data.cppm", std::ios::binary) << R"(export module data;
+export constexpr unsigned char bytes[] = {
+#embed "data.bin"
+};
+)";
+    std::ofstream(dir / "main.cpp", std::ios::binary) << R"(#include <cstdio>
+import data;
+int main() {
+    int sum = 0;
+    for (unsigned char b : bytes) sum += b;
+    std::printf("%d\n", sum);
+}
+)";
+    const auto ftlc = [&](std::vector<std::string> args) {
+        std::vector<std::string> argv{e2e::program("ftlc"), "-std=c++23", "-fmodules"};
+        argv.insert(argv.end(), args.begin(), args.end());
+        const auto r = e2e::run({.argv = argv, .cwd = dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+        expect(fatal(e2e::succeeded(r))) << r.err;
+        return r.out;
+    };
+    const std::string scan = ftlc({"-M", "-MM", "-fdeps-format=p1689r5", "-fdeps-file=data.ddi", "-fdeps-target=data.o",
+                                   "-x", "c++", "-E", "data.cppm"});
+    expect(scan.contains("data.bin")) << scan;
+    std::ifstream ddi(dir / "data.ddi");
+    const std::string rules{std::istreambuf_iterator<char>(ddi), {}};
+    expect(rules.contains("\"data\"")) << rules;
+    ftlc({"data.cppm", "main.cpp", "-o", "app"});
+    expect(eq(e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out, std::string("294\n")));
+}
+
 std::string run(std::string_view name, std::string_view source) {
     const fs::path dir = temp_dir() / name;
     fs::create_directories(dir);
@@ -208,6 +243,7 @@ E2E language{"language rules", [] {
                                   "MoveOnly 00 0101\nHolder 00 0101\nHolder2 00 0101\n110\n110\n110\n";
         expect(eq(run("repeated-copies", repeated_copies), round + round));
     };
+    "#embed in a dependency scan and in a build"_test = [] { check_embed(); };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
     };
