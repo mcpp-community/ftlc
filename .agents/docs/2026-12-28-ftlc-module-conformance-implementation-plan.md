@@ -280,6 +280,7 @@ A rebuild that compiles one or two units still spends most of its time in the li
 `mcpp` built by FTLC:
 
 - Starts its subprocesses: assembly that calls or jumps indirectly is now given code addresses for function pointers (x86-64; other targets still warn).
+- One silent miscompile of C, present in upstream 0.4.28, broke `xz` decompression (`liblzma`). Calls through a function pointer are dispatched by signature, and an anonymous `typedef struct` was keyed by the struct object. Units share that object only if their definition matches the first one seen under the typedef name; `liblzma`'s encoder and decoder headers give one name to different structs, so each later unit had its own and the call found no target, returning 0. The typedef name now keys the struct, as a tag does. A call whose target is in no `case` still returns 0 without any diagnostic.
 - Its tests needed three front-end fixes, all present in upstream 0.4.28: braces around braces for a `std::initializer_list` of library classes; `std::to_underlying` for a type that is not an enumeration; a member pointer through `decltype` and a member type.
 
 Output no longer depends on the compiler that built FTLC. Where two arguments of one call each emitted instructions (in vectorization, builtins, loop and table folding, nonnull checks and `mulhi` emulation), the code now names the arguments in the order the upstream build emits. A build by LLVM gives the same 103 outputs as upstream (before: 101).
