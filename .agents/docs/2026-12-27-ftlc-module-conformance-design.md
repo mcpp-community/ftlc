@@ -115,8 +115,8 @@ Measured on the local 32 threads; the "reachable" column is a target or an infer
 | 32 concurrent `-c` (against upstream) | 1.00 | 0.56–0.60 | keep |
 | Generated programs | upstream | byte-identical | same run-time performance |
 | FTLC, one command | upstream about 2.0 s | about 2.0–2.2 s | equal |
-| FTLC, full build through `mcpp` | `mcpp` + LLVM 20.6 s | default 6.8 s; `-fdefer-check` 6.0 s; `fast` 4.3 s | about 4 s |
-| FTLC, change one implementation unit | — | 2.7 s (the 5.8 / 5.2 / 3.4 s first recorded were full rebuilds) | target ≤ 2.5 s missed; ≤ 1.6 s needs the resident compiler |
+| FTLC, full build through `mcpp` | `mcpp` + LLVM 20.6 s | default 6.4 s; `-fdefer-check` 5.8 s; `fast` 3.8 s | about 4 s |
+| FTLC, change one implementation unit | — | 2.3 s (the 5.8 / 5.2 / 3.4 s first recorded were full rebuilds) | target ≤ 2.5 s met; ≤ 1.6 s needs the resident compiler |
 | `mcpp`, steps before the link | — | default 32 s; deferred 3.7 s | target met |
 | `mcpp`, full build (up to the link error, without code generation) | GCC 199 s | default about 37 s; `-fdefer-check` about 28 s; `fast` about 9 s | cold build target ≤ 40 s; code generation time not measured |
 

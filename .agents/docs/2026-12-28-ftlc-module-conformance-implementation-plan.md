@@ -202,8 +202,9 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | done; targets N2 (deferred checking) and N3 missed, N5 met with P2 (see below) |
+| M5 | done; N5 met with P2, N3 with the link-time work; N2 missed with `-fdefer-check` (see below) |
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
+| Link time | done: a shorter link and build, and the deferred checks beside the link (see "Targets after the link-time work") |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -359,5 +360,24 @@ M5 and P2 compilers alternating, three runs each, keeping only runs the machine 
 
 - The N3 figures recorded before (5.8 s in M2, 5.6 s at V1) were full rebuilds: `--cache off` makes `mcpp build` recompile every unit. A rebuild without it compiles the changed unit and links.
 - N2 and N3 are both the link, about 2.2 s for FTLC's own units: parsing and analysis take about 1.0 s on one thread, optimization and code generation about 0.9 s. A rebuild of one unit is that plus about 0.35 s of `mcpp`.
-- Tried without enough gain: more than 12 threads; building FTLC with `--pgo-train` on itself (link 1-3% faster, not adopted); the compiler built as releases are (same link time).
+- Tried without enough gain: more than 12 threads; building FTLC with `--pgo-train` on itself (link 1-3% faster, not adopted); the compiler built as releases are (same link time when measured here; about 6% faster when measured again, see below).
 - The resident compiler (M6) would save the parse of unchanged units, which is enough for N3. It does not help N2, a cold build.
+
+### Targets after the link-time work
+
+32 threads, runs on an idle machine, `mcpp` 2026.12.22.1. The compiler is FTLC built by FTLC as releases are (`tools/perf.py build`), the form users get.
+
+| ID | Result | Target | State |
+|---|---|---|---|
+| N1 conformance cases | 189, all pass | all pass | met |
+| N2 full FTLC build through `mcpp` | default 6.3-6.5 s; `-fdefer-check` 5.7-5.9 s; `fast` 3.8-3.9 s | default ≤ 7.4 s; deferred ≤ 4 s | default and `fast` met, `-fdefer-check` **missed** |
+| N3 change one implementation unit | 2.21-2.34 s (11 runs, default and `fast`) | ≤ 2.5 s | met |
+
+What changed:
+
+- One job for each physical core, also where the cores differ in their number of threads; the units' module declarations and hidden names are scanned in parallel; fewer strings are built while the library image is used.
+- `build.mcpp` runs the two generators at once, and `mkimage` takes half the time.
+- The checks of `-fdefer-check` run beside the link, on half the jobs while the link is working and on all of them afterwards. The FTLC link alone goes from 5.2 s to 3.7-3.9 s; inside a full build it goes from 4.9 s to 4.0 s, and the build from 6.6-6.8 s to 5.7-5.9 s (measured in turn under the same conditions). A fixed number of jobs does worse: for the link alone 23 gives 4.2-4.6 s and 8 gives 3.9-4.5 s.
+
+A `-fdefer-check` build still costs more than a `fast` one by what the checks do not fit beside the link. They take about 47 s of processor time, mostly parsing the imported interfaces again for each unit. The next step would be to share that parse between the checks (fork where their imports part). It is a large change to the parser, and with the `fast` build already at 3.8 s it would at best come close to the target. The checks cannot be dropped (design, §5.8).
+
