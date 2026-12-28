@@ -993,13 +993,7 @@ void Parser::define_asm_functions() {
 // Assembly that may jump to a function pointer gets the code address instead of the id: `f` converts its function
 // pointers and calls a naked function that jumps into the assembly.
 void Parser::pass_code_addresses(Func* f, usize code) {
-    if (!asm_code_of_) {
-        asm_code_of_ = internal_func(interner().intern("__ftl_asm_code_of"), long_type, {long_type});
-        lx_.strings.emplace_back();
-        asm_code_blob_ = lx_.strings.size() - 1;
-        asm_code_of_->body = asm_defined_body(asm_code_of_, asm_code_blob_);
-        use(asm_code_of_);
-    }
+    Func* code_of = asm_code_of();
     String name = "__ftl_asm." + String(interner().name(f->name));
     Func* entry = internal_func(interner().intern(name), f->ty->base, f->ty->params);
     entry->body = asm_defined_body(entry, code);
@@ -1015,7 +1009,7 @@ void Parser::pass_code_addresses(Func* f, usize code) {
         if (function_pointer(p->ty)) {
             fp_raw_.insert(sig_key(p->ty->base));  // assembly may hand the address back: a call through it goes to it
             Expr* address = mk(ExprKind::Call, long_type, f->loc);
-            address->fn = asm_code_of_;
+            address->fn = code_of;
             address->args().push_back(cast(a, long_type));
             a = cast(address, p->ty);
         }
@@ -1026,10 +1020,101 @@ void Parser::pass_code_addresses(Func* f, usize code) {
     f->body = block_of({s}, f->loc);
 }
 
+Func* Parser::asm_code_of() {
+    if (!asm_code_of_) {
+        asm_code_of_ = internal_func(interner().intern("__ftl_asm_code_of"), long_type, {long_type});
+        use(asm_code_of_);
+    }
+    return asm_code_of_;
+}
+
+// `void(int)` or `void(int, T*, U*)`.
+static bool signal_handler_type(const Type* ft) {
+    const auto& p = ft->params;
+    return !ft->variadic && ft->base->kind == TypeKind::Void
+        && (p.size() == 1 || (p.size() == 3 && p[1]->kind == TypeKind::Ptr && p[2]->kind == TypeKind::Ptr))
+        && p[0]->kind == TypeKind::Int;
+}
+
+// The kernel calls a signal handler, and returns from it through a restorer, by address. Function pointers are ids
+// here, so such a function converted to a data pointer, as into the record of a `rt_sigaction` system call, gives its
+// code address. Converted back, it is the id again. Handler: `void(int)` or `void(int, T*, U*)`. Restorer: a `void()`
+// of C linkage with no body here, written in assembly.
+Expr* Parser::kernel_address(Expr* e, Type* to) {
+    Func* f = e->kind == ExprKind::FuncRef ? e->fn : e->kind == ExprKind::Int ? func_of_id(e->ival) : nullptr;
+    if ((e->kind == ExprKind::Int && !f) || (e->kind == ExprKind::FuncRef && (!f || f->next_overload || template_refs_.contains(f))))
+        return nullptr;
+    Type* ft = e->kind == ExprKind::FuncRef ? visible_func_type(f)
+        : e->ty->kind == TypeKind::Func ? e->ty
+        : e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func && !e->ty->mem_of ? e->ty->base
+                                                                                                           : nullptr;
+    if (!ft || ft->variadic || ft->base->kind != TypeKind::Void || fn_->constexpr_kind >= 2) return nullptr;
+    bool handler = signal_handler_type(ft);
+    bool restorer = ft->params.empty() && f && !f->body && !f->lazy && (!cxx() || f->extern_c || f->c_linkage == 1);
+    if (!handler && !restorer) return nullptr;
+    fp_raw_.insert(sig_key(ft));
+    Expr* call = mk(ExprKind::Call, long_type, e->loc);
+    call->fn = asm_code_of();
+    call->args().push_back(un(ExprKind::Cast, long_type, decay(e)));
+    return un(ExprKind::Cast, to, call);
+}
+
+// The reverse conversion matters only if some id was turned into an address, which may happen later in the program.
+// Until the end of the program the converted value is only noted.
+void Parser::note_kernel_address(Expr* e, const Type* to) {
+    if (e->kind != ExprKind::Int && signal_handler_type(to->base) && fn_->constexpr_kind < 2) asm_id_sites_.push_back(e);
+}
+
+// Each noted value goes through `__ftl_asm_id_of`: the id whose entry of the table returns it, else the value itself.
+bool Parser::build_asm_id_of() {
+    if (!asm_code_of_ || (asm_id_sites_.empty() && (!asm_id_of_ || asm_id_funcs_ == func_by_id_.size()))) return false;
+    if (!asm_id_of_) {
+        asm_id_of_ = internal_func(interner().intern("__ftl_asm_id_of"), long_type, {long_type});
+        lx_.strings.emplace_back();
+        asm_id_blob_ = lx_.strings.size() - 1;
+        asm_id_of_->body = asm_defined_body(asm_id_of_, asm_id_blob_);
+        use(asm_id_of_);
+    }
+    for (Expr* e : asm_id_sites_) {
+        Expr* value = mk(e->kind, e->ty, e->loc);
+        *value = *e;
+        Expr* call = mk(ExprKind::Call, long_type, e->loc);
+        call->fn = asm_id_of_;
+        call->args().push_back(un(ExprKind::Cast, long_type, value));
+        *e = *un(ExprKind::Cast, value->ty, call);
+    }
+    asm_id_sites_.clear();
+    asm_id_funcs_ = func_by_id_.size();
+    Vec<Program::AsmRef>& refs = prog_.asm_refs[i64(asm_id_blob_)];
+    refs.clear();
+    // mov rax,rdi; xor ecx,ecx; lea rdx,[rip+table]
+    // next: cmp rcx,n; jae done; cmp word [rdx+rcx*8],0x8d48 (a `lea` entry); jne skip
+    //       movsxd r8,dword [rdx+rcx*8+3]; lea r8,[r8+rcx*8+7]; add r8,rdx; cmp r8,rdi; jne skip
+    //       lea rax,[rcx+16]; ret
+    // skip: inc rcx; jmp next
+    // done: ret
+    static constexpr char code[] = "\x48\x89\xF8\x31\xC9\x48\x8D\x15\0\0\0\0\x48\x81\xF9\0\0\0\0\x73\x24"
+                                   "\x66\x81\x3C\xCA\x48\x8D\x75\x17\x4C\x63\x44\xCA\x03\x4D\x8D\x44\xC8\x07"
+                                   "\x49\x01\xD0\x49\x39\xF8\x75\x05\x48\x8D\x41\x10\xC3\x48\xFF\xC1\xEB\xD3\xC3";
+    static_assert(first_func_id == 16 && sizeof code == 59);
+    String blob(code, sizeof code - 1);
+    u32 n = u32(asm_id_funcs_);
+    std::memcpy(&blob[15], &n, 4);
+    refs.push_back({asm_code_of_, nullptr, 29, 8, 'j'});  // the table follows the 29 bytes of the head
+    lx_.strings[asm_id_blob_] = std::move(blob);
+    return true;
+}
+
 // Ids are dense, so the conversion is a table of code: entry i is `lea rax, [rip+g]; ret` for the function of id
 // first_func_id + i. An id of a function that assembly cannot call, and any other value, comes back unchanged.
 bool Parser::build_asm_code_of() {
-    if (!asm_code_of_ || asm_code_funcs_ == func_by_id_.size()) return false;
+    bool changed = build_asm_id_of();
+    if (!asm_code_of_ || (asm_code_of_->body && asm_code_funcs_ == func_by_id_.size())) return changed;
+    if (!asm_code_of_->body) {
+        lx_.strings.emplace_back();
+        asm_code_blob_ = lx_.strings.size() - 1;
+        asm_code_of_->body = asm_defined_body(asm_code_of_, asm_code_blob_);
+    }
     asm_code_funcs_ = func_by_id_.size();
     // lea rax,[rdi-16]; cmp rax,n; jae 1f; lea rcx,[rip+table]; lea rax,[rcx+rax*8]; jmp rax; 1: mov rax,rdi; ret
     static constexpr char head[] = "\x48\x8D\x47\xF0\x48\x3D\0\0\0\0\x73\x0D\x48\x8D\x0D\x0A\0\0\0"

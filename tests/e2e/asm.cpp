@@ -1,5 +1,5 @@
-// A function pointer handed to assembly that calls or jumps through it is a code address there, although FTLC's
-// function pointers are ids everywhere else. A pointer the assembly hands back can be called, too.
+// A function pointer handed to assembly that calls or jumps through it, or to the kernel as a signal handler, is a code
+// address there, although FTLC's function pointers are ids everywhere else. A pointer handed back can be called, too.
 import std;
 import mcpplibs.mtest;
 import mcpplibs.mtest.e2e;
@@ -70,6 +70,32 @@ int main(int argc, char**) {
 
 constexpr std::string_view expected = "5 101 30 8 7\n1 0\n42 11 2\n";
 
+// A handler installed by the system call itself, as `openkal` does it: the handler and the return from it reach the
+// kernel as data pointers.
+constexpr std::string_view signals = R"(#include <cstdio>
+asm(".text\n.globl sig_return\nsig_return:\n movl $15, %eax\n syscall\n");
+extern "C" void sig_return();
+struct Action { void* handler; unsigned long flags; void* restorer; unsigned long mask; };
+static volatile int seen = 0;
+static void handler(int number) { seen = number; }
+static long call(long n, long a, long b, long c, long d) {
+    long r;
+    register long r10 asm("r10") = d;
+    asm volatile("syscall" : "=a"(r) : "0"(n), "D"(a), "S"(b), "d"(c), "r"(r10) : "rcx", "r11", "memory");
+    return r;
+}
+int main() {
+    Action act{reinterpret_cast<void*>(&handler), 0x04000000, reinterpret_cast<void*>(&sig_return), 0}, old{};
+    const long installed = call(13, 10, long(&act), 0, 8);
+    call(62, call(39, 0, 0, 0, 0), 10, 0, 0);
+    std::printf("%ld %d\n", installed, seen);
+    call(13, 10, 0, long(&old), 8);
+    const auto back = reinterpret_cast<void (*)(int)>(old.handler);
+    back(7);
+    std::printf("%d %d %d\n", seen, back == &handler, old.handler == act.handler);
+}
+)";
+
 void write(const fs::path& path, std::string_view text) { std::ofstream(path, std::ios::binary) << text; }
 
 struct Tree {
@@ -107,6 +133,14 @@ E2E function_pointers{"function pointers given to assembly", [] {
         tree.ftlc({"-O0", "-c", "calls.s", "-o", "calls.o"});
         tree.ftlc({"-O0", "main.o", "calls.o", "-o", "app"});
         expect(eq(tree.run({(tree.dir / "app").string()}).out, std::string(expected)));
+    };
+    "a signal handler installed by a system call"_test = [] {
+        const Tree tree("kernel-pointers");
+        write(tree.dir / "signals.cpp", signals);
+        for (const char* level : {"-O0", "-O2"}) {
+            tree.ftlc({"-std=c++23", level, "signals.cpp", "-o", "app"});
+            expect(eq(tree.run({(tree.dir / "app").string()}).out, std::string("0 10\n7 1 1\n")));
+        }
     };
 #endif
 }};

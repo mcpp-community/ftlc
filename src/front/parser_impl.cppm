@@ -3188,8 +3188,15 @@ class Parser {
     void define_asm_functions();
     void pass_code_addresses(Func* f, usize code);
     bool build_asm_code_of();
-    Func* asm_code_of_ = nullptr;  // turns a function's id into its code address, for assembly
+    Func* asm_code_of();
+    Expr* kernel_address(Expr* e, Type* to);
+    void note_kernel_address(Expr* e, const Type* to);
+    bool build_asm_id_of();
+    Func* asm_code_of_ = nullptr;  // turns a function's id into its code address, for assembly and the kernel
     usize asm_code_blob_ = 0, asm_code_funcs_ = 0;  // its code among the strings, and how many ids that holds
+    Func* asm_id_of_ = nullptr;  // the reverse: a code address back to the id
+    Vec<Expr*> asm_id_sites_;    // values converted to a signal handler type, not yet mapped back
+    usize asm_id_blob_ = 0, asm_id_funcs_ = 0;
     u32 asm_label(u32 sym, SrcLoc loc) const {
         auto it = lx_.asm_labels.find(u64{sym} << 32 | loc.line);
         return it == lx_.asm_labels.end() || depth() != 0 || in_runtime() ? 0 : it->second;
