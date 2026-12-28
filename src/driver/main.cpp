@@ -3715,9 +3715,6 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 #endif
 }
 
-// How many front ends at once keep huge pages (see main_on_large_stack).
-constexpr int huge_page_slots = 4;
-
 // The units -c left to the link (-fdefer-check): check each by itself, with the interfaces it imports, as -c would
 // have, several at once. That finds what parsing the program as a whole does not, such as a missing #include that
 // another unit supplies, and gives the symbols that choosing members of libraries needs. With -fdefer-check=fast a
@@ -3793,7 +3790,6 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
         if (int fd = open(log.c_str(), Ftl::Sys::OWrOnly | Ftl::Sys::OCreat, 0600); fd >= 0) dup2(fd, 2), close(fd);
         Ftl::diag_set_color(color ? Ftl::ColorMode::Always : Ftl::ColorMode::Never);
         Ftl::diag_set_no_warnings(true);  // the link reports them
-        if (todo.size() > huge_page_slots && Ftl::huge_page_memory_is_scarce()) Ftl::disable_huge_pages();
         Vec<Unit> with;
         for (usize j : todo[i].imports) with.push_back(units[j]), with.back().imported = true;
         with.push_back(units[todo[i].unit]);
@@ -3854,14 +3850,10 @@ int main_on_large_stack(int argc, char** argv) {
     command_line = {argc, argv, cache_flag};
     WpArgs wp = expand_wp_options(argc, argv);
     Options opt = parse_args(wp.argc, wp.argv);
-    // A build runs many compiles that make no code at once, and the kernel compacting memory for all their huge
-    // pages costs far more than the pages save: beyond the first few running, they go without while free memory is
-    // fragmented. A link maps gigabytes and stalls the same way, so it goes without then too. Where memory is not
-    // fragmented, huge pages cost nothing extra and they stay.
-    bool no_code = (opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly;
-    if (!Ftl::Accel::off() && (!no_code || !Ftl::claim_huge_page_slot(huge_page_slots))
-        && Ftl::huge_page_memory_is_scarce())
-        Ftl::disable_huge_pages();
+    // Where free memory is fragmented, the kernel stalls a fault to compact it for a huge page, and mostly fails:
+    // that costs a link or a parallel build far more than the pages save, so the compiler does without them then.
+    // Where it is not, huge pages cost nothing extra and they stay.
+    if (!Ftl::Accel::off() && Ftl::huge_page_memory_is_scarce()) Ftl::disable_huge_pages();
 #if defined(__ftl_windows__)
     if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
         && opt.output.find('.', opt.output.rfind('/') + 1) == String::npos && !opt.output.starts_with("/dev/")
