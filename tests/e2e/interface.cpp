@@ -111,6 +111,29 @@ struct Tree {
     }
 };
 
+// The same module and its importer in a directory of their own. Only the include directory is mapped to one name,
+// as a build system's dependencies have theirs; the sources lie where they are.
+struct Placed {
+    fs::path dir;
+
+    explicit Placed(std::string_view name) : dir(temp_dir() / name) {
+        fs::create_directories(dir / "inc");
+        dir = fs::canonical(dir);
+        write(dir / "inc" / "seven.h", "inline int seven() { return 7; }\n");
+        write(dir / "m.cppm", "module;\n#include \"seven.h\"\nexport module m;\n"
+                              "export int base() { return seven(); }\nexport constexpr const char* file = __FILE__;\n");
+        write(dir / "main.cpp", "#include <cstdio>\nimport m;\nint main() { std::printf(\"%d %s\\n\", base(), file); }\n");
+    }
+
+    void compile(const std::string& unit, const std::string& object) const {
+        const auto r = e2e::run({.argv = {e2e::program("ftlc"), "-std=c++23", "-fmodules",
+                                          "-ffile-prefix-map=" + (dir / "inc").string() + "=/inc", "-I", (dir / "inc").string(),
+                                          "-x", "c++", "-c", (dir / unit).string(), "-o", object},
+                                 .cwd = dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+        expect(fatal(e2e::succeeded(r))) << [&] { return unit + ": " + r.err; };
+    }
+};
+
 }  // namespace
 
 E2E interfaces{"compiled interfaces", [] {
@@ -133,6 +156,17 @@ E2E interfaces{"compiled interfaces", [] {
         expect(r.status != 0 && r.err.contains("compile it again")) << r.err;
         tree.compile("main.cpp", "main.o");
         expect(eq(tree.program(), std::string("1 2 3\n")));
+    };
+    "the same interface built elsewhere keeps its identity"_test = [] {
+        const Placed here("interface-here"), there("interface-there");
+        here.compile("m.cppm", "m.o");
+        here.compile("main.cpp", "main.o");
+        there.compile("m.cppm", "m.o");
+        const auto linked = e2e::run({.argv = {e2e::program("ftlc"), (there.dir / "m.o").string(), "main.o", "-o", "app"},
+                                      .cwd = here.dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+        expect(fatal(e2e::succeeded(linked))) << linked.err;
+        expect(eq(e2e::run({.argv = {(here.dir / "app").string()}, .cwd = here.dir, .timeout = 120s}).out,
+                  "7 " + (there.dir / "m.cppm").string() + "\n"));
     };
     "dependency files name the interface, not its source"_test = [] {
         const Tree tree("interface-depfile");

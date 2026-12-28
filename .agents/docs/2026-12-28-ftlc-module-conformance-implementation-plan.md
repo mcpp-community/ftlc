@@ -206,6 +206,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 | Link time | done: a shorter link and build, and the deferred checks beside the link (see "Targets after the link-time work") |
 | Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 3.97 s median against 4 s, after the dependency scan stopped reading embedded files (see "Sharing the parse of the checks") |
+| Cache across directories | fixed: an interface's identity no longer depends on where files lie, so objects `mcpp` takes from its global cache link from any project directory; acceptance builds had used `--cache off` and missed it |
 
 Merging: one PR per milestone, squashed into `main`.
 
