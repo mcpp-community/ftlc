@@ -214,7 +214,7 @@ inline constexpr int EAcces = EACCES, EExist = EEXIST, EIntr = EINTR, EInval = E
 inline constexpr int ORdOnly = O_RDONLY, OWrOnly = O_WRONLY, ORdWr = O_RDWR, OCreat = O_CREAT, OExcl = O_EXCL,
                      OTrunc = O_TRUNC, OAppend = O_APPEND, ONonblock = O_NONBLOCK, ONoFollow = O_NOFOLLOW,
                      OCloexec = O_CLOEXEC, AtFdcwd = AT_FDCWD;
-inline constexpr int FOk = F_OK, WOk = W_OK, XOk = X_OK;
+inline constexpr int FOk = F_OK, WOk = W_OK, XOk = X_OK, FSetfl = F_SETFL;
 inline constexpr int SeekSet = SEEK_SET, SeekCur = SEEK_CUR;
 inline constexpr int ScPageSize = _SC_PAGESIZE, ScProcessorsOnline = _SC_NPROCESSORS_ONLN;
 

@@ -3732,7 +3732,7 @@ static void catch_crashes(const Vec<const char*>& inputs) {
 // have, several at once. That finds what parsing the program as a whole does not, such as a missing #include that
 // another unit supplies, and gives the symbols that choosing members of libraries needs. With -fdefer-check=fast a
 // unit is checked here only for those symbols.
-static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Accel::Checked& checked, int at_once) {
+static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Accel::Checked& checked, auto&& at_once) {
     bool members = any_of(units, &Unit::member);
     auto wanted = [&](const Unit& u) {
         return u.unchecked && (u.unchecked != Ftl::Accel::check_at_link_fast || members);
@@ -3796,7 +3796,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
     if (!mkdtemp(dir.data())) Ftl::fatal("cannot create a temporary directory: %s", std::strerror(Ftl::Sys::error()));
     auto file = [&](usize i) { return dir + "/" + std::to_string(i); };
     bool color = Ftl::diag_color();
-    Vec<u8> passed = Ftl::Accel::fork_each(todo.size(), usize(at_once), [&](usize i) {
+    Vec<u8> passed = Ftl::Accel::fork_each_while(todo.size(), at_once, [&](usize i) {
         // Each says what it found in a file of its own, to be shown in the order of the units.
         String log = file(i) + ".log";
         if (int fd = open(log.c_str(), Ftl::Sys::OWrOnly | Ftl::Sys::OCreat, 0600); fd >= 0) dup2(fd, 2), close(fd);
@@ -4126,13 +4126,14 @@ int compile_main(Options& opt) {
     if (!unchecked) return link();
     Ftl::Accel::Checked checked = Ftl::Accel::checked_units(command_line.cache_flag, command_line.argc, command_line.argv);
     // The link picks members of libraries by what their checks find, and the cache is filled from what this process
-    // records. Otherwise the checks run beside the link, one job short of all, which its front end needs.
+    // records. Otherwise the checks run beside the link, on half the jobs while it is working: more slow it down.
     bool beside = !Ftl::Accel::off() && !cache_session && !opt.assembly && !opt.syntax_only
         && none_of(units, &Unit::member)
         && any_of(units, [](const Unit& u) { return u.unchecked == Ftl::Accel::check_at_link; });
-    if (!beside) return check_unchecked(opt, units, checked, Ftl::jobs()) ? link() : 1;
-    return Ftl::Accel::link_beside_check(link, [&] {
-        return check_unchecked(opt, units, checked, max(Ftl::jobs() - 1, 1));
+    usize jobs = usize(Ftl::jobs());
+    if (!beside) return check_unchecked(opt, units, checked, [=] { return jobs; }) ? link() : 1;
+    return Ftl::Accel::link_beside_check(link, [&](auto&& link_working) {
+        return check_unchecked(opt, units, checked, [&] { return link_working() ? jobs / 2 : jobs; });
     });
 }
 
