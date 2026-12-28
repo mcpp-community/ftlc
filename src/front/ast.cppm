@@ -216,6 +216,7 @@ struct StructDef {
     u32 name;
     u32 ctor_name = 0;
     u32 linkage_name = 0;
+    u32 c_typedef = 0;  // C: the typedef that names an anonymous struct
     u32 ns = 0;
     u32 field_index_n = 0;
     u32 dsize = 0;

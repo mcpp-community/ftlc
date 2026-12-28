@@ -1462,12 +1462,13 @@ Type* Parser::struct_spec() {
         }
     }
     bool td_anon = false;
+    u32 td_name = 0;
     usize kw = pos_ ? pos_ - 1 : 0;
     while (kw && toks_[kw].kind == Tok::Ident && toks_[kw].sym == S___ftl_packed) --kw;
     if (anon && !cxx() && tu_main_lines_ && depth() == 0 && !nested_outer_ && is(Tok::LBrace) && kw >= 1
         && toks_[kw - 1].kind == Tok::KwTypedef && in_tu_main(loc)) {
         usize k = typedef_name_after(closer(pos_));
-        if (k) key = interner().intern("typedef " + String(interner().name(toks_[k].sym))), td_anon = true;
+        if (k) td_name = toks_[k].sym, key = interner().intern("typedef " + String(interner().name(td_name))), td_anon = true;
     }
     u32 cxx_td_key = 0;
     if (anon && (cxx() || unit_langs_) && depth() == 0 && !nested_outer_ && class_body_depth_ == 0 && is(Tok::LBrace)
@@ -1563,6 +1564,7 @@ Type* Parser::struct_spec() {
         sd->str_view = cxx() && in_runtime() && !cur_ns_ && !sd->outer && interner().name(name) == "string_view";
         if (cxx() && !anon) declare(name, EntryKind::Type, slot, 0, loc);
         else if (anon_td_ >> 32 == pos_) sd->linkage_name = u32(anon_td_);
+        sd->c_typedef = td_name;
         if (cxx() && !anon && sd->outer && depth() == 0 && class_body_depth_ > 0)
             member_shadows_.push_back({name, slot});
         if (!anon && depth() == 0 && !cur_class_) {  // also for a lone unit, where no tag is merged
