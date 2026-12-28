@@ -399,17 +399,18 @@ Expr* Parser::member_pointer_at(SrcLoc loc) {
     Type* dcls = nullptr;
     if (is_ident(S_decltype) && peek(1).kind == Tok::LParen) {
         usize j = closer(pos_ + 1);
-        if (toks_[j].kind == Tok::Eof || toks_[j + 1].kind != Tok::ColonColon || toks_[j + 2].kind != Tok::Ident
-            || toks_[j + 3].kind == Tok::ColonColon)
+        if (toks_[j].kind == Tok::Eof || toks_[j + 1].kind != Tok::ColonColon || toks_[j + 2].kind != Tok::Ident)
             return nullptr;
+        usize last = j + 1;  // the `::` before the member; what is before it names the class
+        while (toks_[last + 2].kind == Tok::ColonColon && toks_[last + 3].kind == Tok::Ident) last += 2;
         Type* t;
         {
-            Override semi(toks_[j + 1].kind, Tok::Semi);
+            Override semi(toks_[last].kind, Tok::Semi);
             t = decl_spec().ty;
         }
-        if (pos_ != j + 1 || !t || !t->is_class()) return rewound(start);
+        if (pos_ != last || !t || !t->is_class()) return rewound(start);
         dcls = t;
-        pos_ = j;
+        pos_ = last - 1;
     }
     if (Expr* b = dcls ? nullptr : builtin_member_pointer()) return b;
     usize k = pos_ + 1;

@@ -67,6 +67,38 @@ int main() {
 }
 )";
 
+// std::to_underlying takes enumerations only, so a requires-expression can ask whether a value is one.
+constexpr std::string_view enum_only = R"(#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+enum class E : unsigned char { a = 3 };
+struct S {};
+template <class T> const char* kind(const T& v) {
+    if constexpr (requires { std::to_underlying(v); }) return "enum";
+    else return "other";
+}
+int main() {
+    std::vector<int> x;
+    std::printf("%s %s %s %d\n", kind(E::a), kind(x), kind(S{}), int(std::to_underlying(E::a)));
+}
+)";
+
+// A pointer to a member of a class that is named through decltype and a member type.
+constexpr std::string_view nested_member = R"(#include <algorithm>
+#include <cstdio>
+#include <string>
+#include <utility>
+#include <vector>
+int main() {
+    const std::vector<std::pair<std::string, int>> env{{"a", 1}, {"b", 2}};
+    const auto at = std::ranges::find(env, "b", &decltype(env)::value_type::first);
+    auto m = &decltype(env)::value_type::second;
+    std::printf("%d %d\n", at->second, env[0].*m);
+}
+)";
+
 std::string run(std::string_view name, std::string_view source) {
     const fs::path dir = temp_dir() / name;
     fs::create_directories(dir);
@@ -82,5 +114,11 @@ std::string run(std::string_view name, std::string_view source) {
 E2E language{"language rules", [] {
     "braces around braces for a list of library classes"_test = [] {
         expect(eq(run("nested-braces", nested_braces), std::string("4 2 3 21 21 2 3 2 list list 2\n")));
+    };
+    "to_underlying is not there for what is not an enumeration"_test = [] {
+        expect(eq(run("enum-only", enum_only), std::string("enum other other 3\n")));
+    };
+    "a member pointer through decltype and a member type"_test = [] {
+        expect(eq(run("nested-member", nested_member), std::string("2 1\n")));
     };
 }};
