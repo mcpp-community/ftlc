@@ -328,16 +328,16 @@ Why N5 was missed at V1:
 
 Profiling a heavy unit showed that reading the interfaces is not the cost, so lazy BMIs would not have lowered it. In one such unit, of 70678 member-wise expansions of a class copy or move, 69120 were in unevaluated operands (`noexcept`, type traits, `requires`), for only 1839 distinct combinations of class and kind.
 
-The front end now remembers, per class and kind of copy or move, whether such an expansion may throw, and builds a two-node stand-in the next time. It remembers only an expansion that succeeded without diagnostics, access checks, substitution failures or temporaries whose destructor may throw; every other one is expanded again, as before.
+The front end now remembers, per class and kind of copy or move, whether such an expansion may throw, and gives a few nodes with the same type and value category the next time. It remembers only an expansion that those nodes can stand for and that succeeded without diagnostics, access checks, substitution failures or temporaries whose destructor may throw; every other one is expanded again, as before.
 
-Measured on an idle machine, M5 and P2 compilers alternating, three runs each:
+M5 and P2 compilers alternating, three runs each, keeping only runs the machine stayed idle for:
 
 | Item | M5 | P2 |
 |---|---|---|
-| Heavy implementation unit (`-c`) | 1.0-1.2 s, 934 MB | 0.39-0.46 s, 231 MB |
-| N5 `mcpp` cold build, default | 38.9-39.8 s | 30.7-34.2 s: **met** (40 s) |
-| CPU time of that build (user) | 387-397 s | 267-281 s |
+| Heavy implementation unit (`-c`) | 1.0-1.3 s, 934 MB | 0.41-0.44 s, 230 MB |
+| N5 `mcpp` cold build, default | 37.9-39.4 s | 30.0-32.3 s: **met** (40 s) |
+| CPU time of that build (user) | 379-390 s | 261-273 s |
 
-- M5 itself is just under 40 s on an idle machine: the 51.6-54.6 s above were mostly load.
+- M5 itself is just under 40 s on an idle machine: the 51.6-54.6 s above were mostly load. The target holds on an idle machine only; with other builds running, both compilers exceed it (P2 up to 52 s).
 - The figure of 25 s the design gives for lazy BMIs is not reached.
-- Both compilers build the same `mcpp` binary. Outputs stay identical to upstream (103 of 103), stage 2 equals stage 3, and the FTLC tests pass (222 cases, 2 skipped, one of them new: `tests/e2e/language.cpp`).
+- Both compilers build the same `mcpp` binary. Outputs stay identical to upstream (103 of 103), stage 2 equals stage 3, the FTLC tests pass (222 cases, 2 skipped, one of them new: `tests/e2e/language.cpp`), and the 184 unit test programs of `mcpp` pass with the P2 compiler (2852 cases).
