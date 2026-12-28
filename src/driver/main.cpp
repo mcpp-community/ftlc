@@ -2053,6 +2053,31 @@ String serialize_unit(const Unit& u) {
     return out;
 }
 
+// What importers compare an interface by: the hash of its record without where things lay, so that it keeps its
+// identity when built again from another directory, as when a build system reuses what a dependency compiled to. The
+// unit's own path is left out, a header counts by its digest, and a search directory by its -ffile-prefix-map name.
+String interface_identity(StringView record, const Vec<Pair<String, String>>& prefix_map) {
+    String out;
+    record.remove_prefix(record.find('\n') + 1);
+    while (!record.empty()) {
+        usize sp = record.find(' '), nl = record.find('\n');
+        StringView key = record.substr(0, sp);
+        usize n = std::strtoull(record.data() + sp + 1, nullptr, 10);
+        String value(record.substr(nl + 1, n));
+        record.remove_prefix(nl + 1 + n + 1);
+        if (key == "path" || key == "file" || key == "pmfrom" || key == "pmto") continue;
+        if (key == "header") value.resize(value.find(' '));
+        else if (key == "incdir" || key == "afterdir" || key == "embeddir")
+            for (usize m = prefix_map.size(); m-- > 0;)
+                if (value.starts_with(prefix_map[m].first)) {
+                    value = prefix_map[m].second + value.substr(prefix_map[m].first.size());
+                    break;
+                }
+        put_field(out, String(key).c_str(), value);
+    }
+    return Ftl::hash128(out).hex();
+}
+
 bool deserialize_unit(StringView in, Unit& u) {
     if (!in.starts_with("ftlc-unit 1\n")) return false;
     u.target = "x64-linux";
@@ -2265,7 +2290,7 @@ void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls
         if (u.target != Ftl::target_name())
             Ftl::fatal("'%s' was compiled for %s", path.c_str(), u.target.c_str());
         check_unit_files(u, path);
-        u.bmi = Ftl::hash128(data).hex(), u.bmi_path = path;
+        u.bmi = interface_identity(data, u.macro_prefix_map), u.bmi_path = path;
         // The text beside it has the lines of the source, for diagnostics; it is not tracked, so it may be stale.
         if (String lines; Ftl::read_regular_file(path + ".src", lines) && lines.starts_with(u.bmi + "\n"))
             u.src = lines.substr(u.bmi.size() + 1);
@@ -3258,7 +3283,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             view.interface_view = true;
             view.src = Ftl::without_positions(text);
             String path = module_mapper(opt).path(decls.name), bmi = serialize_unit(view);
-            u.bmi = Ftl::hash128(bmi).hex();
+            u.bmi = interface_identity(bmi, u.macro_prefix_map);
             // Unchanged, a file keeps its time stamp, so a build system need not rebuild the importers.
             auto put = [](const String& to, const String& data) {
                 String old;
