@@ -32,6 +32,18 @@ const std::map<std::string, std::string> files{
     // unit by itself notices.
     {"sized.cpp", "struct Shape { int sides; };\nint sized() { return 0; }\n"},
     {"measure.cpp", "struct Shape;\nint measure() { return sizeof(Shape); }\nint main() { return measure(); }\n"},
+    // casts.cpp lacks <typeinfo> and holds.cpp <coroutine>, which asks.cpp includes. A program parsed as a whole has
+    // the library headers of all its units, so only a check without asks.cpp notices.
+    {"asks.cpp", "#include <coroutine>\n#include <typeinfo>\nint casts();\nint holds();\n"
+                 "int main() { std::coroutine_handle<> h; return h || typeid(int).name()[0] == casts() + holds(); }\n"},
+    {"casts.cpp", "int casts() { return typeid(int).name()[0] == 0; }\n"},
+    {"holds.cpp", "int holds() { std::coroutine_handle<> h; return h ? 1 : 0; }\n"},
+    // seen:u names V without importing :v. An instantiation finds what was parsed before it, so whether that is
+    // noticed depends on the order of parsing, which has to be the one -c has.
+    {"seen_v.cppm", "export module seen:v;\nexport struct V { int x; };\n"},
+    {"seen_u.cppm", "export module seen:u;\nexport template <class T> struct A { V v; T t; };\n"},
+    {"seen.cppm", "export module seen;\nexport import :u;\nexport import :v;\n"},
+    {"seen_use.cpp", "module seen;\nint main() { A<int> a{}; return a.t + a.v.x; }\n"},
 };
 const std::vector<std::string> module_units{"m.cppm", "twice.cpp", "unused.cpp", "main.cpp"};
 
@@ -182,6 +194,23 @@ E2E completed_elsewhere{"what only another unit completes", [] {
             expect(r.err.contains("measure.cpp:2:") == rejected) << r.err;
             expect((read(tree.dir / "app") == "old") == rejected) << "a link whose checks fail writes no output";
         };
+}};
+
+E2E library_elsewhere{"a library header that only another unit includes", [] {
+    const Tree tree("t");
+    tree.compile_all({"asks.cpp", "casts.cpp", "holds.cpp"}, {"-fdefer-check"});
+    const auto r = tree.ftlc({"asks.o", "casts.o", "holds.o", "-o", "app"});
+    expect(r.status != 0);
+    expect(r.err.contains("casts.cpp:1:")) << r.err;
+    expect(r.err.contains("holds.cpp:1:")) << r.err;
+}};
+
+E2E parse_order{"a template that names what its unit does not import", [] {
+    const Tree tree("t");
+    tree.compile_all({"seen_v.cppm", "seen_u.cppm", "seen.cppm", "seen_use.cpp"}, {"-fdefer-check"});
+    // :v is linked first; the check of seen_use.cpp parses :u first all the same.
+    const auto r = tree.ftlc({"seen_v.o", "seen_u.o", "seen.o", "seen_use.o", "-o", "app"});
+    expect(rejected_at(r, "seen_u.cppm:2:")) << r.err;
 }};
 
 // One summary is kept for each unit checked, and only a changed unit adds one.

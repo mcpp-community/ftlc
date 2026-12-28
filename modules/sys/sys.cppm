@@ -143,6 +143,9 @@ export using ::pthread_attr_setstacksize;
 export using ::pthread_create;
 export using ::pthread_detach;
 export using ::pthread_join;
+#if defined(__linux__) || defined(__APPLE__)
+export using ::pthread_atfork;
+#endif
 #if defined(__linux__)
 export using ::cpu_set_t;
 export using ::sched_getaffinity;

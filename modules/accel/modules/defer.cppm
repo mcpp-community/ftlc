@@ -7,7 +7,8 @@
 // Deferred checks (-fdefer-check): ftlc -c preprocesses the unit and writes its dependencies, its unit record and,
 // for an interface, the compiled interface, and leaves the check to the link. The link checks each such unit by
 // itself, with the interfaces it imports, as -c would have, several at once and beside its own work, and keeps what
-// passed in the cache directory, so that a unit is checked again only when something its check reads has changed. With
+// passed in the cache directory, so that a unit is checked again only when something its check reads has changed.
+// Units that import much the same are checked by processes that share the parsing of it (SharedCheck). With
 // -fdefer-check=fast a unit is only checked as part of the program, which is faster and misses what another unit
 // happens to supply, such as a declaration whose #include the unit lacks or a class only another unit defines.
 
@@ -69,6 +70,39 @@ Vec<u8> fork_each(usize n, usize jobs, auto&& fn) {
     return fork_each_while(n, [=] { return jobs; }, fn);
 }
 
+// The processors the processes of shared checks may take beyond the one each was started with: each byte in the pipe
+// is a free one.
+inline int job_pool[2] = {-1, -1};
+inline usize link_jobs = 0;  // those the link gives to the pool when it has stopped working
+
+inline void free_jobs(usize n) {
+    u8 byte = 0;
+    for (; n && job_pool[1] >= 0; --n)
+        if (write(job_pool[1], &byte, 1) != 1) return;
+}
+inline bool take_job() {
+    u8 byte = 0;
+    return job_pool[0] >= 0 && read(job_pool[0], &byte, 1) == 1;
+}
+#if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
+// The process that took a processor from the pool, to give it back when it ends, however it does.
+inline pid_t job_holder = 0;
+inline void return_job() {
+    if (job_holder && job_holder == getpid()) job_holder = 0, free_jobs(1);
+}
+#endif
+inline bool open_job_pool(usize free) {
+#if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
+    if (pipe(job_pool) != 0) return false;
+    if (fcntl(job_pool[0], Ftl::Sys::FSetfl, Ftl::Sys::ONonblock) != 0) return false;
+    free_jobs(free);
+    return true;
+#else
+    static_cast<void>(free);
+    return false;
+#endif
+}
+
 // The link running beside the checks waits here for their result before it writes its output. Until then it holds
 // `link_working` open, so that the checks can tell when it has stopped needing its processors.
 inline int output_gate = -1, link_working = -1;
@@ -76,6 +110,7 @@ inline void await_checks() {
 #if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
     if (output_gate < 0) return;
     close(link_working);
+    free_jobs(link_jobs);
     u8 passed = 0;
     if (read(output_gate, &passed, 1) != 1 || !passed) std::exit(1);
     close(output_gate);
@@ -84,10 +119,11 @@ inline void await_checks() {
 }
 
 // Runs `link` and `check` at once, each in a process of its own: the value of `link`, or 1 if `check` returned false.
-// `check` is given a function that says whether the link is still working.
+// `check` is given a function that says whether the link is still working. Of `jobs` processors it has half, and the
+// job pool gets the rest when the link no longer needs them.
 // What the link writes to stderr is held back until the check has passed, and the link writes no output before that:
 // after a check that fails, it is as if the link had not run.
-int link_beside_check(auto&& link, auto&& check) {
+int link_beside_check(usize jobs, auto&& link, auto&& check) {
     auto alone = [&] { return check([] { return false; }) ? link() : 1; };
 #if defined(__wasi__) || defined(__ftl_windows__) || defined(_WIN32)
     return alone();
@@ -98,6 +134,8 @@ int link_beside_check(auto&& link, auto&& check) {
     if (held < 0 || pipe(gate) != 0 || pipe(busy) != 0 || fcntl(busy[0], Ftl::Sys::FSetfl, Ftl::Sys::ONonblock) != 0)
         return alone();
     bool color = Ftl::diag_color();
+    link_jobs = jobs - jobs / 2;
+    open_job_pool(jobs / 2);
     pid_t linking = Ftl::Run::fork_child();
     if (linking == 0) {
         close(gate[1]);
@@ -136,6 +174,217 @@ int link_beside_check(auto&& link, auto&& check) {
     close(held);
     return passed ? status : 1;
 #endif
+}
+
+// The order in which units checked together are parsed. An instantiation finds what was parsed before it, imported or
+// not, so a unit is checked with others only where, within each module, their program has what it parses in the order
+// its own would: a partition that names what another declares without importing it is noticed as -c notices it.
+class SharedOrder {
+public:
+    static constexpr u32 none = ~u32{0};
+
+    // By tag: the module the unit belongs to (`none`: not one), and what it imports itself.
+    SharedOrder(const Vec<u32>& module, const Vec<Vec<u32>>& imports)
+        : module_(module), wanted_(module.size()), next_(module.size()) {
+        for (u32 u = 0; u < imports.size(); ++u)
+            for (u32 imported : imports[u]) link(imported, u);
+    }
+
+    // Takes in the program of a unit's check (the tags it parses, its own last) where it agrees with those taken.
+    bool admit(const Vec<u32>& parses) {
+        Vec<Pair<u32, u32>> added;
+        UnorderedMap<u32, u32> last;  // by module: the unit of it parsed last
+        for (u32 u : parses) {
+            if (module_[u] == none) continue;
+            auto [it, first] = last.try_emplace(module_[u], u);
+            if (first) continue;
+            u32 before = std::exchange(it->second, u);
+            if (linked_.contains(key(before, u))) continue;
+            if (follows(before, u)) {  // one taken in has them the other way round
+                for (usize k = added.size(); k--;) {
+                    linked_.erase(key(added[k].first, added[k].second));
+                    next_[added[k].first].pop_back();
+                }
+                return false;
+            }
+            link(before, u), added.push_back({before, u});
+        }
+        for (u32 u : parses) ++wanted_[u];
+        return true;
+    }
+
+    // What was taken in, in such an order: what more of them parse comes first, so that the processes part late.
+    Vec<u32> order() const {
+        Vec<u32> before(wanted_.size()), result;
+        for (u32 u = 0; u < wanted_.size(); ++u)
+            if (wanted_[u])
+                for (u32 v : next_[u]) ++before[v];
+        std::priority_queue<Pair<u32, u32>> ready;  // wanted, then the lower tag (complemented)
+        for (u32 u = 0; u < wanted_.size(); ++u)
+            if (wanted_[u] && !before[u]) ready.push({wanted_[u], ~u});
+        while (!ready.empty()) {
+            u32 u = ~ready.top().second;
+            ready.pop();
+            result.push_back(u);
+            for (u32 v : next_[u])
+                if (!--before[v] && wanted_[v]) ready.push({wanted_[v], ~v});
+        }
+        for (u32 u = 0; u < wanted_.size(); ++u)  // units that import each other: their checks fail here
+            if (wanted_[u] && before[u]) result.push_back(u);
+        return result;
+    }
+
+private:
+    static u64 key(u32 a, u32 b) { return u64(a) << 32 | b; }
+    void link(u32 a, u32 b) {
+        if (linked_.insert(key(a, b)).second) next_[a].push_back(b);
+    }
+    // Whether `a` already has to come after `b`.
+    bool follows(u32 a, u32 b) const {
+        Vec<u8> seen(next_.size());
+        Vec<u32> todo{b};
+        while (!todo.empty()) {
+            u32 u = todo.back();
+            todo.pop_back();
+            for (u32 v : next_[u]) {
+                if (v == a) return true;
+                if (!std::exchange(seen[v], u8{1})) todo.push_back(v);
+            }
+        }
+        return false;
+    }
+
+    Vec<u32> module_, wanted_;  // by tag; wanted: how many of those taken in parse it
+    Vec<Vec<u32>> next_;        // by tag: what has to follow it
+    UnorderedSet<u64> linked_;  // the pairs in next_
+};
+
+// Several units checked by processes that share what the units import. A process parses the units in order. Where only
+// some of the units it stands for import the next one, it forks a process for those and goes on without it for the
+// rest; and where one of them ends, it forks a process that ends the program there. So each unit is parsed after what
+// it imports and nothing else, as the last one, as when it is checked alone, and what several import in the same
+// company is parsed once for them all.
+struct SharedCheck {
+    Vec<Vec<u32>> needs;    // for each unit to check: the tags of the units it parses, its own last
+    Vec<u32> ids;           // for each unit to check: what it is reported as
+    Vec<Vec<u64>> needed;   // by place in the parse: a bit for each unit to check that parses the unit there
+    Vec<Vec<u64>> ending;   // by place in the parse: a bit for the unit to check that is there
+    Vec<u64> standing;      // the units this process stands for, a bit each
+    int report = -1;        // where a process writes the ids of the units that passed
+    const Vec<Vec<u32>>* headers = nullptr;  // by tag: the headers each unit reads
+
+    void add(u32 id, Vec<u32> units) { ids.push_back(id), needs.push_back(std::move(units)); }
+
+    // The tags of the units in the order they will be parsed.
+    void place(const Vec<u32>& order) {
+        usize words = (needs.size() + 63) / 64;
+        UnorderedMap<u32, usize> at;
+        for (usize k = 0; k < order.size(); ++k) at.try_emplace(order[k], k);
+        needed.assign(order.size(), Vec<u64>(words));
+        ending.assign(order.size(), Vec<u64>(words));
+        standing.assign(words, 0);
+        for (usize t = 0; t < needs.size(); ++t) {
+            for (u32 tag : needs[t]) needed[at[tag]][t / 64] |= u64{1} << (t % 64);
+            ending[at[needs[t].back()]][t / 64] |= u64{1} << (t % 64);
+        }
+        // A header's declarations are preprocessed once, in the first unit that reads it: a unit to check can stand
+        // here only if each such unit for what it reads is one it parses.
+        UnorderedMap<u32, usize> first;  // by header: the place of the first unit that reads it
+        for (usize k = 0; k < order.size(); ++k)
+            for (u32 h : (*headers)[order[k]]) first.try_emplace(h, k);
+        UnorderedMap<u32, Vec<usize>> from;  // by tag: the places of those units, for the headers the unit reads
+        for (u32 tag : order) {
+            Vec<usize>& places = from[tag];
+            for (u32 h : (*headers)[tag]) places.push_back(first[h]);
+            sort(places);
+            places.erase(std::unique(places.begin(), places.end()), places.end());
+        }
+        for (usize t = 0; t < needs.size(); ++t) {
+            auto parsed = [&](usize place) { return (needed[place][t / 64] >> (t % 64) & 1) != 0; };
+            if (std::ranges::all_of(needs[t], [&](u32 tag) { return std::ranges::all_of(from[tag], parsed); }))
+                standing[t / 64] |= u64{1} << (t % 64);
+        }
+    }
+
+    bool stands_for_any() const { return std::ranges::any_of(standing, [](u64 w) { return w != 0; }); }
+
+    // True in a process that stands for those of `want`, false in one that stands for the rest: two of them where this
+    // one stood for both kinds.
+    bool part(const Vec<u64>& want) {
+        bool in = false, out = false;
+        for (usize w = 0; w < standing.size(); ++w)
+            in |= (standing[w] & want[w]) != 0, out |= (standing[w] & ~want[w]) != 0;
+        if (!in) return false;
+        if (!out) return true;
+#if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
+        // With no processor free, the new process runs on this one's, which waits for it.
+        bool job = take_job();
+        pid_t pid = Ftl::Run::fork_child();
+        if (pid < 0 && job) free_jobs(1), job = false;  // those of `want` are then checked alone
+        if (pid == 0) {
+            for (usize w = 0; w < standing.size(); ++w) standing[w] &= want[w];
+            job_holder = job ? getpid() : 0;
+            return true;
+        }
+        if (int ws = 0; !job && pid > 0) waitpid(pid, &ws, 0);
+        for (usize w = 0; w < standing.size(); ++w) standing[w] &= ~want[w];
+#endif
+        return false;
+    }
+
+    static bool parse_unit(void* check, usize place) {
+        SharedCheck& c = *static_cast<SharedCheck*>(check);
+        return c.part(c.needed[place]);
+    }
+    static bool end_at_unit(void* check, usize place) {
+        SharedCheck& c = *static_cast<SharedCheck*>(check);
+        return c.part(c.ending[place]);
+    }
+};
+
+// Runs each group in processes of its own, the first calling `check`, which parses as the group says and returns
+// whether the units its process stands for passed: the ids of the units that did. A unit missing from them has to be
+// checked alone, which also says what is wrong with it.
+Vec<u32> check_together(Vec<SharedCheck>& groups, auto&& check) {
+    Vec<u32> passed;
+#if !defined(__wasi__) && !defined(__ftl_windows__) && !defined(_WIN32)
+    int report[2];
+    if (pipe(report) != 0) return passed;
+    std::atexit(return_job);
+    Vec<pid_t> waiting;  // the first process of each group not yet waited for
+    for (usize k = 0; k < groups.size(); ++k) {
+        SharedCheck& group = groups[k];
+        group.report = report[1];
+        bool job = take_job();
+        pid_t pid = Ftl::Run::fork_child();
+        if (pid == 0) {
+            close(report[0]);
+            job_holder = job ? getpid() : 0;
+            bool ok = check(k, group);  // returns once in this process and once in each it forked
+            for (usize t = 0; ok && t < group.ids.size(); ++t)
+                if (group.standing[t / 64] >> (t % 64) & 1)
+                    ok = write(group.report, &group.ids[t], sizeof(u32)) == sizeof(u32);
+            return_job();
+            // Those it forked: nothing is left running when the last process of a group is waited for.
+            for (int ws = 0; waitpid(-1, &ws, 0) > 0;) {}
+            _exit(ok ? 0 : 1);
+        }
+        if (pid < 0) continue;
+        if (int ws = 0; !job) waitpid(pid, &ws, 0);
+        else waiting.push_back(pid);
+    }
+    close(report[1]);
+    // Every process holds the other end while it lives.
+    for (u32 id = 0; read(report[0], &id, sizeof id) == sizeof id;) passed.push_back(id);
+    close(report[0]);
+    for (pid_t pid : waiting) {
+        int ws = 0;
+        waitpid(pid, &ws, 0);
+    }
+#else
+    static_cast<void>(groups), static_cast<void>(check);
+#endif
+    return passed;
 }
 
 // The units that have passed their check: each one's link summary, under a hash of the compiler, the command and the

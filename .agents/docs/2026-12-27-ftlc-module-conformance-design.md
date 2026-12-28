@@ -122,7 +122,7 @@ Measured on the local 32 threads; the "reachable" column is a target or an infer
 
 Further headroom, most certain first:
 
-1. The per-unit checks of `-fdefer-check` cannot go: with per-unit isolation (M3) the merged parse rejects missing declarations, but not declarations that only another unit completes (§5.8). They run beside the link's front end instead.
+1. The per-unit checks of `-fdefer-check` cannot go: with per-unit isolation (M3) the merged parse rejects missing declarations, but not declarations that only another unit completes (§5.8). They run beside the link and share the parsing of what units import instead (§5.8).
 2. Skip non-inline function bodies on import: bodies are 16–36% of the heaviest importing units. Only `-c` and the per-unit checks benefit.
 3. A resident compiler: saves the front end repeated at link time (about 0.85 s for FTLC, at least 5.9 s for `mcpp`).
 4. Lazy BMIs, interface digests: only if N5 is missed.
@@ -175,6 +175,8 @@ The default changes from "keep everything, delete selectively" to "roll back eve
 | Private fragment | visible | not visible | not visible |
 
 "Reachable only" means the type is complete and its members usable, but name lookup does not find it. An `import` without `export` is not passed on. ADL has rules of its own in `[basic.lookup.argdep]` and gets separate cases.
+
+Known gap: the table holds at a unit's own declarations, not yet at instantiation. A template is parsed when it is instantiated, in the importer's program, so a name it uses that its unit does not import is found if the providing unit happens to be parsed first (with plain `-c` too). The result then depends on the order of imports.
 
 ### 5.4 Points
 
@@ -289,7 +291,7 @@ Principle: acceleration does not change semantics, each item can be turned off o
 | Item | Content | Measured or expected |
 |---|---|---|
 | Huge page policy | "front-end runs always turn huge pages off" made a single `-c` 10% slower. Now both conditions must hold: 4 front ends already running (the slots are abstract socket names, released by the kernel when the process ends); free memory in blocks of 2 MB or more below 128 MB per CPU (read from `/proc/buddyinfo`). Otherwise as upstream | single 0.98–1.01; 32 concurrent 0.60 on the fragmented local machine |
-| Deferred checking (switch, off by default) | `-c` only preprocesses and records dependencies, the unit record and the BMI; checking happens at link time. `-fdefer-check`: the link checks each unit on its own (in parallel, passes cached by the hash of the unit record), accepting and rejecting as `-c` does; `-fdefer-check=fast`: only the whole-program check | measurements in §7 of the plan |
+| Deferred checking (switch, off by default) | `-c` only preprocesses and records dependencies, the unit record and the BMI; checking happens at link time. `-fdefer-check`: the link checks each unit on its own (in parallel, sharing the parsing of imports, passes cached by the hash of the unit record), accepting and rejecting as `-c` does; `-fdefer-check=fast`: only the whole-program check | measurements in §7 of the plan |
 | Interface digest | decide whether importers rebuild by interface content rather than source bytes | less valuable after deferred checking; as needed |
 | Skip function bodies on import | do not parse non-inline, non-template bodies | benefit to be measured |
 | Resident compiler (optional, off by default) | reparse only changed units, process importers only when an interface changed; requires per-unit isolation | saves the front end repeated at link time (about 0.85 s for FTLC, at least 5.9 s for `mcpp`); may use several GB |
@@ -299,6 +301,10 @@ Principle: acceleration does not change semantics, each item can be turned off o
 Limits of deferred checking: errors and warnings come at link time (`-W` options are recorded in the unit record and applied at the link); header digests are still recorded, or changing a header would not relink; picking static library members needs a symbol list, obtained by the per-unit check at link time.
 
 The merged parse does not stop "another unit happens to provide the declaration" (a missing `#include` or `import` whose provider comes first in link order); that is upstream behaviour. So `-fdefer-check` checks each unit by default and `fast` gives that up. M3's per-unit isolation (U1, U2) makes the merged parse reject a missing declaration, but not a declaration that only another unit completes: a class definition, a default argument, the body of a `constexpr` function, a deduced return type, an array bound, or the enumerators of an opaque enum. So the per-unit check stays.
+
+Sharing the work of the checks: most of a unit's check is parsing what it imports, and many units import much the same. The units whose checks agree on everything a parse takes from the program as a whole (optimization level, instruction set, language options, `-idirafter` directories, macro prefix maps, link flags, intrinsic macros, the sections of the library to load) are preprocessed and lexed together, then parsed by processes that fork where their imports part. A process parses an import for the units that need it and goes on without it for the rest; where a unit ends, a process is forked that ends the program there. So each unit is parsed after exactly what it imports, and as the last one, as `-c` would, and, within each module, in the order its own check would: what an instantiation finds depends on what was parsed before it, imported or not (the gap in §5.3), so a group takes a unit only where its order of parsing agrees with the unit's for every module, and the rest form further groups. Units of different modules may be parsed either way round; holding their order too would make the checks of `mcpp` parse 2.5 times as much. A unit that does not pass this way is checked alone, which also reports what is wrong with it: diagnostics are those of the per-unit check. A header is preprocessed once, in the first unit that reads it, so a unit takes part only if that unit is one it parses; the rest are checked alone.
+
+The difference from checking alone is that the units of a group are one token stream, so whatever the parser takes from the whole stream has to be part of what a group agrees on. Missing the library sections made it accept a `typeid` or a `std::coroutine_handle` whose header only another unit includes (`tests/e2e/deferred.cpp` covers both). Library declarations loaded by name are those of every unit of the group; a unit that names one asks for it itself.
 
 ### 5.9 Branches and upstream
 

@@ -202,9 +202,10 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | done; N5 met with P2, N3 with the link-time work; N2 missed with `-fdefer-check` (see below) |
+| M5 | done; N5 met with P2, N3 with the link-time work; N2 missed with `-fdefer-check` (narrowed since; see "Sharing the parse of the checks") |
 | P2 | done: a copy or move asked about in unevaluated operands is expanded once per class |
 | Link time | done: a shorter link and build, and the deferred checks beside the link (see "Targets after the link-time work") |
+| Shared checks | done: deferred checks share the parse of imports; N2 with `-fdefer-check` 4.1-4.3 s against 4 s (see "Sharing the parse of the checks") |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -230,6 +231,7 @@ Found during M2, recorded for later:
 ### Open items
 
 - `mcpp`'s tool cache digests only the tool package's own directory. `tools/mkimage` compiles the lexer and runtime under `../../src`; after changes there the tool is not rebuilt, so a locally built incremental `ftlc` carries a stale library image (one warning, then it lexes from source; no functional effect). CI checks out fresh and is unaffected. M5: make `mcpp`'s tool cache digest cover declared inputs outside the package, or turn image generation into a step of the root package.
+- Name isolation at instantiation: a template of a unit that names something the unit does not import is accepted when the providing unit is parsed before it in the importer's program, with `-c` as with the deferred check (design, §5.3; predates the shared checks). Fixing it means looking names up as the template's unit sees them when its members are parsed.
 
 ### M3 notes
 
@@ -379,5 +381,20 @@ What changed:
 - `build.mcpp` runs the two generators at once, and `mkimage` takes half the time.
 - The checks of `-fdefer-check` run beside the link, on half the jobs while the link is working and on all of them afterwards. The FTLC link alone goes from 5.2 s to 3.7-3.9 s; inside a full build it goes from 4.9 s to 4.0 s, and the build from 6.6-6.8 s to 5.7-5.9 s (measured in turn under the same conditions). A fixed number of jobs does worse: for the link alone 23 gives 4.2-4.6 s and 8 gives 3.9-4.5 s.
 
-A `-fdefer-check` build still costs more than a `fast` one by what the checks do not fit beside the link. They take about 47 s of processor time, mostly parsing the imported interfaces again for each unit. The next step would be to share that parse between the checks (fork where their imports part). It is a large change to the parser, and with the `fast` build already at 3.8 s it would at best come close to the target. The checks cannot be dropped (design, §5.8).
+A `-fdefer-check` build still costs more than a `fast` one by what the checks do not fit beside the link. They take about 47 s of processor time, mostly parsing the imported interfaces again for each unit. The checks cannot be dropped (design, §5.8), so the next step is to share that parse between them.
 
+### Sharing the parse of the checks
+
+Units whose checks agree on the whole-program settings are parsed together, by processes that fork where their imports part. Within each module the units are held in the order each unit's own check would parse them (design, §5.8). A unit the shared check does not pass is checked again alone.
+
+| Operation | Before | Shared |
+|---|---|---|
+| FTLC link alone, `-fdefer-check` | 3.8-4.0 s | 2.4-2.7 s |
+| `mcpp` link alone, `-fdefer-check` | 19.6-23.2 s | 10.8-11.3 s |
+| N2 full FTLC build, `-fdefer-check` | 5.3-6.6 s | 4.1-4.3 s (target ≤ 4 s: **missed**) |
+
+The `mcpp` link was timed before the order rule. The rule holds the order within a module only, which adds 0.1 % to the parse work there; holding the order of every unit would have made it 2.5 times as large.
+
+Checked on the final code: the accept or reject of 120 deleted imports and includes is the same as with `-c`; the output of 103 compiles is unchanged; self-hosting gives identical stages; `mcpp` built with and without `-fdefer-check` gives the same bytes.
+
+What is left of N2 is the link itself and the checks that do not fit beside it. Parsing each import once is done; the resident compiler (M6) does not help a cold build.
