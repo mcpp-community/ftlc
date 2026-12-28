@@ -1062,7 +1062,8 @@ Expr* Parser::kernel_address(Expr* e, Type* to) {
 // The reverse conversion matters only if some id was turned into an address, which may happen later in the program.
 // Until the end of the program the converted value is only noted.
 void Parser::note_kernel_address(Expr* e, const Type* to) {
-    if (e->kind != ExprKind::Int && signal_handler_type(to->base) && fn_->constexpr_kind < 2) asm_id_sites_.push_back(e);
+    bool word = e->ty->is_integer() || (e->ty->kind == TypeKind::Ptr && !e->ty->mem_of);
+    if (e->kind != ExprKind::Int && word && signal_handler_type(to->base) && fn_->constexpr_kind < 2) asm_id_sites_.push_back(e);
 }
 
 // Each noted value goes through `__ftl_asm_id_of`: the id whose entry of the table returns it, else the value itself.

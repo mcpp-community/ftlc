@@ -78,6 +78,7 @@ extern "C" void sig_return();
 struct Action { void* handler; unsigned long flags; void* restorer; unsigned long mask; };
 static volatile int seen = 0;
 static void handler(int number) { seen = number; }
+struct Source { operator auto() const { return &handler; } };
 static long call(long n, long a, long b, long c, long d) {
     long r;
     register long r10 asm("r10") = d;
@@ -93,6 +94,9 @@ int main() {
     const auto back = reinterpret_cast<void (*)(int)>(old.handler);
     back(7);
     std::printf("%d %d %d\n", seen, back == &handler, old.handler == act.handler);
+    void (*converted)(int) = Source{};
+    converted(3);
+    std::printf("%d\n", seen);
 }
 )";
 
@@ -139,7 +143,7 @@ E2E function_pointers{"function pointers given to assembly", [] {
         write(tree.dir / "signals.cpp", signals);
         for (const char* level : {"-O0", "-O2"}) {
             tree.ftlc({"-std=c++23", level, "signals.cpp", "-o", "app"});
-            expect(eq(tree.run({(tree.dir / "app").string()}).out, std::string("0 10\n7 1 1\n")));
+            expect(eq(tree.run({(tree.dir / "app").string()}).out, std::string("0 10\n7 1 1\n3\n")));
         }
     };
 #endif
