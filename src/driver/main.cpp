@@ -3856,9 +3856,11 @@ int main_on_large_stack(int argc, char** argv) {
     Options opt = parse_args(wp.argc, wp.argv);
     // A build runs many compiles that make no code at once, and the kernel compacting memory for all their huge
     // pages costs far more than the pages save: beyond the first few running, they go without while free memory is
-    // fragmented. Where it is not, huge pages cost nothing extra and they stay.
-    if ((opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly && !Ftl::Accel::off()
-        && !Ftl::claim_huge_page_slot(huge_page_slots) && Ftl::huge_page_memory_is_scarce())
+    // fragmented. A link maps gigabytes and stalls the same way, so it goes without then too. Where memory is not
+    // fragmented, huge pages cost nothing extra and they stay.
+    bool no_code = (opt.compile_only || opt.syntax_only || opt.preprocess) && !opt.assembly;
+    if (!Ftl::Accel::off() && (!no_code || !Ftl::claim_huge_page_slot(huge_page_slots))
+        && Ftl::huge_page_memory_is_scarce())
         Ftl::disable_huge_pages();
 #if defined(__ftl_windows__)
     if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
