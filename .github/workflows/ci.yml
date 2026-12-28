@@ -70,3 +70,4 @@ jobs:
           rc=0
           python3 tools/perf.py measure build/ci/upstream/ftlc build/ci/ftlc/ftlc --runs 5 --slack 0.13 || rc=$?
           test "$rc" != 1
+          python3 tools/perf.py build-time build/ci/upstream build/ci/ftlc --seed build/ci/ftlc/ftlc --runs 5 --slack 0.05

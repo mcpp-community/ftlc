@@ -24,14 +24,10 @@ struct ModuleDecls {
 // `import std;` is FTLC's own: it needs no interface unit.
 inline bool is_std_module(StringView name) { return name == "std" || name == "std.compat"; }
 
-// The text with comments and the contents of string and character literals blanked.
-inline String blank_non_code(StringView s) {
-    String out(s);
+// Calls `comment` for each comment and `literal` for the contents of each string and character literal, with the
+// range in the text.
+void scan_non_code(StringView s, auto&& comment, auto&& literal) {
     usize n = s.size();
-    auto blank = [&](usize from, usize to) {
-        for (usize k = from; k < min(to, n); ++k)
-            if (out[k] != '\n') out[k] = ' ';
-    };
     auto ident = [&](usize k) { return is_ident_char(s[k]); };
     // A ' after u, U, L or u8 opens a literal; after any other letter or digit it separates digits.
     auto separator = [&](usize i) {
@@ -46,26 +42,40 @@ inline String blank_non_code(StringView s) {
         if (c == '/' && i + 1 < n && s[i + 1] == '/') {
             usize e = i + 2;
             while (e < n && !(s[e] == '\n' && s[e - 1] != '\\')) ++e;
-            blank(i, e), i = e;
+            comment(i, e), i = e;
         } else if (c == '/' && i + 1 < n && s[i + 1] == '*') {
             usize e = s.find("*/", i + 2);
             e = e == StringView::npos ? n : e + 2;
-            blank(i, e), i = e;
+            comment(i, e), i = e;
         } else if (c == '"' && i > 0 && s[i - 1] == 'R') {
             usize open = s.find('(', i + 1);
             if (open == StringView::npos) break;
             String close = ")" + String(s.substr(i + 1, open - i - 1)) + "\"";
             usize e = s.find(close, open + 1);
             e = e == StringView::npos ? n : e + close.size();
-            blank(i + 1, e - 1), i = e;
+            literal(i + 1, min(e - 1, n)), i = e;
         } else if (c == '"' || (c == '\'' && !separator(i))) {
             usize e = i + 1;
             while (e < n && s[e] != c && s[e] != '\n') e += s[e] == '\\' ? 2 : 1;
-            blank(i + 1, e), i = e + 1;
+            literal(i + 1, min(e, n)), i = e + 1;
         } else ++i;
     }
+}
+
+// Blanks a range, keeping its line breaks.
+inline void blank_range(String& text, usize from, usize to) {
+    for (usize k = from; k < min(to, text.size()); ++k)
+        if (text[k] != '\n') text[k] = ' ';
+}
+
+// The text with comments and the contents of string and character literals blanked.
+inline String blank_non_code(StringView s) {
+    String out(s);
+    auto blank = [&](usize from, usize to) { blank_range(out, from, to); };
+    scan_non_code(s, blank, blank);
     return out;
 }
+
 
 // The module declarations of a source file. Conditional directives are not evaluated unless the
 // text is already preprocessed; the parser checks the declarations it really reaches.

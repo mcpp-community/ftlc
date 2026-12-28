@@ -730,7 +730,15 @@ inline MethodList::AllIter MethodList::All::begin() const {
 
 inline bool const_lref_obj(const Func* f) { return f->const_method && !f->vol_method; }
 
+// A function body the interface of a module unit leaves out, from its first token to its last: only the link needs it.
+struct OmittedBody {
+    SrcLoc begin, end;
+    bool out_of_class;  // the definition stays one, so it is marked instead of turned into a declaration
+};
+
 struct Program {
+    Vec<OmittedBody> omitted_bodies;
+    SrcLoc private_fragment;  // where `module :private;` is, if the unit has one
     Vec<Func*> funcs;
     Vec<Var*> globals;
     Vec<Var*> global_aliases;

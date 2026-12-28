@@ -7,3 +7,4 @@ export module ftlc.cppiso.modules;
 
 export import :state;
 export import :unit;
+export import :interface;

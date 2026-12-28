@@ -201,7 +201,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | X1 | done (PR #5 merged into `main`) |
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
-| M4b | not started |
+| M4b | done (I1, I2; gates; see below) |
 | M5 | not started |
 
 Merging: one PR per milestone, squashed into `main`.
@@ -259,4 +259,18 @@ Known limitations:
 - A function with internal linkage (`static`, unnamed namespace) in a header included by several units is one function in the program. Upstream 0.4.28 does the same without modules.
 - Exporting explicit specializations and instantiations is accepted, as the draft allows; GCC rejects it.
 - `ir/vectorize.cpp` creates two instructions in the arguments of one call, so its output depends on the argument evaluation order of the compiler that built FTLC. A build by LLVM differs from upstream in 2 of 103 outputs; compare with a candidate built by FTLC. To be fixed in M5.
+
+### M4b notes
+
+- The compiled interface is the unit record with a reduced source: function bodies become `;` (in a class or at namespace scope) or a mark (definitions out of their class); comments, indentation, empty lines, the private module fragment and the link summary are left out.
+- A body stays when importers may need it: templates and members of class templates, `constexpr` and `consteval`, deduced return types, local classes, and bodies whose braces a macro writes or that hold a preprocessing directive.
+- `<bmi>.src` beside it keeps the lines of the source for diagnostics. It is read only if it matches the interface, so losing it costs accuracy of positions, nothing else.
+- An importer records the hash of each interface it read, and the link compares it with the provider's; the source of an interface is no longer a dependency of its importers. Dependency files name the compiled interface.
+- With `-fdefer-check` there is no parse at `-c`, so only comments and blank space are removed.
+
+Measured on FTLC's own tree through `mcpp` (machine under load): a comment or a body change in a widely imported interface compiles 1 unit instead of 181, in the time of the same change in an implementation unit (3.6-4.2 s against 3.5-4.9 s). A change of a signature compiles 182 units as before. `tests/bench/incremental.cpp` compares the two layouts on a generated project.
+
+Gates (CI, against upstream): building the compiler in one command 1.044x (S6, target ≤ 1.05x); single-file compile items 0.996–1.033x (median); binary size 1.007x.
+
+A rebuild that compiles one or two units still spends most of its time in the link, which compiles the whole program from the unit records, as upstream does.
 

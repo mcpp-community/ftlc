@@ -1776,6 +1776,10 @@ struct Unit {
     Vec<Pair<String, String>> macro_prefix_map;
     Vec<String> headers;
     String defs, undefs;
+    // Of an importable unit: the hash of its compiled interface; and "hash name" for each one it read.
+    String bmi;
+    Vec<String> imports;
+    String bmi_path;  // the compiled interface this unit was read from
     bool c_before_c23 = false, gnu89_inline = false, zmm = false;
     u8 contracts = 0;
     u32 quote_count = 0;
@@ -1791,6 +1795,7 @@ struct Unit {
     bool member = false;
     bool modules = false;   // compiled with -fmodules
     bool imported = false;  // read from a compiled interface, to compile the unit that imports it
+    bool interface_view = false;  // written as a compiled interface, which has no link summary
     u8 unchecked = 0;        // by -fdefer-check (Accel::check_at_*): the link checks it and reports what it finds
     u32 system_from = 0;     // unchecked: include_dirs from here on are system directories
     Vec<String> warning_flags;  // unchecked: its -W options
@@ -2040,7 +2045,9 @@ String serialize_unit(const Unit& u) {
     if (u.quote_count) put_field(out, "quotedirs", std::to_string(u.quote_count));
     put_field(out, "predefs", u.predefs);
     for (const String& h : u.headers) put_field(out, "header", h);
-    if (!u.unchecked) put_field(out, "defs", u.defs), put_field(out, "undefs", u.undefs);  // its link summary
+    if (!u.bmi.empty()) put_field(out, "bmi", u.bmi);
+    for (const String& i : u.imports) put_field(out, "import", i);
+    if (!u.unchecked && !u.interface_view) put_field(out, "defs", u.defs), put_field(out, "undefs", u.undefs);
     put_field(out, "source", u.src);
     return out;
 }
@@ -2096,6 +2103,8 @@ bool deserialize_unit(StringView in, Unit& u) {
         else if (key == "predefs") u.predefs = std::move(v);
         else if (key == "source") u.src = std::move(v);
         else if (key == "header") u.headers.push_back(std::move(v));
+        else if (key == "bmi") u.bmi = std::move(v);
+        else if (key == "import") u.imports.push_back(std::move(v));
         else if (key == "defs") u.defs = std::move(v), u.summarized = true;
         else if (key == "undefs") u.undefs = std::move(v);
     }
@@ -2137,12 +2146,36 @@ Ftl::ModuleDecls unit_modules(const Unit& u) {
     return d;
 }
 
+// The bodies of `prog` its interface leaves out, where they are in the unit's own file.
+Vec<Ftl::BodyText> omitted_text(const Ftl::Program& prog, StringView main_file) {
+    Vec<Ftl::BodyText> out;
+    for (const Ftl::OmittedBody& b : prog.omitted_bodies) {
+        const char *file = nullptr, *end_file = nullptr;
+        u32 line = 0, end_line = 0;
+        if (Ftl::diag_line_file(b.begin.line, &file, &line) && Ftl::diag_line_file(b.end.line, &end_file, &end_line)
+            && main_file == file && main_file == end_file)
+            out.push_back({line, b.begin.col, end_line, b.end.col, b.out_of_class});
+    }
+    return out;
+}
+
 // Units reordered so that each follows the interface units it imports; others keep their order.
 void order_by_imports(Vec<Unit>& units) {
     if (none_of(units, &Unit::modules)) return;
     Vec<Ftl::ModuleDecls> decls;
     for (const Unit& u : units) decls.push_back(unit_modules(u));
     auto name = [&](usize k) { return (units[k].shown.empty() ? units[k].path : units[k].shown).c_str(); };
+    UnorderedMap<String, StringView> interfaces;
+    for (usize k = 0; k < units.size(); ++k)
+        if (!units[k].bmi.empty()) interfaces.emplace(decls[k].name, units[k].bmi);
+    for (usize k = 0; k < units.size(); ++k)
+        for (const String& i : units[k].imports) {
+            usize sp = i.find(' ');
+            auto it = interfaces.find(i.substr(sp + 1));
+            if (it != interfaces.end() && StringView(i).substr(0, sp) != it->second)
+                Ftl::fatal("'%s' was compiled with another interface of module '%s': compile it again", name(k),
+                           it->first.c_str());
+        }
     Vec<Unit> sorted;
     for (usize k : Ftl::import_order(decls, name)) sorted.push_back(std::move(units[k]));
     units.swap(sorted);
@@ -2224,6 +2257,10 @@ void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls
         if (u.target != Ftl::target_name())
             Ftl::fatal("'%s' was compiled for %s", path.c_str(), u.target.c_str());
         check_unit_files(u, path);
+        u.bmi = Ftl::hash128(data).hex(), u.bmi_path = path;
+        // The text beside it has the lines of the source, for diagnostics; it is not tracked, so it may be stale.
+        if (String lines; Ftl::read_regular_file(path + ".src", lines) && lines.starts_with(u.bmi + "\n"))
+            u.src = lines.substr(u.bmi.size() + 1);
         load_imports(mapper, unit_modules(u), seen, units);
         u.imported = true;
         units.push_back(std::move(u));
@@ -3164,9 +3201,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
     auto write_unit = [&](const Ftl::Program* prog) {
         if (cache_session) cache_session->inputs_done();
         Unit& u = units->back();
+        Vec<String> interfaces;  // those read: what a build system watches in place of their sources
         for (const Unit& i : *units)
             if (i.imported) {
-                deps.push_back(i.path);
+                interfaces.push_back(i.bmi_path);
+                u.imports.push_back(i.bmi + " " + unit_modules(i).name);
                 // Checked at link time, the unit was preprocessed alone: what its imports read is in their records.
                 if (!prog)
                     for (const String& h : i.headers) deps.push_back(h.substr(h.find(' ') + 1));
@@ -3186,15 +3225,32 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         else
             u.unchecked = opt.defer_check, u.system_from = opt.system_from, u.warning_flags = opt.warning_flags;
         if (decls.importable()) {
-            String path = module_mapper(opt).path(decls.name), bmi = serialize_unit(u), old;
-            // Unchanged, it keeps its time stamp, so a build system need not rebuild its importers.
-            if (!Ftl::read_regular_file(path, old) || old != bmi)
-                if (Ftl::write_file_atomically(path, bmi, true) != 0)
-                    Ftl::fatal("cannot write '%s': %s", path.c_str(), std::strerror(Sys::error()));
+            // The interface holds what importers can observe, so it often stays the same when its source changes.
+            String text = prog ? Ftl::without_bodies(u.src, omitted_text(*prog, u.shown)) : u.src;
+            if (const char* file = nullptr; prog && prog->private_fragment.line) {
+                u32 line = 0;
+                if (Ftl::diag_line_file(prog->private_fragment.line, &file, &line) && u.shown == file)
+                    Ftl::without_private_fragment(text, line, prog->private_fragment.col);
+            }
+            Unit view = u;
+            view.interface_view = true;
+            view.src = Ftl::without_positions(text);
+            String path = module_mapper(opt).path(decls.name), bmi = serialize_unit(view);
+            u.bmi = Ftl::hash128(bmi).hex();
+            // Unchanged, a file keeps its time stamp, so a build system need not rebuild the importers.
+            auto put = [](const String& to, const String& data) {
+                String old;
+                if (!Ftl::read_regular_file(to, old) || old != data)
+                    if (Ftl::write_file_atomically(to, data, true) != 0)
+                        Ftl::fatal("cannot write '%s': %s", to.c_str(), std::strerror(Sys::error()));
+            };
+            put(path, bmi);
+            put(path + ".src", u.bmi + "\n" + text);
         }
         String obj = Ftl::Backend::object_file(serialize_unit(u));
         write_whole(object, obj);
         if (cache_session) cache_session->wrote('f', object, std::move(obj));
+        deps.insert(deps.end(), interfaces.begin(), interfaces.end());
         if (opt.deps) object_deps();
         diag_summary();
         return 0;

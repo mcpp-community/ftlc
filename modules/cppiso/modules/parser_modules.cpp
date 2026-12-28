@@ -96,6 +96,7 @@ bool Parser::module_decl() {
     }
     if (mod && is(Tok::Colon) && is_ident(S_private, 1)) {
         private_fragments_.push_back({{unit_begin()}, pos_});
+        prog_.private_fragment = toks_[pos_ - 1].loc();
         pos_ += 2;
         expect(Tok::Semi);
         return true;
@@ -455,6 +456,27 @@ void Parser::unknown_module(const String& name, SrcLoc loc, const char* why) {
         if (auto it = missing->find(name); it != missing->end())
             fatal(loc, "module '{}' has no compiled interface '{}': compile its interface unit first", name, it->second);
     fatal(loc, "module '{}' {}", name, why);
+}
+
+// Importers check declarations and templates. A function's body only the link needs, unless it is part of a template,
+// or constant evaluation or return type deduction can ask for it.
+bool Parser::omittable_body(const Func* f) const {
+    return cxx() && !module_state_.unit.empty() && !in_runtime() && !fn_ && outer_bodies_.empty()
+        && instantiating_.empty() && !in_template_code() && !f->tmpl_inst && f->constexpr_kind < 2
+        && f->ty->base != auto_ret_ && f->ty->base != auto_ref_ret_ && f->ty->base != decltype_auto_ret_
+        && !(f->attrs & FnAttr::Naked);
+}
+
+bool Parser::omitted_definition() {
+    if (!is(Tok::Ident) || interner().name(peek().sym) != omitted_body_mark) return false;
+    next();
+    expect(Tok::Semi);
+    return true;
+}
+
+// The body that began at token `from` and has just been read.
+void Parser::omit_body(usize from, bool out_of_class) {
+    prog_.omitted_bodies.push_back({toks_[from].loc(), toks_[pos_ - 1].loc(), out_of_class});
 }
 
 }  // namespace Ftl
