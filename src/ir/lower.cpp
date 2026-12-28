@@ -2675,8 +2675,8 @@ class Lowerer {
             if (param >= 63 || !(bits >> param & 1) || args[k]->ty->kind != TypeKind::Ptr) continue;
             Inst* v = c->ops[k];
             if (v->ty != ptr_ty) continue;
-            ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, ptr_ty)}), UbNonnullArg, at, nullptr,
-                     iconst(i64(param + 1), Ty::I64), nullptr);
+            Inst* which = iconst(i64(param + 1), Ty::I64);  // emitted first whichever compiler built this one
+            ub_check(emit(Op::Eq, Ty::I32, {v, iconst(0, ptr_ty)}), UbNonnullArg, at, nullptr, which, nullptr);
         }
     }
     [[gnu::noinline]] void ub_hand_over(Function* f) {

@@ -583,9 +583,12 @@ bool lower_builtin_calls(const Module& m, Function& f) {
                                             k64(52)});
                     Inst* sh = ib.make(Op::And, Ty::I32, {ib.make(Op::Add, Ty::I32, {x, k32(1074)}), k32(63)});
                     Inst* sub = ib.make(Op::Shl, Ty::I64, {k64(1), ib.make(Op::ZExt, Ty::I64, {sh})});
-                    Inst* bits = ib.select(ib.cmp(Op::Sge, x, k32(-1074)), sub, k64(0));
+                    // Named first where two arguments of a call emit, so that every compiler emits them in one order.
+                    Inst* zero = k64(0);
+                    Inst* bits = ib.select(ib.cmp(Op::Sge, x, k32(-1074)), sub, zero);
                     bits = ib.select(ib.cmp(Op::Sge, x, k32(-1022)), normal, bits);
-                    bits = ib.select(ib.cmp(Op::Sgt, x, k32(1023)), k64(0x7ff0000000000000LL), bits);
+                    Inst* inf = k64(0x7ff0000000000000LL);
+                    bits = ib.select(ib.cmp(Op::Sgt, x, k32(1023)), inf, bits);
                     call_becomes(i, Op::Bitcast, {bits});
                     any = true;
                     continue;
@@ -617,7 +620,8 @@ bool lower_builtin_calls(const Module& m, Function& f) {
                     Inst* w = ib.make(Op::Call, Ty::I64, {i->ops[0], i->ops[1], ib.constant(Ty::I64, len)});
                     w->callee = fd_write;
                     Inst* ok = ib.cmp(Op::Eq, w, ib.constant(Ty::I64, len));
-                    Inst* r = ib.select(ok, ib.constant(Ty::I32, len), ib.constant(Ty::I32, -1));
+                    Inst* failed = ib.constant(Ty::I32, -1);
+                    Inst* r = ib.select(ok, ib.constant(Ty::I32, len), failed);
                     call_becomes(i, Op::Copy, {r});
                     rep.set(i, r);
                     any = true;

@@ -2999,7 +2999,10 @@ void Parser::type_key_to(Type* t, String& k) {
                 k += sd->key_text;
             }
             static const u32 anon_sym = interner().intern("__anon_struct");
-            if (t->sd->name == anon_sym) append_key_id(k, t->sd);
+            // A typedef names it as a tag would: units may each have their own definition of one name, and a call
+            // through a pointer must still reach a function of another unit.
+            if (t->sd->name == anon_sym && t->sd->c_typedef) k += ':', k += interner().name(t->sd->c_typedef);
+            else if (t->sd->name == anon_sym) append_key_id(k, t->sd);
             return;
         case TypeKind::String: k += "string"; return;
         case TypeKind::Long:

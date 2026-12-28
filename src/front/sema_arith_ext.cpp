@@ -1018,6 +1018,11 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
             fatal(e->loc, "cannot convert '{}' to '{}'", Types::display(e->ty), Types::display(to));
         }
     }
+    if (to->kind == TypeKind::Ptr && to->base && to->base->kind != TypeKind::Func && !to->mem_of && target_is_x64 && fn_
+        && !static_init_ && !in_runtime()) [[unlikely]]
+        if (e->kind == ExprKind::FuncRef || (e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func)
+            || e->ty->kind == TypeKind::Func)
+            if (Expr* address = kernel_address(e, to)) return address;
     if (Type* ft = e->kind == ExprKind::FuncRef && e->fn ? visible_func_type(e->fn)
             : e->ty->kind == TypeKind::Func                 ? e->ty
             : e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Func && !e->ty->mem_of
@@ -1054,6 +1059,7 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
         while (v->kind == ExprKind::Cast) v = v->a;
         if (v->kind != ExprKind::Int || v->var || (v->ival > 0 && v->ty->kind == TypeKind::Ptr))
             fp_cast_from_[String()].insert(sig_key(to->base));
+        if (target_is_x64 && fn_ && !static_init_) note_kernel_address(e, to);
     }
     if (to->kind == TypeKind::Ptr && e->ty->kind == TypeKind::Ptr && e->ty->base && e->ty->base->kind == TypeKind::Ptr
         && e->ty->base->base && e->ty->base->base->kind == TypeKind::Func && !e->ty->base->mem_of && !in_runtime()

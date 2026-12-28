@@ -90,27 +90,6 @@ void disable_huge_pages() {
 #endif
 }
 
-// A slot is an abstract socket name, which the kernel frees when the process that bound it ends.
-bool claim_huge_page_slot(int slots) {
-#if defined(__linux__)
-    int fd = socket(Sys::AfUnix, Sys::SockDgram | Sys::SockCloexec, 0);
-    if (fd < 0) return true;
-    sockaddr_un name{};
-    name.sun_family = Sys::AfUnix;
-    for (int k = 0; k < slots; ++k) {
-        int n = std::snprintf(name.sun_path + 1, sizeof name.sun_path - 1, "ftlc-huge-pages-%u-%d", unsigned(getuid()), k);
-        if (bind(fd, reinterpret_cast<sockaddr*>(&name), socklen_t(__builtin_offsetof(sockaddr_un, sun_path) + 1 + n)) == 0)
-            return true;  // bound until the process ends
-        if (Sys::error() != Sys::EAddrInUse) return true;  // no way to count: keep them
-    }
-    close(fd);
-    return false;
-#else
-    static_cast<void>(slots);
-    return true;
-#endif
-}
-
 // /proc/buddyinfo lists each zone's free blocks by order, a block being one page << order.
 bool huge_page_memory_is_scarce() {
 #if defined(__linux__)
