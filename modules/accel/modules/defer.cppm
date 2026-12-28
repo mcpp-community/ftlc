@@ -176,6 +176,89 @@ int link_beside_check(usize jobs, auto&& link, auto&& check) {
 #endif
 }
 
+// The order in which units checked together are parsed. An instantiation finds what was parsed before it, imported or
+// not, so a unit is checked with others only where, within each module, their program has what it parses in the order
+// its own would: a partition that names what another declares without importing it is noticed as -c notices it.
+class SharedOrder {
+public:
+    static constexpr u32 none = ~u32{0};
+
+    // By tag: the module the unit belongs to (`none`: not one), and what it imports itself.
+    SharedOrder(const Vec<u32>& module, const Vec<Vec<u32>>& imports)
+        : module_(module), wanted_(module.size()), next_(module.size()) {
+        for (u32 u = 0; u < imports.size(); ++u)
+            for (u32 imported : imports[u]) link(imported, u);
+    }
+
+    // Takes in the program of a unit's check (the tags it parses, its own last) where it agrees with those taken.
+    bool admit(const Vec<u32>& parses) {
+        Vec<Pair<u32, u32>> added;
+        UnorderedMap<u32, u32> last;  // by module: the unit of it parsed last
+        for (u32 u : parses) {
+            if (module_[u] == none) continue;
+            auto [it, first] = last.try_emplace(module_[u], u);
+            if (first) continue;
+            u32 before = std::exchange(it->second, u);
+            if (linked_.contains(key(before, u))) continue;
+            if (follows(before, u)) {  // one taken in has them the other way round
+                for (usize k = added.size(); k--;) {
+                    linked_.erase(key(added[k].first, added[k].second));
+                    next_[added[k].first].pop_back();
+                }
+                return false;
+            }
+            link(before, u), added.push_back({before, u});
+        }
+        for (u32 u : parses) ++wanted_[u];
+        return true;
+    }
+
+    // What was taken in, in such an order: what more of them parse comes first, so that the processes part late.
+    Vec<u32> order() const {
+        Vec<u32> before(wanted_.size()), result;
+        for (u32 u = 0; u < wanted_.size(); ++u)
+            if (wanted_[u])
+                for (u32 v : next_[u]) ++before[v];
+        std::priority_queue<Pair<u32, u32>> ready;  // wanted, then the lower tag (complemented)
+        for (u32 u = 0; u < wanted_.size(); ++u)
+            if (wanted_[u] && !before[u]) ready.push({wanted_[u], ~u});
+        while (!ready.empty()) {
+            u32 u = ~ready.top().second;
+            ready.pop();
+            result.push_back(u);
+            for (u32 v : next_[u])
+                if (!--before[v] && wanted_[v]) ready.push({wanted_[v], ~v});
+        }
+        for (u32 u = 0; u < wanted_.size(); ++u)  // units that import each other: their checks fail here
+            if (wanted_[u] && before[u]) result.push_back(u);
+        return result;
+    }
+
+private:
+    static u64 key(u32 a, u32 b) { return u64(a) << 32 | b; }
+    void link(u32 a, u32 b) {
+        if (linked_.insert(key(a, b)).second) next_[a].push_back(b);
+    }
+    // Whether `a` already has to come after `b`.
+    bool follows(u32 a, u32 b) const {
+        Vec<u8> seen(next_.size());
+        Vec<u32> todo{b};
+        while (!todo.empty()) {
+            u32 u = todo.back();
+            todo.pop_back();
+            for (u32 v : next_[u]) {
+                if (v == a) return true;
+                if (!std::exchange(seen[v], u8{1})) todo.push_back(v);
+            }
+        }
+        return false;
+    }
+
+    Vec<u32> module_, wanted_;  // by tag; wanted: how many of those taken in parse it
+    Vec<Vec<u32>> next_;        // by tag: what has to follow it
+    UnorderedSet<u64> linked_;  // the pairs in next_
+};
+
 // Several units checked by processes that share what the units import. A process parses the units in order. Where only
 // some of the units it stands for import the next one, it forks a process for those and goes on without it for the
 // rest; and where one of them ends, it forks a process that ends the program there. So each unit is parsed after what

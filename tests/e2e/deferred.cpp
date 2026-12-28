@@ -38,6 +38,12 @@ const std::map<std::string, std::string> files{
                  "int main() { std::coroutine_handle<> h; return h || typeid(int).name()[0] == casts() + holds(); }\n"},
     {"casts.cpp", "int casts() { return typeid(int).name()[0] == 0; }\n"},
     {"holds.cpp", "int holds() { std::coroutine_handle<> h; return h ? 1 : 0; }\n"},
+    // seen:u names V without importing :v. An instantiation finds what was parsed before it, so whether that is
+    // noticed depends on the order of parsing, which has to be the one -c has.
+    {"seen_v.cppm", "export module seen:v;\nexport struct V { int x; };\n"},
+    {"seen_u.cppm", "export module seen:u;\nexport template <class T> struct A { V v; T t; };\n"},
+    {"seen.cppm", "export module seen;\nexport import :u;\nexport import :v;\n"},
+    {"seen_use.cpp", "module seen;\nint main() { A<int> a{}; return a.t + a.v.x; }\n"},
 };
 const std::vector<std::string> module_units{"m.cppm", "twice.cpp", "unused.cpp", "main.cpp"};
 
@@ -197,6 +203,14 @@ E2E library_elsewhere{"a library header that only another unit includes", [] {
     expect(r.status != 0);
     expect(r.err.contains("casts.cpp:1:")) << r.err;
     expect(r.err.contains("holds.cpp:1:")) << r.err;
+}};
+
+E2E parse_order{"a template that names what its unit does not import", [] {
+    const Tree tree("t");
+    tree.compile_all({"seen_v.cppm", "seen_u.cppm", "seen.cppm", "seen_use.cpp"}, {"-fdefer-check"});
+    // :v is linked first; the check of seen_use.cpp parses :u first all the same.
+    const auto r = tree.ftlc({"seen_v.o", "seen_u.o", "seen.o", "seen_use.o", "-o", "app"});
+    expect(rejected_at(r, "seen_u.cppm:2:")) << r.err;
 }};
 
 // One summary is kept for each unit checked, and only a changed unit adds one.

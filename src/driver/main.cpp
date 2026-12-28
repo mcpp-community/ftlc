@@ -3852,7 +3852,8 @@ static String check_settings(const Vec<Unit>& units, const UnitCheck& check, con
 // Parsing what a unit imports is most of its check, and many units import much the same. Those of `todo` that agree on
 // their settings are checked by processes that share that work (Accel::SharedCheck), and the ones that pass are taken
 // out of it. Those left are checked alone, as -c would, which says what is wrong with them.
-static void check_shared(const Options& opt, const Vec<Unit>& units, Vec<UnitCheck>& todo,
+static void check_shared(const Options& opt, const Vec<Unit>& units, const Vec<Ftl::ModuleDecls>& decls,
+                         const UnorderedMap<String, usize>& provider, Vec<UnitCheck>& todo,
                          const Ftl::Accel::Checked& checked) {
     Vec<u64> isa(units.size());
     Vec<u8> intrinsics(units.size()), needed(units.size());
@@ -3894,28 +3895,42 @@ static void check_shared(const Options& opt, const Vec<Unit>& units, Vec<UnitChe
         }
     }
     Vec<Ftl::Accel::SharedCheck> groups;
-    Vec<Vec<usize>> parsed;  // by group: the units its processes parse between them
-    Vec<u8> target(units.size());
+    Vec<Vec<u32>> parsed;  // by group: the units its processes parse between them
+    Vec<Vec<u8>> targets;  // by group and unit: whether the group checks it
+    Vec<u32> module(units.size(), Ftl::Accel::SharedOrder::none);  // by unit: its module, numbered
+    Vec<Vec<u32>> imports(units.size());                           // by unit: what it imports itself
+    UnorderedMap<StringView, u32> module_ids;
+    for (usize k = 0; k < units.size(); ++k) {
+        StringView name = StringView(decls[k].name).substr(0, decls[k].name.find(':'));
+        if (!name.empty()) module[k] = module_ids.try_emplace(name, u32(module_ids.size())).first->second;
+        for (const String& m : decls[k].imports)
+            if (auto it = provider.find(m); it != provider.end() && it->second != k)
+                imports[k].push_back(u32(it->second));
+    }
     // The large groups first: those that run longest.
     std::ranges::stable_sort(alike, [](const auto& a, const auto& b) { return a.second.size() > b.second.size(); });
-    for (const auto& [key, list] : alike) {
-        Ftl::Accel::SharedCheck group;
-        group.headers = &headers;
-        Vec<u32> wanted(units.size());  // by unit: how many of the group's checks parse it
-        for (usize i : list) {
-            Vec<u32> parses;
-            for (usize j : todo[i].imports) parses.push_back(u32(j));
-            parses.push_back(u32(todo[i].unit));
-            for (u32 j : parses) ++wanted[j];
-            target[todo[i].unit] = 1;
-            group.add(u32(i), std::move(parses));
+    for (auto& [key, list] : alike) {
+        // The longest programs first: they fix the order the others have to agree with, and those that do not form the
+        // next group.
+        std::ranges::stable_sort(list, [&](usize a, usize b) { return todo[a].imports.size() > todo[b].imports.size(); });
+        for (Vec<usize> left = std::move(list), rest; !left.empty(); left = std::move(rest), rest.clear()) {
+            Ftl::Accel::SharedOrder order(module, imports);
+            Ftl::Accel::SharedCheck group;
+            group.headers = &headers;
+            Vec<u8> target(units.size());
+            for (usize i : left) {
+                Vec<u32> parses;
+                for (usize j : todo[i].imports) parses.push_back(u32(j));
+                parses.push_back(u32(todo[i].unit));
+                if (!order.admit(parses)) {
+                    rest.push_back(i);
+                    continue;
+                }
+                target[todo[i].unit] = 1;
+                group.add(u32(i), std::move(parses));
+            }
+            groups.push_back(std::move(group)), parsed.push_back(order.order()), targets.push_back(std::move(target));
         }
-        // What more of the checks parse comes first, as far as imports allow: the processes then part later.
-        Vec<usize> order;
-        for (usize k = 0; k < units.size(); ++k)
-            if (wanted[k]) order.push_back(k);
-        std::ranges::stable_sort(order, [&](usize a, usize b) { return wanted[a] > wanted[b]; });
-        groups.push_back(std::move(group)), parsed.push_back(std::move(order));
     }
     if (groups.empty()) return;
     if (Ftl::Accel::job_pool[0] < 0) Ftl::Accel::open_job_pool(usize(Ftl::jobs()) - 1);
@@ -3924,8 +3939,8 @@ static void check_shared(const Options& opt, const Vec<Unit>& units, Vec<UnitChe
         if (int fd = open("/dev/null", Ftl::Sys::OWrOnly); fd >= 0) dup2(fd, 2), close(fd);
         Ftl::diag_set_no_warnings(true);
         Vec<Unit> with;
-        for (usize k : parsed[g])
-            with.push_back(units[k]), with.back().check_tag = u32(k), with.back().imported = !target[k];
+        for (u32 k : parsed[g])
+            with.push_back(units[k]), with.back().check_tag = k, with.back().imported = !targets[g][k];
         Options together = opt;
         together.summary_only = true, together.deps = false;
         shared_check = &check;
@@ -3999,7 +4014,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
         if (checked.load(key, summary) && (!members || take_summary(k, "ftlc-unit 1\n" + summary))) continue;
         todo.push_back({k, key, std::move(imports)});
     }
-    if (!members && !cache_session && !Ftl::Accel::off() && todo.size() > 1) check_shared(opt, units, todo, checked);
+    if (!members && !cache_session && !Ftl::Accel::off() && todo.size() > 1) check_shared(opt, units, decls, provider, todo, checked);
     if (todo.empty()) return true;
     String dir = Ftl::temp_root() + "/ftlc-link-XXXXXX";
     if (!mkdtemp(dir.data())) Ftl::fatal("cannot create a temporary directory: %s", std::strerror(Ftl::Sys::error()));
