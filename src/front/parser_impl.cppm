@@ -3186,6 +3186,10 @@ class Parser {
         g->data.resize(max<usize>(g->data.size(), ty->size));
     }
     void define_asm_functions();
+    void pass_code_addresses(Func* f, usize code);
+    bool build_asm_code_of();
+    Func* asm_code_of_ = nullptr;  // turns a function's id into its code address, for assembly
+    usize asm_code_blob_ = 0, asm_code_funcs_ = 0;  // its code among the strings, and how many ids that holds
     u32 asm_label(u32 sym, SrcLoc loc) const {
         auto it = lx_.asm_labels.find(u64{sym} << 32 | loc.line);
         return it == lx_.asm_labels.end() || depth() != 0 || in_runtime() ? 0 : it->second;

@@ -1638,6 +1638,7 @@ void Parser::warn_fp_casts() {
 
 bool Parser::build_fn_dispatchers() {
     bool changed = build_callable_manager();
+    changed |= build_asm_code_of();
     auto bare = [&](Type* t) {
         Override c_enums(c_enum_keys_, true);
         String k = sig_key(t);

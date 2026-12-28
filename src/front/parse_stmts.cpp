@@ -948,12 +948,20 @@ Stmt* Parser::asm_blob(
     return b;
 }
 
+// FTLC passes scalars as SysV does, and classes, 128-bit and x87 values its own way.
+static bool sysv_scalar(const Type* p) {
+    return p->kind <= TypeKind::Ptr || (p->kind == TypeKind::Ref && !p->copy_in);
+}
+
+static bool function_pointer(const Type* p) { return p->kind == TypeKind::Ptr && p->base->kind == TypeKind::Func; }
+
 void Parser::define_asm_functions() {
     for (AsmFile& af : asm_files_) resolve_asm_symbols(af);
     UnorderedMap<const Func*, u32> symbol_of;
     for (const auto& [sym, f] : asm_symbol_funcs_)
         if (sym != f->name && asm_funcs_.contains(sym)) symbol_of.emplace(f, sym);
-    for (Func* f : prog_.funcs) {
+    for (usize k = 0, n = prog_.funcs.size(); k < n; ++k) {  // the loop adds functions
+        Func* f = prog_.funcs[k];
         auto it = asm_funcs_.find(f->name);
         if (auto s = symbol_of.find(f); it == asm_funcs_.end() && s != symbol_of.end()) it = asm_funcs_.find(s->second);
         if (it == asm_funcs_.end() || f->lazy || f->runtime) continue;
@@ -964,22 +972,88 @@ void Parser::define_asm_functions() {
                 fatal(f->loc, "multiple definition of '{}' (file-scope asm defines it too)", n);
             if (!c_weak) continue;
         }
-        if (asm_files_[it->second.first].indirect)
-            for (Type* p : f->ty->params)
-                if (p->kind == TypeKind::Ptr && p->base->kind == TypeKind::Func) {
-                    StringView n = interner().name(f->name);
-                    warning(Warn::AsmFnPtr, f->loc,
-                            "'{}' is defined by assembly that calls or jumps indirectly and is "
-                            "given a function pointer: FTLC function pointers are ids, not code addresses",
-                            n);
-                    break;
-                }
+        bool takes_code = asm_files_[it->second.first].indirect && any_of(f->ty->params, function_pointer);
         lx_.strings.emplace_back("\xE9\0\0\0\0", 5);
         usize s = lx_.strings.size() - 1;
         prog_.asm_refs[i64(s)].push_back(
             {asm_files_[it->second.first].host, nullptr, i64(it->second.second), 1, 'j'});
+        if (takes_code && target_is_x64 && !f->ty->variadic && !f->ty->base->is_aggregate()) {
+            pass_code_addresses(f, s);
+            continue;
+        }
+        if (takes_code)
+            warning(Warn::AsmFnPtr, f->loc,
+                    "'{}' is defined by assembly that calls or jumps indirectly and is "
+                    "given a function pointer: FTLC function pointers are ids, not code addresses",
+                    interner().name(f->name));
         f->body = asm_defined_body(f, s);
     }
+}
+
+// Assembly that may jump to a function pointer gets the code address instead of the id: `f` converts its function
+// pointers and calls a naked function that jumps into the assembly.
+void Parser::pass_code_addresses(Func* f, usize code) {
+    if (!asm_code_of_) {
+        asm_code_of_ = internal_func(interner().intern("__ftl_asm_code_of"), long_type, {long_type});
+        lx_.strings.emplace_back();
+        asm_code_blob_ = lx_.strings.size() - 1;
+        asm_code_of_->body = asm_defined_body(asm_code_of_, asm_code_blob_);
+        use(asm_code_of_);
+    }
+    String name = "__ftl_asm." + String(interner().name(f->name));
+    Func* entry = internal_func(interner().intern(name), f->ty->base, f->ty->params);
+    entry->body = asm_defined_body(entry, code);
+    use(entry);
+    f->params.clear();
+    for (Type* p : f->ty->params) f->params.push_back(new_var(0, p));
+    f->locals = f->params;
+    Override in_f(fn_, f);
+    Expr* call = mk(ExprKind::Call, f->ty->base, f->loc);
+    call->fn = entry;
+    for (Var* p : f->params) {
+        Expr* a = var_node(p, p->ty, f->loc);
+        if (function_pointer(p->ty)) {
+            fp_raw_.insert(sig_key(p->ty->base));  // assembly may hand the address back: a call through it goes to it
+            Expr* address = mk(ExprKind::Call, long_type, f->loc);
+            address->fn = asm_code_of_;
+            address->args().push_back(cast(a, long_type));
+            a = cast(address, p->ty);
+        }
+        call->args().push_back(a);
+    }
+    Stmt* s = mk_stmt(f->ty->base->kind == TypeKind::Void ? StmtKind::Expr : StmtKind::Return, f->loc);
+    s->expr = call;
+    f->body = block_of({s}, f->loc);
+}
+
+// Ids are dense, so the conversion is a table of code: entry i is `lea rax, [rip+g]; ret` for the function of id
+// first_func_id + i. An id of a function that assembly cannot call, and any other value, comes back unchanged.
+bool Parser::build_asm_code_of() {
+    if (!asm_code_of_ || asm_code_funcs_ == func_by_id_.size()) return false;
+    asm_code_funcs_ = func_by_id_.size();
+    // lea rax,[rdi-16]; cmp rax,n; jae 1f; lea rcx,[rip+table]; lea rax,[rcx+rax*8]; jmp rax; 1: mov rax,rdi; ret
+    static constexpr char head[] = "\x48\x8D\x47\xF0\x48\x3D\0\0\0\0\x73\x0D\x48\x8D\x0D\x0A\0\0\0"
+                                   "\x48\x8D\x04\xC1\xFF\xE0\x48\x89\xF8\xC3";
+    static_assert(first_func_id == 16 && sizeof head == 30);
+    String blob(head, sizeof head - 1);
+    u32 n = u32(asm_code_funcs_);
+    std::memcpy(&blob[6], &n, 4);
+    Vec<Program::AsmRef>& refs = prog_.asm_refs[i64(asm_code_blob_)];
+    refs.clear();
+    for (Func* g : func_by_id_) {
+        const Type* t = g->ty;
+        bool callable = (!g->cls || g->is_static) && !t->variadic && sysv_scalar(t->base)
+            && std::ranges::all_of(t->params, sysv_scalar) && (g->body || g->lazy || !(g->attrs & FnAttr::Weak));
+        if (!callable) {
+            blob.append("\x48\x89\xF8\xC3\x90\x90\x90\x90", 8);
+            continue;
+        }
+        use(g);
+        refs.push_back({g, nullptr, 0, u32(blob.size() + 3), 'j'});
+        blob.append("\x48\x8D\x05\0\0\0\0\xC3", 8);
+    }
+    lx_.strings[asm_code_blob_] = std::move(blob);
+    return true;
 }
 
 void Parser::resolve_asm_symbols(AsmFile& af) {
@@ -1027,10 +1101,7 @@ void Parser::resolve_asm_symbols(AsmFile& af) {
         if (t.c_fn && t.fn->ty->variadic)
             fatal(where, "assembly: a call of variadic function '{}' (FTLC passes the extra arguments its own way, "
                   "not in SysV's registers)", name);
-        auto scalar = [](const Type* p) {
-            return p->kind <= TypeKind::Ptr || (p->kind == TypeKind::Ref && !p->copy_in);
-        };
-        if (t.c_fn && (!scalar(t.fn->ty->base) || !std::ranges::all_of(t.fn->ty->params, scalar)))
+        if (t.c_fn && (!sysv_scalar(t.fn->ty->base) || !std::ranges::all_of(t.fn->ty->params, sysv_scalar)))
             fatal(where, "assembly: a call of '{}', which takes or returns a class, a structure or a 128-bit or x87 "
                   "value (FTLC passes those its own way, not as SysV does)", name);
         if (t.var && (kind == 't') != t.var->tls)
