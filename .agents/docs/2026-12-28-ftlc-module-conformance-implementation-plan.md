@@ -202,7 +202,7 @@ Cadence: at the start of a milestone, at most a week apart. If it takes more tha
 | M3 | done (L1, U1, U2, stock-take, gates; see below) |
 | M4 | done (U3, U4, U5, U6, C1, gates; see below) |
 | M4b | done (I1, I2; gates; see below) |
-| M5 | not started |
+| M5 | in progress (B1; see below) |
 
 Merging: one PR per milestone, squashed into `main`.
 
@@ -274,3 +274,16 @@ Gates (CI, against upstream): building the compiler in one command 1.044x (S6, t
 
 A rebuild that compiles one or two units still spends most of its time in the link, which compiles the whole program from the unit records, as upstream does.
 
+
+### M5 notes
+
+`mcpp` built by FTLC:
+
+- Starts its subprocesses: assembly that calls or jumps indirectly is now given code addresses for function pointers (x86-64; other targets still warn).
+- Its tests needed three front-end fixes, all present in upstream 0.4.28: braces around braces for a `std::initializer_list` of library classes; `std::to_underlying` for a type that is not an enumeration; a member pointer through `decltype` and a member type.
+
+Speed of building `mcpp` (32 threads, free memory fragmented, other builds on the machine, so single figures move by 30 %):
+
+- The compiler asked for huge pages for all its memory. With fragmented memory each fault may stall in compaction, which mostly fails. It now does without them whenever memory is fragmented. Link of `mcpp` (1620 units), same binary: 43–92 s with 65–140 s of system time, against 25–34 s and 7 s without. Cold build: 47–59 s before, 39–50 s without huge pages.
+- N5 (cold build at most 40 s) is met only in the quietest runs; to be measured again on an idle machine.
+- What remains of the link: parse and semantic analysis of the whole program on one thread (about half), then optimization and code generation. A change in one unit always pays it.
