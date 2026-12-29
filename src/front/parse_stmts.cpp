@@ -1316,19 +1316,8 @@ Expr* Parser::flush_temps_slow(usize mark) {
     Expr* seq = nullptr;
     usize n_calls = exc_calls_.size();
     usize first = fn_exc_from(n_calls);
-    for (usize i = temps_.size(); i-- > mark;) {
-        usize before = exc_calls_.size();
-        seq = comma(seq, temp_destroy(temps_[i]));
-        for (usize k = before; k < exc_calls_.size() && i > mark; ++k) {
-            if (exc_calls_[k].fn != fn_) continue;
-            Expr* rest = nullptr;
-            Override no_check(no_exc_check_, true);
-            for (usize j = i; j-- > mark;) rest = comma(rest, temp_destroy(temps_[j]));
-            if (rest) exc_calls_[k].call->b = comma(rest, exc_calls_[k].call->b);
-        }
-    }
-    exc_calls_.resize(n_calls);
-    if (fn_) fn_->exc_first = 0;
+    // Each temporary's destruction without checks is built once, for the cleanup of every call that needs it: the
+    // lowering shares what is the same expression.
     Vec<Pair<bool, Expr*>> made;
     auto exc_temp = [&](usize i) {
         if (i - mark >= made.size()) made.resize(i - mark + 1);
@@ -1340,6 +1329,20 @@ Expr* Parser::flush_temps_slow(usize mark) {
         }
         return d;
     };
+    for (usize i = temps_.size(); i-- > mark;) {
+        usize before = exc_calls_.size();
+        seq = comma(seq, temp_destroy(temps_[i]));
+        for (usize k = before; k < exc_calls_.size() && i > mark; ++k) {
+            if (exc_calls_[k].fn != fn_) continue;
+            Expr* rest = nullptr;
+            Override no_check(no_exc_check_, true);
+            for (usize j = i; j-- > mark;)
+                rest = comma(rest, temps_[j]->no_dtor == Var::stolen ? temp_destroy(temps_[j]) : exc_temp(j));
+            if (rest) exc_calls_[k].call->b = comma(rest, exc_calls_[k].call->b);
+        }
+    }
+    exc_calls_.resize(n_calls);
+    if (fn_) fn_->exc_first = 0;
     for (usize k = first; k < exc_calls_.size(); ++k) {
         ExcCall r = exc_calls_[k];
         if (r.fn == fn_) {

@@ -305,6 +305,118 @@ void check_line_directives() {
         expect(r.err.contains(at)) << at << "\n" << r.err;
 }
 
+std::string run(std::string_view name, std::string_view source);
+
+// [except.ctor]: an exception destroys what was constructed and not destroyed, in reverse order, wherever it is thrown.
+// Each site that may throw is made to throw in turn; the trace is what Clang prints.
+constexpr std::string_view unwinding = R"(#include <cstdio>
+#include <exception>
+static int fuse = 0;
+static void step() { if (fuse > 0 && --fuse == 0) throw 1; }
+struct T {
+    int n;
+    explicit T(int k) : n(k) { step(); std::printf("+%d ", n); }
+    ~T() { std::printf("-%d ", n); }
+    const T& use() const { step(); return *this; }
+};
+// Its destructor may throw, so the destructor calls of a full expression have cleanups of their own; and it catches
+// inside, so it runs with the pending exception set aside.
+struct D {
+    int n;
+    explicit D(int k) : n(k) { step(); std::printf("+%d ", n); }
+    ~D() noexcept(false) {
+        try { throw 2; } catch (int) {}
+        std::printf("-%d ", n);
+        if (!std::uncaught_exceptions()) step();
+    }
+    int v() const { step(); return n; }
+};
+static void sink(const T&, const T&, const T&) { step(); }
+static int body() {
+    T a(1);
+    sink(T(2).use(), T(3), T(4).use());
+    int r = D(5).v() + D(6).v() + D(7).v();
+    try {
+        T b(8);
+        sink(T(9), b, T(10).use());
+        r += D(11).v();
+    } catch (int) {
+        std::printf("inner ");
+        sink(a, T(12), a);
+    }
+    T c(13);
+    sink(a, T(14).use(), c);
+    return r;
+}
+int main() {
+    for (int n = 1; n < 100; ++n) {
+        fuse = n;
+        try {
+            int r = body();
+            std::printf("= %d", r);
+        } catch (int) {
+            std::printf("caught");
+        }
+        std::printf("\n");
+        if (fuse > 0) break;
+    }
+}
+)";
+constexpr std::string_view unwound = R"(caught
++1 -1 caught
++1 +2 -2 -1 caught
++1 +2 -2 -1 caught
++1 +2 +3 -3 -2 -1 caught
++1 +2 +3 +4 -4 -3 -2 -1 caught
++1 +2 +3 +4 -4 -3 -2 -1 caught
++1 +2 +3 +4 -4 -3 -2 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 -9 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 inner +12 -12 +13 +14 -14 -13 -1 = 18
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 inner +12 -12 +13 +14 -14 -13 -1 = 29
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 +13 -13 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 +13 +14 -14 -13 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 +13 +14 -14 -13 -1 caught
++1 +2 +3 +4 -4 -3 -2 +5 +6 +7 -7 -6 -5 +8 +9 +10 -10 -9 +11 -11 -8 +13 +14 -14 -13 -1 = 29
+)";
+
+// The cleanups of a function's sites share their blocks: with many objects alive at once the code grows with their
+// number, not with its square (400 of each took 5 to 10 MB of code).
+void check_many_objects() {
+    std::string source = "#include <cstdio>\n#include <vector>\n"
+                         "static volatile int gone;\n"
+                         "struct T { int n; explicit T(int k) : n(k) { if (k < 0) throw k; }\n"
+                         "  T(const T& o) : n(o.n) { if (n < 0) throw n; } ~T() { gone = gone + n; }\n"
+                         "  int v() const { if (n < 0) throw n; return n; } };\n";
+    std::string temporaries = "int temporaries() { return 0", locals = "int locals() { int s = 0;\n",
+                list = "int list() { std::vector<T> v{";
+    for (int i = 1; i <= 400; ++i) {
+        const std::string k = std::to_string(i);
+        temporaries += " + T(" + k + ").v()";
+        locals += "T a" + k + "(" + k + "); s += a" + k + ".v();\n";
+        list += "T(" + k + "),";
+    }
+    source += temporaries + "; }\n" + locals + "return s; }\n" + list + "}; return int(v.size()); }\n"
+              "int main() { try { int a = temporaries(), b = locals(), c = list();\n"
+              "  std::printf(\"%d %d %d %d\\n\", a, b, c, int(gone)); } catch (int) { return 1; } }\n";
+    expect(eq(run("many-objects", source), std::string("80200 80200 400 320800\n")));
+    const auto size = fs::file_size(temp_dir() / "many-objects" / "app");
+    expect(size < 1'000'000u) << size << " bytes";
+}
+
 std::string run(std::string_view name, std::string_view source) {
     const fs::path dir = temp_dir() / name;
     fs::create_directories(dir);
@@ -340,6 +452,10 @@ E2E language{"language rules", [] {
         expect(eq(run("directory-range", directory_range), std::string("1 2 3 1 1 x y 1\n")));
     };
     "a #line names the lines after it in its own file"_test = [] { check_line_directives(); };
+    "every throw destroys what is alive, newest first"_test = [] {
+        expect(eq(run("unwinding", unwinding), std::string(unwound)));
+    };
+    "many objects alive at once make linear code"_test = [] { check_many_objects(); };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
     };

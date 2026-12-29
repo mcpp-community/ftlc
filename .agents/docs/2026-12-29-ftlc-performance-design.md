@@ -203,6 +203,19 @@ What this means for M6's acceptance (half of Clang's time):
 - Debug: what a resident front end leaves of the link is about 0.8 s, so about 1.8 s per edit is within reach, against a target of 1.7 s.
 - Either way the server must give the bytes of a clean build. Moving an edited unit to the end of the order, as B3 says, needs output that does not depend on the order, which FTLC does not have today. Keeping the order means parsing again everything after the edited unit.
 
+B3 measured again with `mcpp` 2026.12.29.1. Its link took 20 s and 12.7 GB with FTLC, and a one-unit edit 22 to 36 s. The cost was not in the front end but in code that grew with the square of the number of objects alive: every site that may throw lowered the destruction of everything alive there again. `cli::command_tree`, one expression with about 600 temporaries, lowered to 1.34 million instructions with 920,000 calls; a program with 400 objects alive had 5 to 10 MB of code. Upstream does the same.
+
+- The sites of a function now share the blocks of their cleanups: one block for each step and each block that follows it (`Lowerer::unwind_chain`). The front end keeps one expression for each object, temporaries included, which is what a step is known by. A cleanup that parks the pending exception keeps it in two slots and ends in a shared block that restores it.
+
+Idle, one link of `mcpp` 2026.12.29.1, release profile:
+
+| | wall | CPU | peak memory | optimize + codegen |
+|---|---|---|---|---|
+| before | 20.2 s | 162 s | 12.7 GB | 13.2 s |
+| shared cleanups | 8.7 s | 75 s | 7.3 GB | 3.2 s |
+
+What is left: the front end, 4.3 s on one thread (B3), and code generation, where more than 12 threads add CPU time and no speed on a machine with performance and efficiency cores.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.

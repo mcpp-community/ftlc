@@ -1819,29 +1819,51 @@ class Lowerer {
             if (cleanup_tests_pending_exception(a)) return true;
         return false;
     }
-    void unwind(Expr* cleanup) {
-        bool park = prog_.exc_parked && cleanup_tests_pending_exception(cleanup);
-        Inst* parked = nullptr;
-        Inst* obj_addr = nullptr;
-        Inst* type_addr = nullptr;
-        Inst* obj = nullptr;
-        Inst* type = nullptr;
-        if (park && prog_.exc_obj && prog_.exc_type) {
-            obj_addr = global_addr(prog_.exc_obj->id);
-            type_addr = global_addr(prog_.exc_type->id);
-            obj = load(prog_.exc_obj->ty, obj_addr);
-            type = load(prog_.exc_type->ty, type_addr);
+    // Each site that may throw destroys what is alive there, the newest first. Sites that destroy the same older objects
+    // share the blocks that do it: a block for each step and each block that follows the step. Without this the code
+    // grows with the square of the number of objects alive, as in a long chain of calls on temporaries. The front end
+    // keeps one expression for each object, which is what the step is known by.
+    UnorderedMap<const Expr*, Vec<Pair<Block*, Block*>>> unwind_steps_;
+    Block* unwind_chain(Expr* cleanup, Block* next) {
+        Vec<Expr*> steps, open{cleanup};  // the steps of the sequence, in the order they run
+        while (!open.empty()) {
+            Expr* e = take_back(open);
+            if (e->kind == ExprKind::Comma) open.push_back(e->b), open.push_back(e->a);
+            else if (e->kind != ExprKind::Int) steps.push_back(e);
         }
-        if (park) {
-            store(Types::int_type, exc_flag_addr(), iconst(0, Ty::I32));
-            parked = global_addr(prog_.exc_parked->id);
-            store(
-                Types::int_type, parked, emit(Op::Add, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)})
-            );
+        Block* saved = cur_;
+        for (usize k = steps.size(); k-- > 0;) {
+            Vec<Pair<Block*, Block*>>& made = unwind_steps_[steps[k]];
+            auto it = std::ranges::find(made, next, &Pair<Block*, Block*>::first);
+            if (it != made.end()) next = it->second;
+            else {
+                Block* b = new_block();
+                made.push_back({next, b});
+                set_block(b);
+                value(steps[k]);
+                br(next);
+                next = b;
+            }
         }
-        value(cleanup);
-        if (!park) return;
-        store(Types::int_type, parked, emit(Op::Sub, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)}));
+        set_block(saved);
+        return next;
+    }
+    // A cleanup whose destructors would see the pending exception parks it: the site keeps what it was in two slots of
+    // the function and clears it, and a block shared by the sites going on to the same landing restores it after the
+    // steps. A cleanup makes no checks of its own, so one pair of slots does.
+    UnorderedMap<Block*, Block*> unparks_;
+    Inst *parked_obj_ = nullptr, *parked_type_ = nullptr;
+    void count_parked(Op op) {
+        Inst* parked = global_addr(prog_.exc_parked->id);
+        store(Types::int_type, parked, emit(op, Ty::I32, {load(Types::int_type, parked), iconst(1, Ty::I32)}));
+    }
+    Block* unpark(Block* after) {
+        Block*& made = unparks_[after];
+        if (made) return made;
+        Block* saved = cur_;
+        Block* b = made = new_block();
+        set_block(b);
+        count_parked(Op::Sub);
         if (prog_.uncaught) {
             Block* second = new_block();
             Block* cont = new_block();
@@ -1851,11 +1873,29 @@ class Lowerer {
             br(cont);
             set_block(cont);
         }
-        if (obj) {
-            store(prog_.exc_obj->ty, obj_addr, obj);
-            store(prog_.exc_type->ty, type_addr, type);
+        if (parked_obj_) {
+            store(prog_.exc_obj->ty, global_addr(prog_.exc_obj->id), load(prog_.exc_obj->ty, parked_obj_));
+            store(prog_.exc_type->ty, global_addr(prog_.exc_type->id), load(prog_.exc_type->ty, parked_type_));
         }
         store(Types::int_type, exc_flag_addr(), iconst(1, Ty::I32));
+        br(after);
+        set_block(saved);
+        return b;
+    }
+    // Ends the block by destroying what the cleanup names and going on to the landing block.
+    void unwind_out(Expr* cleanup) {
+        if (cleanup->kind == ExprKind::Int) return br(landing());
+        if (!prog_.exc_parked || !cleanup_tests_pending_exception(cleanup)) return br(unwind_chain(cleanup, landing()));
+        if (prog_.exc_obj && prog_.exc_type && !parked_obj_)
+            parked_obj_ = new_alloca(8, 8), parked_type_ = new_alloca(8, 8);
+        Block* head = unwind_chain(cleanup, unpark(landing()));
+        if (parked_obj_) {
+            store(prog_.exc_obj->ty, parked_obj_, load(prog_.exc_obj->ty, global_addr(prog_.exc_obj->id)));
+            store(prog_.exc_type->ty, parked_type_, load(prog_.exc_type->ty, global_addr(prog_.exc_type->id)));
+        }
+        store(Types::int_type, exc_flag_addr(), iconst(0, Ty::I32));
+        count_parked(Op::Add);
+        br(head);
     }
     void exc_check(Expr* cleanup, bool always = false) {
         Block* l = new_block();
@@ -1867,9 +1907,8 @@ class Lowerer {
             cond_br(emit(Op::Ne, Ty::I32, {flag, iconst(0, Ty::I32)}), l, cont);
         }
         set_block(l);
-        bool terminate = landings_.empty() && src_->strict_noexcept && prog_.uncaught;
-        if (cleanup->kind != ExprKind::Int && !terminate) unwind(cleanup);
-        br(landing());
+        if (landings_.empty() && src_->strict_noexcept && prog_.uncaught) br(landing());
+        else unwind_out(cleanup);
         set_block(cont);
     }
     void try_stmt(Stmt* s) {
@@ -1896,8 +1935,8 @@ class Lowerer {
             br(after);
             set_block(next);
         }
-        if (Expr* cleanup = s->try_cleanup(); cleanup && cleanup->kind != ExprKind::Int) unwind(cleanup);
-        br(landing());
+        if (Expr* cleanup = s->try_cleanup()) unwind_out(cleanup);
+        else br(landing());
         set_block(after);
     }
 

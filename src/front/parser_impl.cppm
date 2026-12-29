@@ -3646,6 +3646,30 @@ class Parser : TokenCursor, ParseState, SoftState {
         exc_dtor_memo_[o.v] = {fn_, d};
         return d;
     }
+    // As exc_destroy_of, for a temporary: its expression is kept while the entry is what it was, so that the lowering
+    // sees the same step at every site.
+    struct TempDestroy {
+        Func* fn;
+        Type* type;
+        bool sub;
+        Var *vb_cond, *unless;
+        Expr* expr;
+    };
+    UnorderedMap<const Var*, TempDestroy> exc_temp_memo_;
+    Expr* exc_destroy_temp(const LiveObj& o) {
+        const bool keep = !(soft_depth || sfinae_ || in_pattern_ || unevaluated());
+        if (keep)
+            if (auto it = exc_temp_memo_.find(o.v); it != exc_temp_memo_.end() && it->second.fn == fn_ && it->second.type == o.v->ty
+                && it->second.sub == o.sub && it->second.vb_cond == o.vb_cond && it->second.unless == o.unless)
+                return it->second.expr;
+        Expr* obj = un(ExprKind::Deref, o.v->ty->base, var_ref(o.v, o.v->loc));
+        Expr* d = obj->ty->is_class() ? destroy(obj, false) : destroy_any(obj);
+        if (o.sub || o.vb_cond) d = as_subobject(obj->ty, d);
+        if (Var* c = o.vb_cond ? o.vb_cond : o.unless)
+            d = when(bin(ExprKind::Eq, int_type, var_ref(c, o.v->loc), int_lit(0, int_type)), d, o.v->loc);
+        if (keep) exc_temp_memo_[o.v] = {fn_, o.v->ty, o.sub, o.vb_cond, o.unless, d};
+        return d;
+    }
     Vec<Var*> temps_;
     Var* last_il_array_ = nullptr;
     Vec<Pair<Var*, Var*>> il_nested_;
