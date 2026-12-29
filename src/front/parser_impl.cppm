@@ -6030,9 +6030,11 @@ class Parser : TokenCursor, ParseState, SoftState {
     void record_name(u32 sym, const Entry& e) {
         ModuleNames* m = module_record();
         if (!m || imported_names_.contains(name_key(sym, e))) return;
-        // A function is exported or not by itself; other names, those of using-declarations too, by the name.
-        bool named = !declares_function(e) && exported_here_.contains(u64(e.ns) << 32 | sym);
-        m->names.push_back({sym, e, named || exported_.contains(e.p)});
+        // A function is exported or not by itself; other names, those of aliases and using-declarations too, by the
+        // name, whatever it stands for.
+        bool exported = declares_function(e) ? exported_.contains(e.p)
+                                             : exported_here_.contains(u64(e.ns) << 32 | sym);
+        m->names.push_back({sym, e, exported});
     }
     void import_module(const String& name);
     void import_name(const ModuleName& n);

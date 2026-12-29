@@ -1877,6 +1877,11 @@ Type* Parser::enum_spec(StructDef* owner) {
         enum_key_used_.insert(key);
         EnumDef& d = enums_[t];
         d.key = std::move(key), d.ns = owner ? owner->ns : cur_ns_, d.lib = in_runtime(), ++enum_count_;
+        // [module.unit]: an enumeration of a module's purview is attached to it, as a class is (tu_tag).
+        if (!owner && depth() == 0 && class_body_depth_ == 0 && !in_runtime()) {
+            if (u32 m = module_owner()) attached_.emplace(t, m);
+            if (exporting()) exported_.insert(t);
+        }
         for (Type* c : {cur_class_, body_class_})
             if (owner && !d.cls && c && c->is_struct() && c->sd == owner) d.cls = c;
         return t;
@@ -1942,6 +1947,8 @@ Type* Parser::enum_spec(StructDef* owner) {
         if (same_as_prev) enum_ty = prior;
         else if (prior && prior->is_enum && (!is(Tok::LBrace) || !enum_scope(prior))) {
             enum_ty = prior;
+            if (!owner && depth() == 0 && class_body_depth_ == 0 && (is(Tok::LBrace) || is(Tok::Semi)))
+                check_export_redeclaration(prior, name, name_at);
             if (const EnumDef* pd = enum_def(prior); pd && pd->fixed && (fixed || scoped || is(Tok::LBrace))
                 && !in_runtime() && !is_dependent(underlying) && !is_dependent(prior)) {
                 const Type* u = Types::unqual(underlying);
