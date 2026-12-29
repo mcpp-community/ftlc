@@ -846,6 +846,12 @@ int select(int n, fd_set* r, fd_set* w, fd_set* e, struct timeval* tv) {
   tv->tv_sec = ts[0], tv->tv_usec = ts[1] / 1000;
   return (int)__ftl_sysret(k);
 }
+int pselect(int n, fd_set* r, fd_set* w, fd_set* e, const struct timespec* timeout, const sigset_t* sigmask) {
+  struct timespec ts;
+  if (timeout) ts = *timeout;
+  const void* mask[2] = {sigmask, (const void*)8};  // the system call takes the mask and its size together
+  return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_pselect6, n, (long)r, (long)w, (long)e, timeout ? (long)&ts : 0L, (long)mask));
+}
 int pidfd_open(int pid, unsigned flags) { return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_pidfd_open, pid, flags)); }
 int prlimit(int pid, int resource, const struct rlimit* limit, struct rlimit* old) {
   return (int)__ftl_sysret(__builtin_syscall(__FTL_NR_prlimit64, pid, resource, (long)limit, (long)old));
