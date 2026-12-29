@@ -14,3 +14,18 @@ ftlc-self-compile
 aligned.cpp
 classes.cpp
 exceptions.cpp
+
+# The cleanups of the sites that may throw share their blocks (src/ir/lower.cpp), so programs with cleanups are smaller.
+algorithms_catch.cpp
+algorithms.cpp
+args.cpp
+files.cpp
+fmt_all.cpp
+format.cpp
+modern.cpp
+options.cpp
+options_threads.cpp
+regex_exc.cpp
+registry.cpp
+registry_threads.cpp
+strings.cpp

@@ -24,10 +24,18 @@ struct ModuleState {
     i64 unbraced_export = -1;         // the namespace of the `export` without braces being read
     bool global_linkage = false;      // inside a linkage specification, which attaches to the global module
     UnorderedSet<String> importable;  // the importable modules of the units so far
+    // The namespaces an exported using-declaration brought a class into. Every unit sees the class under that name; the
+    // class keeps its own visibility, so one a global module fragment declared stays hidden under its global name.
+    UnorderedMap<const void*, Vec<u32>> reexported;
 
     // Whether what is declared now belongs to the named module: a different entity from others of its name.
     bool attached() const { return !name.empty() && !global_linkage; }
     void end_unit() { exports = false, name.clear(), unit.clear(); }
+    bool reexports(const void* p, u32 ns) const {
+        if (reexported.empty()) return false;
+        auto it = reexported.find(p);
+        return it != reexported.end() && any_of(it->second, [&](u32 k) { return k == ns; });
+    }
 };
 
 }  // namespace Ftl

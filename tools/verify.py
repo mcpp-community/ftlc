@@ -107,7 +107,8 @@ def behaves_alike(name, ref, cand, cases, work):
                 return False
         return True
     # Some programs print argv[0], so both sides get the same one.
-    runs = [subprocess.run(["program"], executable=str(exe), cwd=work, env=ENV, capture_output=True, timeout=120)
+    runs = [subprocess.run(["program"], executable=str(exe), cwd=work, env=ENV, capture_output=True, timeout=120,
+                           stdin=subprocess.DEVNULL)
             for exe in (ref, cand)]
     return (runs[0].returncode, runs[0].stdout) == (runs[1].returncode, runs[1].stdout)
 

@@ -2806,6 +2806,8 @@ Expr* Parser::finish_member_call(Expr* e, u32 name, Vec<Expr*> args, const Membe
 }
 
 bool Parser::rt_plain(const Entry* e) {
+    // Callers pass whatever std declares under the name: nothrow and ignore are objects there.
+    if (e->kind != EntryKind::Template) return false;
     for (Func* f = static_cast<TemplateDef*>(e->p)->plain; f; f = f->next_overload)
         if (f->runtime) return true;
     return false;

@@ -611,7 +611,8 @@ const Entry* Parser::lookup_in(u32 ns, u32 sym, bool via_using, NsSeen* seen) co
     const Entry* unnamed = nullptr;
     for (usize i = st.size(); i-- > 0;) {
         if (st[i].depth != 0 || type_lookup_hides(st[i])) continue;
-        if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)) [[unlikely]]
+        if (view_filter_ && st[i].kind == EntryKind::Type && !st[i].rt && view_hides(st[i].p)
+            && !module_state_.reexports(st[i].p, st[i].ns)) [[unlikely]]
             continue;
         if (st[i].member
             && (st[i].kind != EntryKind::Type || !static_cast<Type*>(st[i].p)->is_struct()
@@ -693,7 +694,8 @@ const Entry* Parser::lookup_ns(const Vec<Entry>& st, u32 sym, bool* local, const
             if (x.depth < floor_) continue;
             return &x;
         }
-        if (view_filter_ && x.kind == EntryKind::Type && !x.rt && view_hides(x.p)) [[unlikely]]
+        if (view_filter_ && x.kind == EntryKind::Type && !x.rt && view_hides(x.p)
+            && !module_state_.reexports(x.p, x.ns)) [[unlikely]]
             continue;
         if (&x == skip) continue;
         int r = x.rt && !ns_effective(x.ns) ? lib_rank(sym) : ns_rank(x.ns);
@@ -955,7 +957,8 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         && stack.back().kind != EntryKind::Func && !shadows_runtime && kind != EntryKind::Namespace
         && (cxx() || stack.back().kind != EntryKind::Namespace)
         && (depth() > 0 || stack.back().ns == cur_ns_)
-        && !(view_filter_ && stack.back().kind == EntryKind::Type && !stack.back().rt && view_hides(stack.back().p))
+        && !(view_filter_ && stack.back().kind == EntryKind::Type && !stack.back().rt && view_hides(stack.back().p)
+             && !module_state_.reexports(stack.back().p, stack.back().ns))
         && !(
             (kind == EntryKind::Type || kind == EntryKind::Template || kind == EntryKind::EnumConst)
             && stack.back().kind == kind
@@ -995,8 +998,10 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
         fatal(loc, "redefinition of '{}'", interner().name(sym));
     if (member_shadow) member_shadows_.push_back({sym, p});
     if (view_filter_ && kind == EntryKind::Type && depth() == 0 && class_body_depth_ == 0 && !in_runtime() && cxx()
-        && static_cast<Type*>(p)->is_class())
-        tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
+        && static_cast<Type*>(p)->is_class()) {
+        if (bringing_ && module_state_.exports) module_state_.reexported[p].push_back(cur_ns_);
+        else tu_view_decls_[p].push_back({view_unit(), read_of_line(loc.line ? loc.line : peek().loc().line)});
+    }
     if (exporting() && depth() == 0 && class_body_depth_ == 0)
         exported_here_.insert(u64(cur_ns_) << 32 | sym);
     if (kind == EntryKind::Var) note_fragment_decl(p, loc);
