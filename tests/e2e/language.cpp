@@ -307,6 +307,28 @@ void check_line_directives() {
 
 std::string run(std::string_view name, std::string_view source);
 
+// [namespace.udir]: a function template found through a using-directive is the only declaration of its name, though
+// std has an object or an alias of that name (`mtest` has `nothrow`).
+constexpr std::string_view names_of_std = R"(#include <cstdio>
+#include <memory>
+#include <new>
+#include <string>
+#include <tuple>
+#include <utility>
+#define EACH(X) X(nothrow) X(ignore) X(piecewise_construct) X(allocator_arg) X(string) X(wstring)
+namespace n {
+#define DECLARE(name) template <class F> int name(F&& body) { return body(); }
+EACH(DECLARE)
+}
+using namespace n;
+int main() {
+    int k = 0;
+#define CALL(name) std::printf("%d ", name([&] { return ++k; }));
+    EACH(CALL)
+    std::printf("\n");
+}
+)";
+
 // [except.ctor]: an exception destroys what was constructed and not destroyed, in reverse order, wherever it is thrown.
 // Each site that may throw is made to throw in turn; the trace is what Clang prints.
 constexpr std::string_view unwinding = R"(#include <cstdio>
@@ -452,6 +474,9 @@ E2E language{"language rules", [] {
         expect(eq(run("directory-range", directory_range), std::string("1 2 3 1 1 x y 1\n")));
     };
     "a #line names the lines after it in its own file"_test = [] { check_line_directives(); };
+    "a name that std declares too, through a using-directive"_test = [] {
+        expect(eq(run("names-of-std", names_of_std), std::string("1 2 3 4 5 6 \n")));
+    };
     "every throw destroys what is alive, newest first"_test = [] {
         expect(eq(run("unwinding", unwinding), std::string(unwound)));
     };
