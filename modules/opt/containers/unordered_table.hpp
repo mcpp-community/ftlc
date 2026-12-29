@@ -38,21 +38,138 @@ inline unsigned long long __ftl_zero_bytes(unsigned long long x) {
   return (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
 }
 inline constexpr unsigned long long __ftl_slot_bits = 0x0080808080808080ULL;
+inline constexpr unsigned long long __ftl_code_mul = 0x9e3779b97f4a7c15ULL;
+inline unsigned char __ftl_utag(unsigned long long c) { return (unsigned char)(0x80 | (c >> 32 & 0x7f)); }
+
+// What follows is shared by the tables, so that a program holds a few copies of it and not one for every kind of table.
+// It reads a node by offset: the link forward, the link back and the code come first, whatever the node holds.
+inline void* __ftl_unext(const void* p) {
+  void* v;
+  __builtin_memcpy(&v, p, 8);
+  return v;
+}
+inline unsigned long long __ftl_uword(const void* p, long at) {
+  unsigned long long v;
+  __builtin_memcpy(&v, (const char*)p + at, 8);
+  return v;
+}
+
+// `at` is the home chunk and `mask` the number of chunks less one.
+__attribute__((noinline)) inline void __ftl_index_add(__ftl_uchunk* b, unsigned long long mask, unsigned long long at,
+                                                      unsigned char t, void* p) {
+  for (unsigned long long step = 1;; at = (at + step++) & mask) {
+    __ftl_uchunk& k = b[at];
+    unsigned char* tag = (unsigned char*)&k.tags;
+    if (unsigned long long m = __ftl_zero_bytes(k.tags) & __ftl_slot_bits) {
+      int i = __builtin_ctzll(m) >> 3;
+      tag[i] = t;
+      k.slot[i] = p;
+      return;
+    }
+    if (tag[7] != 255) tag[7]++;
+  }
+}
+__attribute__((noinline)) inline void __ftl_index_remove(__ftl_uchunk* b, unsigned long long mask, unsigned long long at,
+                                                         const void* p) {
+  for (unsigned long long step = 1;; at = (at + step++) & mask) {
+    __ftl_uchunk& k = b[at];
+    unsigned char* tag = (unsigned char*)&k.tags;
+    for (int i = 0; i < 7; ++i)
+      if (k.slot[i] == p && tag[i]) {
+        tag[i] = 0;
+        return;
+      }
+    if (tag[7] != 255) tag[7]--;
+  }
+}
+__attribute__((noinline)) inline void __ftl_index_replace(__ftl_uchunk* b, unsigned long long mask, unsigned long long at,
+                                                          const void* old, void* now) {
+  for (unsigned long long step = 1;; at = (at + step++) & mask) {
+    __ftl_uchunk& k = b[at];
+    const unsigned char* tag = (const unsigned char*)&k.tags;
+    for (int i = 0; i < 7; ++i)
+      if (k.slot[i] == old && tag[i]) {
+        k.slot[i] = now;
+        return;
+      }
+  }
+}
+// The code of a node: the one it keeps, or that of an integer or pointer key at offset `off`.
+struct __ftl_code_kept {
+  unsigned long long operator()(const void* p) const { return __ftl_uword(p, 16); }
+};
+template <class I, long off> struct __ftl_code_of_key {
+  unsigned long long operator()(const void* p) const {
+    I k;
+    __builtin_memcpy(&k, (const char*)p + off, sizeof(I));
+    return (unsigned long)k * __ftl_code_mul;
+  }
+};
+// Fills an empty index from the list. The home chunk of each element is fetched a few elements ahead of its turn, so
+// that the misses of a large table overlap. An element with the low bit of its back link set is not held.
+[[gnu::noinline]] template <class C>
+void __ftl_index_fill(__ftl_uchunk* b, unsigned long long mask, int sh, void* head, C code) {
+  constexpr unsigned ahead = 16;
+  void* pending[ahead];
+  unsigned long long codes[ahead];
+  unsigned long at = 0;
+  for (void* p = head; p; p = __ftl_unext(p)) {
+    if (__ftl_uword(p, 8) & 1) continue;
+    unsigned long long c = code(p);
+    __builtin_prefetch(b + (c >> (sh + 2)), 1);
+    if (at >= ahead) {
+      unsigned long long d = codes[at % ahead];
+      __ftl_index_add(b, mask, d >> (sh + 2), __ftl_utag(d), pending[at % ahead]);
+    }
+    pending[at % ahead] = p;
+    codes[at % ahead] = c;
+    ++at;
+  }
+  for (unsigned long i = at > ahead ? at - ahead : 0; i < at; ++i) {
+    unsigned long long d = codes[i % ahead];
+    __ftl_index_add(b, mask, d >> (sh + 2), __ftl_utag(d), pending[i % ahead]);
+  }
+}
+// The node of code c whose key, at offset `off`, equals k. `coded` nodes keep their codes, which are compared first.
+template <class K, bool coded, long off>
+void* __ftl_table_find(const __ftl_uchunk* b, unsigned long nb, int sh, void* head, unsigned long long c, const K& k) {
+  auto is = [&](const void* p) {
+    if constexpr (coded) return __ftl_uword(p, 16) == c && *(const K*)((const char*)p + off) == k;
+    else return *(const K*)((const char*)p + off) == k;
+  };
+  if (nb == 2) {
+    for (void* p = head; p; p = __ftl_unext(p))
+      if (is(p)) return p;
+    return nullptr;
+  }
+  unsigned long long want = 0x0101010101010101ULL * __ftl_utag(c);
+  unsigned long long mask = (nb >> 2) - 1, at = c >> (sh + 2);
+  for (unsigned long long step = 1; step <= mask + 1; at = (at + step++) & mask) {
+    const __ftl_uchunk& n = b[at];
+    for (unsigned long long m = __ftl_zero_bytes(n.tags ^ want) & __ftl_slot_bits; m; m &= m - 1) {
+      void* p = n.slot[__builtin_ctzll(m) >> 3];
+      if (is(p)) return p;
+    }
+    if (!(n.tags >> 56)) break;
+  }
+  return nullptr;
+}
 
 template <class K, class H> constexpr bool __ftl_hcache =
     !(is_same_v<H, hash<K>> && (is_integral_v<K> || is_enum_v<K> || is_pointer_v<K>));
+// The shared routines read next, back and code by offset: they stay first.
 template <class K, class V, bool C>
 struct __ftl_cnode {
-  pair<K, V> kv;
   __ftl_cnode* next;
   unsigned long long back;  // the node before; bit 0 says its key is equal, so that the index does not hold this one
   unsigned long long code;
+  pair<K, V> kv;
 };
 template <class K, class V>
 struct __ftl_cnode<K, V, false> {
-  pair<K, V> kv;
   __ftl_cnode* next;
   unsigned long long back;
+  pair<K, V> kv;
 };
 // Adds a key that is not there. Out of line, so that finding one that is stays small enough to be inlined into the
 // caller's loop; a free function, because the library's member functions do not keep a noinline.
@@ -85,7 +202,15 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   Node* head = nullptr;
   Node* tail = nullptr;
   static constexpr long tiny = 4;
-  unsigned long long code(const K& k) const { return __h(k) * 0x9e3779b97f4a7c15ULL; }
+  unsigned long long code(const K& k) const { return __h(k) * __ftl_code_mul; }
+  // Where a node holds its key, and whether a node's code can be had without this table's hash.
+  static constexpr long __key_at =
+      ((cache ? 24 : 16) + alignof(pair<K, V>) - 1) / alignof(pair<K, V>) * alignof(pair<K, V>);
+  static constexpr bool __shared_code = cache || requires { requires is_same_v<typename H::__ftl_primary, K>; };
+  static auto __code_reader() {
+    if constexpr (cache) return __ftl_code_kept{};
+    else return __ftl_code_of_key<conditional_t<is_pointer_v<K>, unsigned long, K>, __key_at>{};
+  }
   unsigned long long codeOf(const Node* p) const {
     if constexpr (cache) return p->code;
     else return code(p->kv.first);
@@ -99,7 +224,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   static Node* __prev(const Node* p) { return (Node*)(M ? p->back & ~1ULL : p->back); }
   static bool __follows(const Node* p) { return M && (p->back & 1); }
   static void __set_prev(Node* p, Node* q) { p->back = (unsigned long long)q | (M ? p->back & 1 : 0); }
-  static unsigned char __tag(unsigned long long c) { return (unsigned char)(0x80 | (c >> 32 & 0x7f)); }
+  static unsigned char __tag(unsigned long long c) { return __ftl_utag(c); }
 
   // The first of a group of equal keys, of code c, that `is` accepts.
   template <class P> Node* __scan(unsigned long long c, P is) const {
@@ -121,14 +246,18 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     return nullptr;
   }
   Node* findCode(const K& k, unsigned long long c) const {
-    return __scan(c, [&](const Node* p) {
-      if constexpr (cache) return p->code == c && __eq(p->kv.first, k);
-      else return __eq(p->kv.first, k);
-    });
+    if constexpr (__plain_eq) {
+      return (Node*)__ftl_table_find<K, cache, __key_at>(b, nb, sh, head, c, k);
+    } else {
+      return __scan(c, [&](const Node* p) {
+        if constexpr (cache) return p->code == c && __eq(p->kv.first, k);
+        else return __eq(p->kv.first, k);
+      });
+    }
   }
   Node* find(const K& k) const { return findCode(k, code(k)); }
   template <class Q> Node* findT(const Q& q) const {
-    unsigned long long c = __h(q) * 0x9e3779b97f4a7c15ULL;
+    unsigned long long c = __h(q) * __ftl_code_mul;
     return __scan(c, [&](const Node* p) {
       if constexpr (cache) return p->code == c && __e(p->kv.first, q);
       else return __e(p->kv.first, q);
@@ -136,9 +265,9 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   }
   Node* findChars(const char* p, long len) const {
 #ifdef __FTL_STRICT_STD
-    unsigned long long c = __ftl_hash_bytes(p, len) * 0x9e3779b97f4a7c15ULL;
+    unsigned long long c = __ftl_hash_bytes(p, len) * __ftl_code_mul;
 #else
-    unsigned long long c = __ftl_hash_str(p, len) * 0x9e3779b97f4a7c15ULL;
+    unsigned long long c = __ftl_hash_str(p, len) * __ftl_code_mul;
 #endif
     return __scan(c, [&](const Node* q) {
       return q->code == c && __ftl_str_eq_raw((__ftl_string*)(void*)&q->kv.first, p, len);
@@ -167,62 +296,19 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   }
 
   // The index. p is the first of its group, and c its code.
-  void __index_add(Node* p, unsigned long long c) {
-    unsigned long long mask = (nb >> 2) - 1, at = c >> (sh + 2);
-    for (unsigned long long step = 1;; at = (at + step++) & mask) {
-      __ftl_uchunk& k = b[at];
-      unsigned char* tag = (unsigned char*)&k.tags;
-      if (unsigned long long m = __ftl_zero_bytes(k.tags) & __ftl_slot_bits) {
-        int i = __builtin_ctzll(m) >> 3;
-        tag[i] = __tag(c);
-        k.slot[i] = p;
-        return;
-      }
-      if (tag[7] != 255) tag[7]++;
-    }
-  }
-  void __index_remove(Node* p, unsigned long long c) {
-    unsigned long long mask = (nb >> 2) - 1, at = c >> (sh + 2);
-    for (unsigned long long step = 1;; at = (at + step++) & mask) {
-      __ftl_uchunk& k = b[at];
-      unsigned char* tag = (unsigned char*)&k.tags;
-      for (int i = 0; i < 7; ++i)
-        if (k.slot[i] == p && tag[i]) {
-          tag[i] = 0;
-          return;
-        }
-      if (tag[7] != 255) tag[7]--;
-    }
-  }
+  void __index_add(Node* p, unsigned long long c) { __ftl_index_add(b, (nb >> 2) - 1, c >> (sh + 2), __tag(c), p); }
+  void __index_remove(Node* p, unsigned long long c) { __ftl_index_remove(b, (nb >> 2) - 1, c >> (sh + 2), p); }
   void __index_replace(Node* old, Node* now, unsigned long long c) {
-    unsigned long long mask = (nb >> 2) - 1, at = c >> (sh + 2);
-    for (unsigned long long step = 1;; at = (at + step++) & mask) {
-      __ftl_uchunk& k = b[at];
-      const unsigned char* tag = (const unsigned char*)&k.tags;
-      for (int i = 0; i < 7; ++i)
-        if (k.slot[i] == old && tag[i]) {
-          k.slot[i] = now;
-          return;
-        }
-    }
+    __ftl_index_replace(b, (nb >> 2) - 1, c >> (sh + 2), old, now);
   }
-  // Fills an empty index from the list. The home chunk of each element is fetched a few elements ahead of its turn, so
-  // that the misses of a large table overlap.
+  // Fills an empty index from the list.
   void __index_all() {
-    constexpr unsigned ahead = 16;
-    Node* pending[ahead];
-    unsigned long long codes[ahead];
-    unsigned long at = 0;
-    for (Node* p = head; p; p = p->next) {
-      if (__follows(p)) continue;
-      unsigned long long c = codeOf(p);
-      __builtin_prefetch(b + (c >> (sh + 2)), 1);
-      if (at >= ahead) __index_add(pending[at % ahead], codes[at % ahead]);
-      pending[at % ahead] = p;
-      codes[at % ahead] = c;
-      ++at;
+    if constexpr (__shared_code) {
+      __ftl_index_fill(b, (nb >> 2) - 1, sh, (void*)head, __code_reader());
+    } else {
+      for (Node* p = head; p; p = p->next)
+        if (!__follows(p)) __index_add(p, codeOf(p));
     }
-    for (unsigned long i = at > ahead ? at - ahead : 0; i < at; ++i) __index_add(pending[i % ahead], codes[i % ahead]);
   }
 
   void reindex(unsigned long cnt) {
