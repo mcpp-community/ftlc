@@ -137,9 +137,36 @@ struct Placed {
     }
 };
 
+// [module.global.frag]: what a global module fragment declares is reachable, not visible. An exported using-declaration
+// makes its own name visible to importers and leaves the global one hidden: `mcpplibs.ninja` brings `::Env` into
+// `ninja` this way, and a test of `mcpp` declares an `Env` of its own.
+void check_fragment_names() {
+    const fs::path dir = temp_dir() / "interface-fragment";
+    fs::create_directories(dir);
+    write(dir / "h.h", "struct Env { int x; };\n");
+    write(dir / "m.cppm", "module;\n#include \"h.h\"\nexport module m;\nexport namespace n { using ::Env; }\n");
+    write(dir / "k.cppm", "export module k;\nimport m;\nexport namespace k { using n::Env; }\n");
+    write(dir / "a.cpp", "import k;\nint from_k() { k::Env e{4}; return e.x; }\n");
+    write(dir / "b.cpp", "import m;\nint from_m() { n::Env e{3}; return e.x; }\n");
+    write(dir / "u.cpp", "using Env = int;\nint from_k();\nint from_m();\n"
+                         "int main() { Env seven = 7; return from_k() + from_m() - seven; }\n");
+    const auto ftlc = [&](std::vector<std::string> arguments) {
+        arguments.insert(arguments.begin(), e2e::program("ftlc"));
+        const auto r = e2e::run({.argv = arguments, .cwd = dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+        expect(fatal(e2e::succeeded(r))) << r.err;
+    };
+    for (const std::string unit : {"m.cppm", "k.cppm", "a.cpp", "b.cpp", "u.cpp"})
+        ftlc({"-std=c++23", "-fmodules", "-x", "c++", "-c", unit, "-o", unit.substr(0, unit.find('.')) + ".o"});
+    ftlc({"m.o", "k.o", "a.o", "b.o", "u.o", "-o", "app"});
+    expect(e2e::succeeded(e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s})));
+}
+
 }  // namespace
 
 E2E interfaces{"compiled interfaces", [] {
+    "a global module fragment's name, brought into a namespace, stays hidden where it was"_test = [] {
+        check_fragment_names();
+    };
     "bodies, comments and the private fragment leave the interface as it was"_test = [] {
         const Tree tree("interface-bodies");
         const std::string first = tree.interface();
