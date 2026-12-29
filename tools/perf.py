@@ -136,13 +136,14 @@ class Bench:
 
     def sample(self, fn):
         times = {n: [] for n, _ in self.bins}
-        memory = {n: 0 for n, _ in self.bins}
+        memory = {n: [] for n, _ in self.bins}
         for i in range(self.runs):
             for name, binary in self.bins[i % 3:] + self.bins[:i % 3]:  # rotated, so that drift hits all
                 start = time.monotonic()
-                memory[name] = max(memory[name], fn(name, binary))
+                memory[name].append(fn(name, binary))
                 times[name].append(time.monotonic() - start)
-        return times, memory
+        # The median: a peak varies by some percent from run to run, and the largest of a set of runs most of all.
+        return times, {n: statistics.median(v) for n, v in memory.items()}
 
     def judge(self, label, fn, limit):
         limit += self.slack
@@ -161,7 +162,7 @@ class Bench:
         if fat:
             verdict = "FAIL memory"
         print(f"{label:28s} ref {low['ref']:7.3f}s  cand/ref min {ratio:.3f} median {median['cand'] / median['ref']:.3f}"
-              f"  A/A {control:.3f}  memory {memory['ref']} -> {memory['cand']} MB  limit {limit:.2f}  {verdict}",
+              f"  A/A {control:.3f}  memory {memory['ref']:.0f} -> {memory['cand']:.0f} MB  limit {limit:.2f}  {verdict}",
               flush=True)
         return verdict
 

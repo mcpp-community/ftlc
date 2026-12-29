@@ -272,7 +272,7 @@ One PR per milestone, squashed into `main`.
 | D1 | What counts as "faster than all"? | Decided: parity is the floor; targets in section 1. |
 | D2 | Large-project edits: resident front end, or per-unit code generation for development builds? | Decided: resident front end; it keeps cross-unit optimization. |
 | D3 | Upstream: port by area with measurements, instead of merging? | Decided: yes. |
-| D4 | May M4 change `mcpp` (whole-program toolchain capability)? | Decided: yes, developed in a local worktree of `mcpp`, reported through mcpp#1169. |
+| D4 | May M4 change `mcpp` (whole-program toolchain capability)? | Decided: yes, developed in a local worktree of `mcpp`, reported through mcpp#1169. `mcpp` answered there (2026.12.29.1): not in the engine; one invocation per target belongs in a rule package, so M4 starts with that. |
 | D5 | Keep per-unit checking at `-c` as the default under `mcpp`? | Decided: yes; `=fast` stays a choice. |
 | D6 | May the output differ from upstream's for run-speed work? | Decided with D1: yes, with run-time gates. |
 | D7 | Should the flat container (R2) become the default behind `std::unordered_map`? | Decided: no; it breaks programs that keep references. R1 already beats Blood in the prototype. |
