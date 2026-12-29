@@ -6,3 +6,8 @@ app.cpp
 containers.cpp
 sorts.cpp
 ftlc-self-compile
+
+# unique_ptr deletes through one function that sees only non-null pointers (src/rt/prelude/memory.hpp).
+aligned.cpp
+classes.cpp
+exceptions.cpp

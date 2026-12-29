@@ -1,4 +1,4 @@
-// Run-time tests of the bundled library's containers: each containers/NAME.cpp checks itself against a model and must
+// Run-time tests of the bundled library's containers and owning pointers: each containers/NAME.cpp checks itself and must
 // print containers/NAME.out, without and with optimization. Clang and GCC print the same with their libraries.
 import std;
 import mcpplibs.mtest;
