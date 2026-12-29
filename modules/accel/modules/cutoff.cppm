@@ -26,7 +26,8 @@ inline bool comment_read(StringView comment) {
 }
 
 // `src` as a compile that reads no position after line `through` sees it: without the comments no warning reads;
-// the lines up to `through` keep their columns, the ones after it lose indentation, runs of blanks and empty lines.
+// the lines up to `through` keep their columns, the ones after it lose indentation, runs of blanks, empty lines
+// and the number of a #line. The name a #line gives stays, as __FILE__ reads it.
 inline String position_free(StringView src, u32 through) {
     String text(src);
     Vec<bool> literal(src.size());
@@ -58,6 +59,12 @@ inline String position_free(StringView src, u32 through) {
             // An empty line ends a spliced line, so it stays after `\`.
             if (keep || (!out.empty() && (out.back() != '\n' || spliced()))) out += c;
             ++line;
+        } else if (!keep && c == '#' && (out.empty() || (out.back() == '\n' && !spliced()))
+                   && StringView(text).substr(k).starts_with("#line ")) {
+            usize digits = k + 6;
+            while (digits < text.size() && text[digits] >= '0' && text[digits] <= '9') ++digits;
+            if (digits == k + 6) out += c;
+            else out += "#line", k = digits - 1;
         } else out += c;
     }
     return out;

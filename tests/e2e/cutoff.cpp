@@ -143,6 +143,28 @@ E2E empty_file{"a unit that includes /dev/null", [] {
     expect(tree.link({"main.cpp.o"})) << "nothing changed";
 }};
 
+// A build system that splits a unit gives the second part a #line with the line it starts at.
+E2E split{"a #line after the last position", [] {
+    Tree tree("split");
+    const std::string source = head +
+        "int before() { return __LINE__; }\n#line 100 \"original.cpp\"\nconst char* file() { return __FILE__; }\n"
+        "int main() { std::printf(\"%d %s\\n\", before(), file()); }\n";
+    write(tree.dir / "main.cpp", source);
+    tree.compile("main.cpp");
+    expect(!tree.link({"main.cpp.o"}));
+    const auto first = tree.says();
+
+    write(tree.dir / "main.cpp", replaced(source, "#line 100", "#line 102"));
+    tree.compile("main.cpp");
+    expect(tree.link({"main.cpp.o"})) << "only the number, which nothing reads";
+    expect(eq(tree.says(), first));
+
+    write(tree.dir / "main.cpp", replaced(source, "original.cpp", "another.cpp"));
+    tree.compile("main.cpp");
+    expect(!tree.link({"main.cpp.o"})) << "the name is read";
+    expect(tree.says().contains("another.cpp")) << tree.says();
+}};
+
 // A build system may compile a copy that starts by naming the original.
 E2E renamed{"comments in a unit with #line", [] {
     Tree tree("renamed");
