@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Five kernels: floating point, allocation, a hash map of short strings, sorting and a memory sweep.
 // Usage: five NAME N. Each prints a checksum, the same from every compiler and library.
 #include <algorithm>

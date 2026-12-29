@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Language rules that `mcpp` and its tests rely on. Each program prints what it computed.
 import std;
 import mcpplibs.mtest;

@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // What a module unit's compiled interface holds: what importers can observe of the unit. A change of a function's
 // body, of a comment or of the private module fragment leaves it byte for byte, so a build system need not compile
 // the importers again. A change of a declaration does not, and then the link rejects an object compiled against the

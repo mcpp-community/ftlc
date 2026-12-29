@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """Builds the benchmark programs with every configured compiler, times the builds and the programs, checks that all of
 them print the same, and writes a report.
 

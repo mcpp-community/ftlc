@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 export module u;
 import m;
 export int u_tick() { return tick(); }

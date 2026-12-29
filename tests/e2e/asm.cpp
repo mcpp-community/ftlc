@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // A function pointer handed to assembly that calls or jumps through it, or to the kernel as a signal handler, is a code
 // address there, although FTLC's function pointers are ids everywhere else. A pointer handed back can be called, too.
 import std;

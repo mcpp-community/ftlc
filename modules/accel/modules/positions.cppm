@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The lines of each file that a compile put into the program: __LINE__ and what else reads a position. Lines after the
 // last one can move without changing what is compiled, which a link uses to keep its output (:accel.cutoff).
 

@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The C++ module tests, arranged by the clause of the standard each one checks. A case is a directory
 // cppiso/module/<clause>/<name>/ with:
 //   rule        the rule it states

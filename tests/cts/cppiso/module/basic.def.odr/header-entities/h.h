@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 #pragma once
 #include <cstdio>
 struct P { int x; int sum() const { return x + 1; } };

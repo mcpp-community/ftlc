@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Deferred checks (-fdefer-check) on the native target. Acceleration may change when something is reported, never
 // what is accepted or the program built. The module tests (cts/modules.cpp) check that over every module case; these
 // check what they do not: static libraries, what the link reports, a missing #include, what is checked again, what

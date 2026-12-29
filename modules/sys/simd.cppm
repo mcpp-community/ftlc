@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // ftlc.sys:simd: the SSE2 operations FTLC uses. Clang's intrinsics have internal linkage, so they cannot be exported:
 // each has a function of its name in Ftl.

@@ -1,4 +1,7 @@
 #!/bin/sh
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 # tools/sources.sh [lex]: FTLC's translation units, in the order that keeps a build reproducible. With `lex`, only
 # those of the lexer and the layers below it, which src/tools/mkimage.cpp is built with. Paths are relative to the
 # top directory; run the compiler there.

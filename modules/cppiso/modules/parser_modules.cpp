@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // The module declarations the parser reads: `module`, `import` and `export`.
 module ftlc.front;

@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // A compile-time heavy unit: constexpr tables, recursive templates and variants. Its run is short.
 // Usage: templates run N. Prints a checksum.
 #include <array>

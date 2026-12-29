@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The `#line` marks filed by the file they stand in, so that a presumed position takes a search and not a walk back
 // through every mark before it: a program of many generated units has thousands, and debug information asks for each
 // row of each function.

@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 export module m;
 int helper(int v) { return v * 2; }
 struct Hidden { int k = 5; };

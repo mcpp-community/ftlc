@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """Differential and speed checks for behaviour-preserving changes to FTLC.
 
   verify.py reference OUT            build the frozen baseline compiler into OUT/ftlc

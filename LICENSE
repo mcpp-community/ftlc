@@ -25,6 +25,14 @@ runtime and library that end up in them, carry no notice or other condition
 of this license.
 
 --------------------------------------------------------------------------------
+Code added by mcpp-community
+
+A file whose header names mcpp-community is under the Apache License v2.0
+(LICENSE-APACHE) and not under the license above. One that ends up in compiled
+programs (modules/opt/) adds the LLVM exceptions (docs/apache-2.0.txt), so that
+the runtime exception above also holds for those programs.
+
+--------------------------------------------------------------------------------
 Third-party code in FTLC
 
 FTLC's runtime contains code taken from the projects below, under the licenses

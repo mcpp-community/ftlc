@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // What a rebuild after one change pays, with definitions in the module interface and in implementation units. The
 // build is the one a build system makes: a changed file is compiled, the importers of an interface only if its
 // compiled interface changed, and the program is linked. Set FTLC_BENCH=1 to measure, on a machine nothing else uses.

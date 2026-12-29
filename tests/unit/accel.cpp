@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The parts of build acceleration on their own.
 import std;
 import mcpplibs.mtest;

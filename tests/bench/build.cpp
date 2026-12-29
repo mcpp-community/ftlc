@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // How long a module build takes, checked at once and deferred to the link: units that import one module, which
 // imports std. Set FTLC_BENCH=1 to measure, on a machine nothing else uses.
 import std;

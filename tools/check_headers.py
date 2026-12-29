@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """The global module fragments of the module units include only what a module cannot give.
 
   check_headers.py    list the includes that are not allowed, and fail if there are any

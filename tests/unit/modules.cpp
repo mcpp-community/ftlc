@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Module units as whole files: ftlc.cppiso.modules on its own.
 import std;
 import mcpplibs.mtest;

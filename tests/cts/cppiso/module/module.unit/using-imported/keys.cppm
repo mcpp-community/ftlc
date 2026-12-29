@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 export module keys;
 export namespace lib::cfg {
 inline constexpr int epoch = 4;
