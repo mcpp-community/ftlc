@@ -219,6 +219,78 @@ int main() {
     expect(eq(e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out, std::string("294\n")));
 }
 
+// [class.base.init], [dcl.init.general]: `m({...})` passes the braced list to a constructor of m; only `m{...}`
+// initializes m itself from it.
+constexpr std::string_view braced_members = R"(#include <cstdio>
+#include <initializer_list>
+#include <string>
+#include <vector>
+struct O { int a = 1; int b = 2; };
+struct P {
+    explicit P(const O& o) : n(o.a * 10 + o.b) {}
+    int n;
+};
+struct Q {
+    Q() : n(3) {}
+    Q(const O& o) : n(o.a * 100 + o.b) {}
+    int n;
+};
+struct L {
+    L(std::initializer_list<int> l) : n(int(l.size())) {}
+    int n;
+};
+struct Agg { int x, y; };
+struct Base {
+    Base(const O& o) : v(o.a * 7 + o.b) {}
+    int v;
+};
+struct All : Base {
+    P paren, braces, empty_paren;
+    Q q_paren, q_braces, q_empty_braces;
+    L list;
+    std::vector<int> vec;
+    std::string str;
+    Agg agg_paren, agg_braces;
+    All(int x)
+        : Base({x, 5}), paren({.a = x, .b = 2}), braces{{x, 3}}, q_paren({x, 6}), q_braces{O{x, 7}},
+          empty_paren({}), q_empty_braces{}, list({1, 2, 3}), vec({4, 5}), str({'a', 'b'}), agg_paren({x, 8}), agg_braces{x, 9} {}
+};
+int main() {
+    All a(2);
+    std::printf("%d %d %d %d %d %d %d %d %zu %s %d %d\n", a.v, a.paren.n, a.braces.n, a.q_paren.n, a.q_braces.n,
+                a.empty_paren.n, a.q_empty_braces.n, a.list.n, a.vec.size(), a.str.c_str(), a.agg_paren.y, a.agg_braces.y);
+}
+)";
+
+// A directory_iterator is a range of itself, so the range algorithms take it, and so their iterator forms do.
+constexpr std::string_view directory_range = R"(#include <algorithm>
+#include <cstdio>
+#include <filesystem>
+#include <iterator>
+#include <string>
+#include <vector>
+namespace fs = std::filesystem;
+int main() {
+    fs::create_directories("d2/x");
+    fs::create_directories("d2/y/z");
+    std::error_code ec;
+    const fs::directory_iterator links("d2", ec);
+    auto exists = [](const auto& e) { return fs::exists(e.path()); };
+    bool all = std::ranges::all_of(links, exists);
+    long n = std::ranges::count_if(fs::directory_iterator("d2"), exists);
+    long deep = std::ranges::count_if(fs::recursive_directory_iterator("d2"), exists);
+    bool any = std::ranges::any_of(fs::directory_iterator("d2"), [](const auto& e) { return e.path().filename() == "y"; });
+    fs::directory_iterator top("d2");
+    auto found = std::ranges::find_if(top, [](const auto& e) { return e.path().filename() == "x"; });
+    std::vector<std::string> names;
+    for (const auto& e : fs::directory_iterator("d2")) names.push_back(e.path().filename().string());
+    std::ranges::sort(names);
+    bool iter_pair = std::ranges::all_of(names.begin(), names.end(), [](const auto& s) { return !s.empty(); });
+    std::printf("%d %ld %ld %d %d %s %s %d\n", all, n, deep, any, found != fs::directory_iterator(), names[0].c_str(),
+                names[1].c_str(), iter_pair);
+}
+)";
+
 // A #line names the lines after it in its own file only, before and after an include that has its own.
 void check_line_directives() {
     const fs::path dir = temp_dir() / "line-directives";
@@ -261,6 +333,12 @@ E2E language{"language rules", [] {
         expect(eq(run("repeated-copies", repeated_copies), round + round));
     };
     "#embed in a dependency scan and in a build"_test = [] { check_embed(); };
+    "a braced list in the parentheses of a mem-initializer"_test = [] {
+        expect(eq(run("braced-members", braced_members), std::string("19 22 23 206 207 12 3 3 2 ab 8 9\n")));
+    };
+    "range algorithms over a directory_iterator"_test = [] {
+        expect(eq(run("directory-range", directory_range), std::string("1 2 3 1 1 x y 1\n")));
+    };
     "a #line names the lines after it in its own file"_test = [] { check_line_directives(); };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
