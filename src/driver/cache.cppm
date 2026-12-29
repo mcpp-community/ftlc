@@ -270,7 +270,8 @@ inline bool lookup(const Config& c, const Hash128& m, Result& out) {
     }
     UnorderedMap<String, String> now;
     UnorderedMap<String, String> sigs;
-    for (const Candidate& cand : cs) {
+    for (usize k = 0; k < cs.size(); ++k) {
+        const Candidate& cand = cs[k];
         bool holds = true;
         for (const Track::Entry& e : cand.deps) {
             usize at = e.kind == Track::Read || e.kind == Track::Unit ? e.value.find('@') : String::npos;
@@ -297,7 +298,11 @@ inline bool lookup(const Config& c, const Hash128& m, Result& out) {
             continue;
         }
         touch(rpath);
-        touch(path);
+        // The result used last is dropped last: a change undone, another made and that one undone finds it again.
+        if (k) {
+            std::rotate(cs.begin(), cs.begin() + k, cs.begin() + k + 1);
+            put_atomic(path, encode(cs));
+        } else touch(path);
         out = std::move(r);
         return true;
     }

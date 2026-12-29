@@ -195,6 +195,13 @@ E2E undone{"a change undone finds the output before it", [] {
     tree.compile("main.cpp");
     expect(tree.link({"main.cpp.o"})) << "the one before the last";
     expect(eq(tree.says(), std::string("two\n")));
+    write(tree.dir / "main.cpp", replaced(source, "one", "four"));
+    tree.compile("main.cpp");
+    expect(!tree.link({"main.cpp.o"}));
+    write(tree.dir / "main.cpp", replaced(source, "one", "two"));
+    tree.compile("main.cpp");
+    expect(tree.link({"main.cpp.o"})) << "the one used last is kept longest";
+    expect(eq(tree.says(), std::string("two\n")));
     write(tree.dir / "main.cpp", source);
     tree.compile("main.cpp");
     expect(!tree.link({"main.cpp.o"})) << "older ones are dropped";
