@@ -16,4 +16,5 @@ export import :scan;
 export import :sha256;
 export import :targets;
 export import :track;
+export import :accel.line_marks;
 export import :accel.positions;

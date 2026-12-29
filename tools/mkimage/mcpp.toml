@@ -15,6 +15,7 @@ sources      = [
     "../../src/ftlc.lex.cppm",
     "../../src/targets.cppm",
     "../../modules/sys/*.cppm",
+    "../../modules/accel/modules/line_marks.cppm",
     "../../modules/accel/modules/positions.cppm",
     "../../src/support/*.cppm",
     "../../src/support/*.cpp",

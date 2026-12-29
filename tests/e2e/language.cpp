@@ -216,6 +216,20 @@ int main() {
     expect(eq(e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out, std::string("294\n")));
 }
 
+// A #line names the lines after it in its own file only, before and after an include that has its own.
+void check_line_directives() {
+    const fs::path dir = temp_dir() / "line-directives";
+    fs::create_directories(dir);
+    std::ofstream(dir / "h.h", std::ios::binary) << "int c = undefined_c;\n#line 50 \"inside.h\"\nint b = undefined_b;\n";
+    std::ofstream(dir / "main.c", std::ios::binary)
+        << "#line 100 \"virtual.c\"\n#include \"h.h\"\nint a = undefined_a;\nint main(void) { return a + b + c; }\n";
+    const auto r = e2e::run({.argv = {e2e::program("ftlc"), "main.c", "-o", "app"}, .cwd = dir,
+                             .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+    expect(r.status != 0);
+    for (const char* at : {"h.h:1:9: error", "inside.h:50:9: error", "virtual.c:101:9: error"})
+        expect(r.err.contains(at)) << at << "\n" << r.err;
+}
+
 std::string run(std::string_view name, std::string_view source) {
     const fs::path dir = temp_dir() / name;
     fs::create_directories(dir);
@@ -244,6 +258,7 @@ E2E language{"language rules", [] {
         expect(eq(run("repeated-copies", repeated_copies), round + round));
     };
     "#embed in a dependency scan and in a build"_test = [] { check_embed(); };
+    "a #line names the lines after it in its own file"_test = [] { check_line_directives(); };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
     };

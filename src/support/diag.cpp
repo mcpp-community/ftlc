@@ -323,8 +323,8 @@ String diag_where(SrcLoc loc) {
     return String(file) + ":" + std::to_string(line);
 }
 const char* diag_file() { return input_path; }
-void set_line_map(const Vec<LineMapEntry>* map) { line_map = map; }
-void diag_set_line_marks(const Vec<LineMark>* marks) { line_marks = marks; }
+void set_line_map(const Vec<LineMapEntry>* map) { line_map = map, ++Accel::line_marks_generation; }
+void diag_set_line_marks(const Vec<LineMark>* marks) { line_marks = marks, ++Accel::line_marks_generation; }
 const LineMapEntry* line_map_find(const Vec<LineMapEntry>* map, u32 line) {
     if (!map) return nullptr;
     auto after = [](u32 l, const LineMapEntry& e) { return l < e.first; };

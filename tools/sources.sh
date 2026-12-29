@@ -7,7 +7,7 @@ case ${1-} in
     '') find src modules -name '*.cpp' -o -name '*.cppm' | grep -v '^src/tools/' ;;
     lex)
         find modules/sys src/support src/lex -name '*.cpp' -o -name '*.cppm'
-        printf '%s\n' modules/accel/modules/positions.cppm src/ftlc.base.cppm src/ftlc.lex.cppm src/targets.cppm \
+        printf '%s\n' modules/accel/modules/line_marks.cppm modules/accel/modules/positions.cppm src/ftlc.base.cppm src/ftlc.lex.cppm src/targets.cppm \
             src/plugin/plugin.cppm src/plugin/plugin.cpp
         ;;
     *) echo "usage: tools/sources.sh [lex]" >&2; exit 2 ;;
