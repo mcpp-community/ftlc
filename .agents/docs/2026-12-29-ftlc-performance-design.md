@@ -164,6 +164,18 @@ Figures from the linked sources are theirs, not measured here. Section 9 covers 
 
 B3 starts with a measurement: `--time` on the `mcpp` link gives what remains after the front end (lowering, whole-program passes, writing), which B4 has to remove.
 
+B2 as built (M5). A link of object files keeps its last two outputs by default, and writes one again when the unit files differ only in comments, or in indentation and empty lines after the last position read in that file. The link records the positions its own front end reads, so instantiations count. With `-g`, sanitizers or a diagnostic from the link, the files are compared byte for byte. The function code cache stays opt-in: it costs time on a clean build.
+
+Measured idle, `mcpp` 2026.12.22.3 (1627 unit files) built through `mcpp`, one comment line inserted in `diag.cppm`:
+
+| | without | with |
+|---|---|---|
+| edit, three runs (s) | 10.7, 11.5, 11.1 | 1.43, 0.95, 0.95 |
+| the link alone (s) | 7.2 | 0.05 |
+| a link that misses, median of 5 (s) | 7.19 | 7.30 |
+
+What remains of an edit is `mcpp`'s planning and the one compile. `mcpp` 2026.12.29.1 does not build with FTLC yet: the bundled C library lacks `pselect`, which its in-process `ninja` calls.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.

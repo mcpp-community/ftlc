@@ -153,6 +153,8 @@ class Run:
         self.cxx[self.candidate + AA] = self.cxx[self.candidate]
         drop = [k for k in os.environ if k.startswith("FTLC_") or k == "MCPP_TOOLCHAIN"]
         self.env = {k: v for k, v in os.environ.items() if k not in drop}
+        # FTLC keeps what it linked in the run's own directory. A clean build is in a new one, so it finds nothing.
+        self.env["FTLC_CACHE_DIR"] = str(self.work / "ftlc-cache")
         self.blood = config.get("blood")
         self.mcpp = config.get("mcpp")
         if self.mcpp:

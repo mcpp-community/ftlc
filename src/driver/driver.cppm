@@ -115,7 +115,7 @@ String program_name();
 [[noreturn]] __attribute__((format(printf, 1, 2))) void option_error(const char* fmt, ...);
 bool is_object_path(StringView p);
 bool takes_value(StringView a);
-bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
-               Ftl::Hash128& pack);
+bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, bool link_only,
+               Ftl::Hash128& key, Ftl::Hash128& pack);
 
 }  // extern "C++"

@@ -287,7 +287,7 @@ int main(int argc, char** argv, int first, bool diff) {
                 plain.inputs.push_back(script.c_str());
                 Hash128 key, pack;
                 BuildCache::Result hit;
-                if (!cache_key(plain, 5, cmd, cfg, key, pack) || !BuildCache::lookup(cfg, key, hit) || !hit.err.empty()
+                if (!cache_key(plain, 5, cmd, cfg, false, key, pack) || !BuildCache::lookup(cfg, key, hit) || !hit.err.empty()
                     || hit.outputs.size() != 1)
                     return false;
                 struct stat st;

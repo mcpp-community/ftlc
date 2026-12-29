@@ -2497,6 +2497,7 @@ class Parser : TokenCursor, ParseState, SoftState {
         const char* file = "";
         u32 line = at.line;
         diag_line_file(at.line, &file, &line);
+        Ftl::Accel::position_used(file, line);
         *shown = file;
         const auto& marks = lx_.line_marks;
         for (; marks_filed_ < marks.size(); ++marks_filed_) {

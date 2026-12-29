@@ -6,6 +6,7 @@ export module ftlc.driver:cache;
 import std.compat;
 import ftlc.base;
 import ftlc.sys;
+import :accel.cutoff;
 
 export extern "C++" {
 
@@ -193,7 +194,7 @@ inline Hash128 result_key(const Hash128& m, const Vec<Track::Entry>& deps) {
     h.add_u64(m.lo).add_u64(m.hi);
     for (const Track::Entry& e : deps) {
         StringView v = e.value;
-        if (e.kind == Track::Read) v = v.substr(0, v.find('@'));
+        if (e.kind == Track::Read || e.kind == Track::Unit) v = v.substr(0, v.find('@'));
         h.field(StringView(reinterpret_cast<const char*>(&e.kind), 1)).field(e.path).field(v);
     }
     return h.finish();
@@ -242,7 +243,12 @@ inline String observe(const Track::Entry& e) {
     switch (e.kind) {
         case Track::Read: {
             String bytes;
-            return read_regular_file(e.path, bytes) ? hash128(bytes).hex() : String("-");
+            // /dev/null is no regular file, and some headers include it: it reads as empty.
+            return read_regular_file(e.path, bytes) || e.path == "/dev/null" ? hash128(bytes).hex() : String("-");
+        }
+        case Track::Unit: {
+            String bytes;
+            return read_regular_file(e.path, bytes) ? Accel::cutoff_observe(bytes, e.value) : String("-");
         }
         case Track::Probe: return Track::probe_value(e.path.c_str());
         case Track::Dir: return Track::dir_value(e.path.c_str());
@@ -267,13 +273,14 @@ inline bool lookup(const Config& c, const Hash128& m, Result& out) {
     for (const Candidate& cand : cs) {
         bool holds = true;
         for (const Track::Entry& e : cand.deps) {
-            usize at = e.kind == Track::Read ? e.value.find('@') : String::npos;
+            usize at = e.kind == Track::Read || e.kind == Track::Unit ? e.value.find('@') : String::npos;
             if (at != String::npos) {
                 auto [s, fresh] = sigs.try_emplace(e.path);
                 if (fresh) s->second = Track::stat_sig(e.path.c_str(), false);
                 if (StringView(s->second) == StringView(e.value).substr(at + 1)) continue;
             }
             String key = String(1, char(e.kind)) + e.path;
+            if (e.kind == Track::Unit) key += StringView(e.value).substr(0, at);  // the lines differ by entry
             auto [it, fresh] = now.try_emplace(std::move(key));
             if (fresh) it->second = observe(e);
             if (StringView(it->second) != StringView(e.value).substr(0, at)) {
@@ -383,7 +390,9 @@ inline void evict(const Config& c) {
     }
 }
 
-inline void store(const Config& c, const Hash128& m, Vec<Track::Entry> deps, const Result& r) {
+// `keep`: how many results one command holds.
+inline void store(const Config& c, const Hash128& m, Vec<Track::Entry> deps, const Result& r,
+                  usize keep = max_candidates) {
     mark(c);
     sort(deps, [](const Track::Entry& x, const Track::Entry& y) {
         return x.path != y.path ? x.path < y.path : x.kind < y.kind;
@@ -403,7 +412,7 @@ inline void store(const Config& c, const Hash128& m, Vec<Track::Entry> deps, con
     if (read_regular_file(mpath, data) && decode(data, old))
         for (Candidate& o : old) {
             if (o.result == rk) continue;
-            if (cs.size() < max_candidates) cs.push_back(std::move(o));
+            if (cs.size() < keep) cs.push_back(std::move(o));
             else unlink(entry_path(c, 'r', o.result).c_str());
         }
     put_atomic(mpath, encode(cs));
@@ -505,7 +514,9 @@ inline int stats_or_clear_command(const Config& c, StringView what, StringView u
     stats_totals(c, v);
     if (read_regular_file(c.dir + "/stats", data))
         for (char ch : data) ++v[ch == 'h' ? 0 : ch == 'm' ? 1 : 2];
-    std::printf("cache directory  %s (%s)\n", c.dir.c_str(), c.enabled ? "on" : "off: --cache=on or FTLC_CACHE=1");
+    bool off = std::getenv("FTLC_CACHE") || std::getenv("FTLC_NOCACHE");
+    std::printf("cache directory  %s (%s)\n", c.dir.c_str(),
+                c.enabled ? "on" : off ? "off" : "links only; --cache=on: every compile");
     if (!unset.empty())
         std::printf("not used now     %.*s is set: no compile is cached while it is\n", int(unset.size()),
                     unset.data());
