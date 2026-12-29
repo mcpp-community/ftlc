@@ -216,6 +216,10 @@ Idle, one link of `mcpp` 2026.12.29.1, release profile:
 
 What is left: the front end, 4.3 s on one thread (B3), and code generation, where more than 12 threads add CPU time and no speed on a machine with performance and efficiency cores.
 
+M7, memory. The same link peaks at 7.2 GB. A Clang debug build of the compiler grows its heap by 12.7 GB linking it: about 3.3 GB for the IR (inliner clones and lowered instructions about 1 GB each), 2.75 GB for the AST (released after lowering), 0.9 GB for copies of header statics and 0.8 GB for preprocessing and lexing.
+
+- A link gives each later unit a copy of a header's statics. Variables in unnamed namespaces of the units' own files were copied too: 61,000 copies, arrays of up to 256 KB among them, none reachable by any unit. Only headers' statics are copied now, and the peak is 6.6 GB.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.
