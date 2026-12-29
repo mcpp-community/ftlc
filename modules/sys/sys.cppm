@@ -161,6 +161,11 @@ export using ::socklen_t;
 export using ::poll;
 export using ::pollfd;
 export using ::nfds_t;
+// The resident link's (:accel.resident).
+export using ::connect;
+export using ::listen;
+export using ::accept4;
+export using ::setsid;
 #endif
 
 export using ::clock_gettime;
@@ -245,6 +250,49 @@ inline constexpr int SigBlock = SIG_BLOCK, SigSetMask = SIG_SETMASK, ClockRealti
 inline constexpr int EAddrInUse = EADDRINUSE, AfUnix = AF_UNIX, SockDgram = SOCK_DGRAM, SockCloexec = SOCK_CLOEXEC,
                      PrSetThpDisable = PR_SET_THP_DISABLE, PrGetThpDisable = PR_GET_THP_DISABLE, SysPidfdOpen = SYS_pidfd_open;
 inline constexpr short PollIn = POLLIN;
+inline constexpr int SockSeqpacket = SOCK_SEQPACKET, SigPipe = SIGPIPE;
+inline const auto SigIgn = SIG_IGN;
+
+// Sends one message with `n` descriptors, 3 at most.
+inline bool send_descriptors(int socket, const void* bytes, size_t size, const int* fds, int n) {
+    iovec part{const_cast<void*>(bytes), size};
+    alignas(cmsghdr) char room[CMSG_SPACE(3 * sizeof(int))] = {};
+    msghdr m{};
+    m.msg_iov = &part, m.msg_iovlen = 1;
+    m.msg_control = room, m.msg_controllen = CMSG_SPACE(size_t(n) * sizeof(int));
+    cmsghdr* c = CMSG_FIRSTHDR(&m);
+    c->cmsg_level = SOL_SOCKET, c->cmsg_type = SCM_RIGHTS, c->cmsg_len = CMSG_LEN(size_t(n) * sizeof(int));
+    memcpy(CMSG_DATA(c), fds, size_t(n) * sizeof(int));
+    return sendmsg(socket, &m, MSG_NOSIGNAL) == ssize_t(size);
+}
+
+// One message and the descriptors that came with it, into `fds` (room for 3): its size, or -1.
+inline ssize_t receive_descriptors(int socket, void* bytes, size_t size, int* fds, int* n) {
+    iovec part{bytes, size};
+    alignas(cmsghdr) char room[CMSG_SPACE(3 * sizeof(int))] = {};
+    msghdr m{};
+    m.msg_iov = &part, m.msg_iovlen = 1;
+    m.msg_control = room, m.msg_controllen = sizeof room;
+    ssize_t got = recvmsg(socket, &m, MSG_CMSG_CLOEXEC);
+    *n = 0;
+    if (got < 0) return got;
+    for (cmsghdr* c = CMSG_FIRSTHDR(&m); c; c = CMSG_NXTHDR(&m, c))
+        if (c->cmsg_level == SOL_SOCKET && c->cmsg_type == SCM_RIGHTS)
+            for (size_t k = 0; k < (c->cmsg_len - CMSG_LEN(0)) / sizeof(int) && *n < 3; ++k)
+                memcpy(&fds[(*n)++], CMSG_DATA(c) + k * sizeof(int), sizeof(int));
+    return got;
+}
+
+// A file in memory, closed on exec: -1 where the kernel has none.
+inline int memory_file(const char* name) { return int(syscall(SYS_memfd_create, name, 1u /* MFD_CLOEXEC */)); }
+
+// Closes every descriptor from `first` up.
+inline void close_from(int first) {
+#ifdef SYS_close_range
+    if (syscall(SYS_close_range, unsigned(first), ~0u, 0u) == 0) return;
+#endif
+    for (int fd = first; fd < 65536; ++fd) close(fd);
+}
 #endif
 
 }  // namespace Ftl::Sys

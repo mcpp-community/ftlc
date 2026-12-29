@@ -157,7 +157,7 @@ Figures from the linked sources are theirs, not measured here. Section 9 covers 
 |---|---|---|
 | B1 | Build flow: one compiler invocation for all units of a target, or at least one batched scan, and `-c` that only records. Needs a toolchain capability in `mcpp` (mcpp#1169). Diagnostics stay those of per-unit checking, proven by the deleted-import tests. | modules build through `mcpp` near the one-command time (1.7 to about 0.5 s on G-200) |
 | B2 | Code cache on by default for links; skip the link when the token stream is unchanged and nothing depends on line numbers. | comment edits near zero |
-| B3 | Resident front end: the parsed program kept in a server as forked snapshots at unit boundaries (the mechanism of the shared checks). On a change, resume before the changed unit; a unit once edited moves to the end of the order, so its next edit reparses only it. Output must not depend on the parse order. | one-unit edit of `mcpp` from 12.7 s to about 1 s |
+| B3 | Resident front end: the parsed program kept in a process forked at a unit boundary (the mechanism of the shared checks). On a change, resume before the changed unit. The order of units is kept (moving edited units last would need output that does not depend on the order). | the parse of the units before the edit |
 | B4 | Code generation and linking that redo only what changed: per-function code kept in the server, the executable patched in place. | the remaining floor of B3 |
 | B5 | Parallel front end for units that do not depend on each other. Needs a thread-safe AST and interner. | clean builds and links of large projects |
 | B6 | Compiler's own data layout, maps and allocator (section 5), and a profile-guided, layout-optimized release build. | every build |
@@ -238,6 +238,22 @@ B3, what a resident front end can give. One release edit of one implementation u
 | Clang 23.1.6 | 1.2 s | 2.2 s | 0.5 s | 3.9 s |
 
 The gap is the whole-program link; `mcpp` costs both the same. The link parses 1,925 units in 4.0 s: `mcpp`'s own 581 take 1.5 s (mean 2.6 ms, largest 132 ms), and the 604 C units of the dependencies, parsed last, take 1.1 s. A server that resumes before an edited unit of `mcpp` would parse 2.7 s again on average (median 2.9 s), so it saves about a third of the parse; with the C units moved first, about 59%. The "about 1 s" of the table above needs the edited unit last, so output that does not depend on the parse order, which FTLC does not have. B3 is not started: by itself it would take such a release edit from about 11 s to about 8 s (idle, estimated), where Clang takes 3 s.
+
+B3 as built (M6), `modules/accel/modules/resident.cppm` and `resident_parse.cpp`, opt-in with `FTLC_RESIDENT=1` on Linux.
+
+- A link records a hash of each unit's text. Where a unit differs from the last link's, and at least an eighth of the units come before it, the parser forks at that unit's boundary. The child keeps the parsed state and listens on a socket only the user can reach.
+- The next link of the same command, with the same compiler and `FTLC_` variables, sends it the output's name, its environment and its standard streams (build tools change some variables on every run). A fork of it reads and lexes the program again, checks that what it has parsed is unchanged (tokens, attributes, the plan's per-unit data, each unit's flags), lays the rest over the tokens left to parse, and finishes the link. Anything else, and any error, leaves the link to run whole, which makes a new process.
+- The order of units is kept, so the output is the bytes of a clean link. Two things needed for it: the plan leaves room in its line numbers, so that a unit can grow without moving the lines of what was parsed; and the resumed link gives each string literal the number a whole link's lexer would, which is the order the executable holds them in. The link without `FTLC_RESIDENT` is unchanged.
+- The link cache keeps what a resident process links, so a comment edit after it is still served from the cache.
+
+FTLC linking its own 203 units (load 6 to 10):
+
+| edited unit | whole link | resumed | parse + analysis, whole and resumed |
+|---|---|---|---|
+| 196th | 1.9 to 2.0 s | 1.2 to 1.3 s | 1.45 s, 0.11 s |
+| 103rd | 1.9 to 2.0 s | 1.9 s | 1.45 s, 0.80 s |
+
+The process held 0.8 GB. What is left of a resumed link is lexing (0.1 s), the units after the edit, lowering and code generation (1 s). The units after the middle of FTLC hold most of its front-end work, so an edit there gains little: that needs the edited unit last (output that does not depend on the order) and B4.
 
 ## 7. Run speed work
 

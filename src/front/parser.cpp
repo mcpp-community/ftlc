@@ -15,6 +15,10 @@ Program Parser::run() {
     // Units taken for others would be left out in their place.
     if (parse_setup.parse_unit && unit_starts_.size() != parse_setup.units)
         fatal(peek().loc(), "internal: the units of the program are miscounted");
+    return run_units();
+}
+
+Program Parser::run_units() {
     while (peek().kind != Tok::Eof) {
         if (parse_setup.parse_unit && skip_unit()) continue;
         if (tu_main_lines_) {
@@ -24,6 +28,7 @@ Program Parser::run() {
                 next();
                 end_translation_unit();
                 if (unit_langs_) set_lang(lang_at(pos_));
+                if (parse_setup.unit_done) [[unlikely]] resident_unit_end(tu_count_);
                 continue;
             }
             if (unit_langs_) mixed_step();
@@ -635,7 +640,7 @@ static void drop_foreign_attributes(Vec<Token>& t, usize from, usize to, bool cx
     }
 }
 
-static void strip_attributes(LexResult& lx, usize from, bool cxx) {
+void strip_attributes(LexResult& lx, usize from, bool cxx) {
     Vec<Token>& t = lx.tokens;
     strip_recs = &lx.attrs;
     u32 sym_ai = interner().intern("always_inline"), sym_ai2 = interner().intern("__always_inline__");
@@ -1985,6 +1990,7 @@ Program parse(LexResult& lx, usize user_start, bool cxx) {
     strip_attributes(lx, user_start, cxx);
     if (lx.plugin_attr_lists) lx.marks.words = LexResult::WordsAll;
     if (lx.plugin_attr_lists) plugin_attributes(lx, user_start);
+    if (parse_setup.unit_done) [[unlikely]] return resident_parse(lx, user_start, cxx);
     Program prog = skip_teardown ? (new Parser(lx, user_start, cxx))->run() : Parser(lx, user_start, cxx).run();
     diag_ctx = {};
     Types::struct_display = nullptr;

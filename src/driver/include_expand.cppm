@@ -589,6 +589,8 @@ struct IncludePlan : Ftl::ProgramFiles {
         head_lines.push_back(u32(std::count(text.begin(), text.begin() + predefs, '\n')));
         return scan();
     }
+    // Files read while lexing are numbered after all of these: with room, a unit's lines change without moving them.
+    usize line_room = 0;
     bool build_units(const Vec<String>& targets, const Vec<Ftl::ProgramFiles::UnitFiles>& us,
                      const Vec<Pair<StringView, StringView>>& roots, const Vec<u32>& unit_search) {
         std::tie(files->dirs, files->quote_dirs) = searches[0];
@@ -601,6 +603,10 @@ struct IncludePlan : Ftl::ProgramFiles {
             if (!us[k].home.empty()) homes[u32(paths.size())] = us[k].home;
             own_file(us[k].base, unit_search[k]), add(roots[k].first, roots[k].second);
             head_lines.push_back(u32(std::ranges::count(roots[k].first, '\n')));
+        }
+        if (line_room) {
+            usize lines = usize(std::ranges::count(text, '\n'));
+            own_file("<command line>", 0), add(String(line_room - lines % line_room, '\n'), {}), head_lines.push_back(0);
         }
         units = us;
         bool named = scan();

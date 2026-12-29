@@ -554,6 +554,11 @@ struct SoftState {
 };
 static_assert(std::is_trivially_copyable_v<ParseState> && std::is_trivially_copyable_v<SoftState>);
 
+void strip_attributes(LexResult& lx, usize from, bool cxx);
+// The resident link (:accel.resident): parse() where a unit_done is set, and what the parser says at a unit's end.
+Program resident_parse(LexResult& lx, usize user_start, bool cxx);
+void resident_unit_end(usize units);
+
 class Parser : TokenCursor, ParseState, SoftState {
     friend struct ConstEval;
     friend struct Loader;
@@ -664,6 +669,9 @@ class Parser : TokenCursor, ParseState, SoftState {
     }
 
     Program run();
+    Program run_units();  // the rest of run(), from where the parser is
+    usize position() const { return pos_; }
+    const char* take_over(LexResult& nx, usize user_start);  // modules/accel/modules/resident_parse.cpp
 
    private:
     LexResult& lx_;
