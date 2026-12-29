@@ -1,4 +1,7 @@
 #!/bin/sh
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 # tools/selfhost.sh [SEED]: FTLC builds itself with mcpp, three times over, and stages 2 and 3 must be the same
 # bytes. SEED is an ftlc that compiles C++ modules; without one, mcpp builds it with LLVM first. The work goes to
 # $OUT (default: build/selfhost); it needs mcpp.

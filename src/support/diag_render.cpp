@@ -281,17 +281,16 @@ void map_line(u32 line, const char** file, u32* out_line, bool presumed) {
         *out_line = line - best->first + best->orig_line;
     }
     if (!presumed || !line_marks || line_marks->empty()) return;
-    auto m = std::lower_bound(line_marks->begin(), line_marks->end(), line,
-                              [](const LineMark& k, u32 l) { return k.from < l; });
-    while (m != line_marks->begin()) {
+    static thread_local Accel::LineMarkIndex marks;
+    const LineMark* m = marks.before(*line_marks, line, *file, [](u32 from) {
         const char* f;
         u32 l;
-        map_line((--m)->from, &f, &l, false);
-        if (std::strcmp(f, *file) != 0) continue;
-        *out_line = u32(max<i64>(*out_line + m->delta, 1));
-        if (!m->file.empty()) *file = m->file.c_str();
-        return;
-    }
+        map_line(from, &f, &l, false);
+        return StringView(f);
+    });
+    if (!m) return;
+    *out_line = u32(max<i64>(*out_line + m->delta, 1));
+    if (!m->file.empty()) *file = m->file.c_str();
 }
 
 bool user_context() { return diag_state().src && (!diag_ctx.user_code || diag_ctx.user_code(diag_ctx.self)); }

@@ -1,3 +1,6 @@
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """The benchmark project: one program of N modules in three forms, and the edits the benchmark makes to it.
 
 Forms: "headers" (a header and a source file per module), "modules" (C++ modules built by mcpp) and "blood". Every form

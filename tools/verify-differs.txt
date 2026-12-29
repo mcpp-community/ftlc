@@ -1,3 +1,6 @@
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 # Cases of verify.py compare whose bytes differ from the baseline on purpose. They must still behave the same.
 
 # The unordered containers (modules/opt/containers); the baseline compiler uses them.

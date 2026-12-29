@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // The text a compiled interface holds: what importers can observe of its unit. It stays the same, byte for byte, when
 // only a function's body, comments or positions change, so a build system need not compile the importers again.

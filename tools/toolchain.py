@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """Lay out an mcpp toolchain directory around an ftlc.
 
   toolchain.py FTLC DIR

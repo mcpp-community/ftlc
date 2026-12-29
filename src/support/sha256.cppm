@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // ftlc.base:sha256. The code is in a header that tools/mkembed, built without modules, includes too.
 export module ftlc.base:sha256;

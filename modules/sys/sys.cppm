@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // ftlc.sys: the operating system's interface, and the one module that includes system headers. Types and functions
 // keep their names, under the conditions their users have. A macro cannot be exported: a constant is in Ftl::Sys under

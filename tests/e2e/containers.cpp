@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Run-time tests of the bundled library's containers and owning pointers: each containers/NAME.cpp checks itself and must
 // print containers/NAME.out, without and with optimization. Clang and GCC print the same with their libraries.
 import std;

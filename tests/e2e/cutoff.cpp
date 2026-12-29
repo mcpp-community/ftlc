@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Early cutoff at the link: a link of object files keeps its output, and gives it again when what changed since holds
 // no position the program reads. What it gives has to be what a link would have written.
 import std;

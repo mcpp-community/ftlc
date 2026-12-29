@@ -1,3 +1,6 @@
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 [package]
 name    = "mkimage"
 version = "0.5.3"
@@ -15,6 +18,7 @@ sources      = [
     "../../src/ftlc.lex.cppm",
     "../../src/targets.cppm",
     "../../modules/sys/*.cppm",
+    "../../modules/accel/modules/line_marks.cppm",
     "../../modules/accel/modules/positions.cppm",
     "../../src/support/*.cppm",
     "../../src/support/*.cpp",

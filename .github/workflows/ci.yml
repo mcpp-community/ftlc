@@ -1,3 +1,6 @@
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 # Checks of the C++ Modules line: LLVM and FTLC both build it, it emits what the merged upstream release emits, the
 # module tests pass, it reaches a fixed point on itself, every target still compiles, and it is not much slower.
 name: ci
@@ -41,7 +44,7 @@ jobs:
           install -D "$(find target -type f -path '*/bin/ftlc' -not -path 'target/.build/*')" build/ci/seed
       - name: An incremental build takes an edited prelude part
         run: |
-          part=modules/opt/containers/unordered_table.hpp
+          part=modules/opt/containers/chunk_index.cppm
           echo 'inline constexpr int ftlc_rebuild_probe = 0;' >> $part
           MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
           git checkout -- $part

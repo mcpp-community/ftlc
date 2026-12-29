@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Apache License 2.0, see LICENSE-APACHE
+# Copyright (c) 2026 mcpp-community
+
 """Compile-speed gates against upstream: this tree must not be slower than the upstream release it merged.
 
   perf.py gate --seed FTLC [--work DIR]     build both sides as releases are built, then measure and judge them

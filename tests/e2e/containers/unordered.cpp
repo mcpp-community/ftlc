@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The unordered containers against ordered models, through the whole of their interface. Prints "ok".
 #include <algorithm>
 #include <cstdint>

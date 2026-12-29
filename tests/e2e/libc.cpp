@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Run-time tests of the bundled C library on the native target: each libc/NAME.c is built and run in an empty
 // directory and must print libc/NAME.out, which glibc prints too.
 import std;

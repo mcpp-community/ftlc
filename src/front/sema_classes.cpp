@@ -7158,7 +7158,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
             Vec<ExcCall> calls;
         };
         Vec<InitTemps> init_temps;
-        Vec<const Expr*> braced_bases;
+        Vec<const Expr*> braced_bases;  // of members too: `m{...}` initializes m, `m({...})` calls a constructor
         if (!synthesized && accept(Tok::Colon)) {
             auto base_named = [&](u32 sym) -> Type* {
                 Type* nb = named_base(cls, sym);
@@ -7211,7 +7211,8 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                     Expr* list = initializer();
                     args = list->args();
                     for (const Field& fd : cls->sd->fields)
-                        if (!base_ty && fd.name == field && (fd.ty->is_vector() || (fd.ty->is_class() && !fd.ty->is_string()))) args = {list};
+                        if (!base_ty && fd.name == field && (fd.ty->is_vector() || (fd.ty->is_class() && !fd.ty->is_string())))
+                            args = {list}, braced_bases.push_back(list);
                         else if (!base_ty && fd.name == field && fd.ty->is_string() && char_list(list))
                             args = {string_from_list(list, list->loc)};
                         else if (!base_ty && fd.name == field && fd.ty->kind == TypeKind::Array && !args.empty())
@@ -7510,7 +7511,7 @@ void Parser::method_body(Func* f, Vec<Var*>& params, Type* cls) {
                         list->lv_comma = true;
                         init =
                             fd.ty->is_class() ? list_init(fd.ty, target, list, loc) : init_member(target, list, loc);
-                    } else if (fd.ty->is_class() && args->size() == 1 && (*args)[0]->kind == ExprKind::InitList) {
+                    } else if (fd.ty->is_class() && args->size() == 1 && std::ranges::contains(braced_bases, (*args)[0])) {
                         init = list_init(fd.ty, target, (*args)[0], loc);
                     } else if (fd.ty->is_class()) {
                         init = args->size() == 1 ? elide_into(target, (*args)[0]) : nullptr;

@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // ftlc.base: containers, diagnostics, threads and files.
 export module ftlc.base;
@@ -16,4 +16,5 @@ export import :scan;
 export import :sha256;
 export import :targets;
 export import :track;
+export import :accel.line_marks;
 export import :accel.positions;

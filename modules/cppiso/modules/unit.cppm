@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Module units as whole files: the module a file declares and what it imports, the entries a link summary keeps of
 // that, the order imports put units in, P1689 dependency files, and the module mapper that names compiled interfaces.
 //

@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Early cutoff at the link. A link keeps what it wrote when its unit records differ from the last ones only where no
 // position was read: in comments, and in the blanks and empty lines after the last line that __LINE__ or its like
 // reached (:accel.positions). The link itself finds those lines, so instantiations count as well.

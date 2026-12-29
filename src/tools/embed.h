@@ -141,6 +141,21 @@ inline String expand_marked_macros(StringView source) {
     return out;
 }
 
+// A part that is a module of its own (modules/) goes into the text without its module lines and `export`.
+inline String module_part(StringView text) {
+    String out;
+    for (usize b = 0; b < text.size();) {
+        usize e = std::min(text.find('\n', b), text.size());
+        StringView line = text.substr(b, e - b);
+        b = e + 1;
+        if (line.starts_with("export module ") || line.starts_with("import ")) line = {};
+        else if (line.starts_with("export ")) line.remove_prefix(7);
+        out.append(line);
+        out += '\n';
+    }
+    return out;
+}
+
 inline String library_text(const fs::path& path, StringView os = "") {
     std::error_code error;
     if (!fs::is_directory(path, error)) return read(path);
@@ -153,7 +168,7 @@ inline String library_text(const fs::path& path, StringView os = "") {
         if (space != StringView::npos && trim(line.substr(space)) != os) continue;
         fs::path part = path / line.substr(0, space);
         if (!fs::is_regular_file(part, error)) throw std::runtime_error((path / "order.txt").string() + ": no file " + String(line));
-        text += read(part);
+        text += part.extension() == ".cppm" ? module_part(read(part)) : read(part);
     }
     if (text.empty()) throw std::runtime_error(path.string() + ": no parts (order.txt)");
     return text;

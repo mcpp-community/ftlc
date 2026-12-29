@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // The file type predicates are macros in POSIX: code asks before it writes its own.
 #include <stdio.h>
 #include <sys/stat.h>

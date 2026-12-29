@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Hash tables beyond the five kernels: a table far larger than the caches, and long string keys.
 // Usage: tables large|long N. Each prints a checksum that does not depend on iteration order.
 #include <cstdint>

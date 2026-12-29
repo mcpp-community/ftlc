@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Object-oriented and error-handling kernels: virtual calls over a heterogeneous list, and exceptions through a few
 // frames. Usage: objects dispatch|except N. Each prints a checksum.
 #include <cstdint>

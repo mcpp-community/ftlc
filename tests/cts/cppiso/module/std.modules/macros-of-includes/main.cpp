@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 import std;
 import m;
 #if defined(NULL) || defined(INT_MAX) || defined(errno)

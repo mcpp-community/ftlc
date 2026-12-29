@@ -1,5 +1,5 @@
-// MIT License, see LICENSE
-// Copyright (c) 2026 Rysana, Inc.
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
 
 // The limit macros of <cstdint> and <climits> that FTLC uses, as constants: their users include no header for them.
 export module ftlc.base:limits;

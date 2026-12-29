@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // std::unique_ptr deletes what it owns once, in order, and never with a null pointer. Prints "ok".
 #include <cstdio>
 #include <cstdlib>

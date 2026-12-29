@@ -1,3 +1,6 @@
+// Apache License 2.0, see LICENSE-APACHE
+// Copyright (c) 2026 mcpp-community
+
 // Generates the embedded runtime and the library image, and adds them to the sources.
 import std;
 import mcpp;

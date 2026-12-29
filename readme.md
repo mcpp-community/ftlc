@@ -27,6 +27,7 @@ This release has binaries for x86-64 (2013+) Linux and, experimental, arm64 Linu
 ## License
 
 MIT, with a runtime exception: programs you compile with FTLC are yours. A few math routines are from LLVM and
-Arm, under Apache 2.0 with LLVM exceptions ([LICENSE](LICENSE)).
+Arm, under Apache 2.0 with LLVM exceptions ([LICENSE](LICENSE)). Files added by mcpp-community are under Apache 2.0
+([LICENSE-APACHE](LICENSE-APACHE)), with the LLVM exceptions for those that end up in programs.
 
 FTLC and its logo are trademarks of Rysana, Inc.; please give a modified version a different name.
