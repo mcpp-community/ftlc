@@ -14,8 +14,10 @@ mkembed = { path = "tools/mkembed", tools = ["mkembed"] }
 mkimage = { path = "tools/mkimage", tools = ["mkimage"] }
 
 [build]
-# build.mcpp adds the generated sources. Files for other targets are empty when built for this one.
-sources      = ["src/**/*.cpp", "src/**/*.cppm", "modules/**/*.cpp", "modules/**/*.cppm", "!src/tools/**"]
+# build.mcpp adds the generated sources. Files for other targets are empty when built for this one. modules/opt/containers
+# is part of the library that user programs are compiled with, not of the compiler (see tools/sources.sh).
+sources      = ["src/**/*.cpp", "src/**/*.cppm", "modules/**/*.cpp", "modules/**/*.cppm", "!src/tools/**",
+                "!modules/opt/containers/**"]
 include_dirs = ["src"]
 cxxflags     = ["-w", "-DFTL_ARCH_X64", "-DFTL_OS_LINUX"]
 
