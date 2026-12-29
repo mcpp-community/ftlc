@@ -1,0 +1,274 @@
+# FTLC performance design: build speed and run speed
+
+Date: 2026-12-29, revised the same day after review. Status: approved. Adds a performance stage (P) after the module conformance work.
+
+## 1. Goal
+
+FTLC built from this repository, compiling C++ Modules, beats Blood 0.0.25, Clang 23.1.6, GCC 16.1.0 and the latest upstream FTLC (0.5.1 today), for builds (clean and after edits) and for the programs it produces.
+
+**Matching the best competitor is the floor, not the goal.** The method is optimization from the machine's point of view: what the caches, the TLB, the branch predictor, the vector units, the allocator and the cores actually do.
+
+| | Floor (must) | Target (aimed at) |
+|---|---|---|
+| Build, every scenario | no slower than the best (3% noise band) | clean builds and edits at least 2x faster than the best; large-project edit at most half of Clang's time |
+| Run, every workload | no slower than the best | geometric mean at most 0.8x the best; container- and allocation-heavy workloads at most 0.8x |
+
+A workload where the floor is not yet met is listed with its cause and the work that addresses it.
+
+The run target is not yet backed by measurement: with every aim of section 7 reached, the five workloads measured so far come to a geometric mean of about 0.9x the best. Reaching 0.8x needs more from the whole-program work (R4, R5) than anything shown here.
+
+## 2. Baseline
+
+i9-13900K (8 performance cores, 16 efficiency cores, 2 MB L2 per performance core, 36 MB L3). The machine is shared; the notes say when it was loaded. All builds of one program printed the same output.
+
+### 2.1 Run speed, mostly idle, minimum of 9 (seconds)
+
+| Workload | Clang (libc++) | GCC | FTLC | FTLC 0.5.1 | Blood |
+|---|---|---|---|---|---|
+| nbody (floating point) | **0.540** | 0.595 | 0.587 | 0.591 | 0.559 |
+| trees (allocation) | 1.248 | 0.818 | 0.350 | 0.344 | **0.286** |
+| words (hash map, short strings) | 0.713 | 0.657 | 0.361 | 0.362 | **0.299** |
+| sort | 0.714 | 1.647 | 0.292 | **0.291** | 0.333 |
+| sieve | 0.636 | 0.641 | **0.585** | 0.586 | 0.618 |
+
+FTLC trails Blood by about 5% (geometric mean): behind on trees and words, ahead on sort and sieve. Upstream 0.5.1's new vectorizer does not change these five.
+
+Minima are used because single-threaded timings vary widely with the machine's load: sieve showed two levels, 0.59 s and about 1.1 s, also when pinned to one performance core.
+
+### 2.2 Build speed
+
+One file, 215 lines, headers, seconds:
+
+| | Clang | GCC | FTLC | 0.5.1 | Blood |
+|---|---|---|---|---|---|
+| release, clean | 0.62 | 1.70 | **0.025** | **0.021** | 1.34 (edit: 0.90) |
+| debug, clean | 0.44 | 0.72 | **0.018** | **0.020** | 0.73 (edit: 0.34) |
+
+200 generated modules, headers form for C++ (one process per unit, 32 at once, then a link), release:
+
+| | clean | comment | body | signature |
+|---|---|---|---|---|
+| Clang | 8.15 | 0.42 | 0.42 | 0.48 |
+| GCC | 17.7 | 0.92 | 0.87 | 0.83 |
+| FTLC | **0.45** | 0.21 | 0.22 | 0.20 |
+| FTLC `--cache` | 0.57 | **0.17** | 0.19 | 0.20 |
+| FTLC 0.5.1 | 0.55 | 0.21 | **0.18** | **0.18** |
+| Blood | 9.0 | 6.8 | 6.9 | 7.4 |
+
+The same program written as C++ modules, built by `mcpp`, release:
+
+| | clean | comment | body | signature |
+|---|---|---|---|---|
+| GCC | 15.5 | 1.04 | 0.97 | 2.84 |
+| Clang | 5.57 | 1.01 | 1.20 | 1.20 |
+| FTLC | 1.73 | 0.39 | 0.41 | 0.43 |
+| FTLC `--cache` | 1.70 | **0.34** | **0.37** | **0.41** |
+| FTLC `-fdefer-check=fast` | **1.19** | 0.37 | 0.38 | 0.43 |
+
+FTLC compiles these modules in one command in 0.5 s, as fast as the headers form. The rest of the 1.7 s is the build flow.
+
+`mcpp` itself (1621 translation units with its dependencies), idle, two runs each:
+
+| | clean | one implementation unit | comment in `diag.cppm` |
+|---|---|---|---|
+| FTLC | 34-36 | 8.8-9.2 | 8.6-8.7 |
+| FTLC `=fast` | **15.5** | 8.7 | 8.6-8.7 |
+| Clang | 107-119 | **1.9** | 29 |
+| GCC | 220-224 | 4.5-4.7 | **3.0-3.1** |
+
+Clean builds are without `mcpp`'s global cache; with it FTLC takes 21 s. The implementation-unit edit adds a function with external linkage: an unused static one is dropped, and GCC and Clang then do not link again. Incremental runs follow one change and its reversal, because the first builds after a change of cache mode redo more than the change. FTLC's link there takes 7.7 s and peaks at 6.5-6.9 GB; the largest Clang or GCC process stays near 1 GB.
+
+FTLC building itself, medians of 7 (idle):
+
+| | upstream 0.4.28 | this repository |
+|---|---|---|
+| one command, compile only | **1.99** | 2.11 |
+| one command, with the generators | 2.96 | **2.87** |
+| `mcpp`, default / `=fast` / `-fdefer-check` | (as above) | 6.06 / 3.92 / 3.99 |
+| after changing one file | **1.99** (rebuilds all) | 2.40-2.60 |
+
+### 2.3 Where we stand against the floor
+
+| Area | State |
+|---|---|
+| Clean builds against Clang, GCC, Blood | met, by 3x or more |
+| Edits on small and medium programs | met |
+| Edits on a large project | **not met**: one implementation unit of `mcpp` takes 4.6x as long as with Clang and 1.9x as with GCC; a comment in a widely imported interface 2.8x as long as with GCC |
+| Building itself, against upstream | **not met**: 6% in one command (3% ahead with the generators), 1.3x to 2x through `mcpp` |
+| Run, against Clang and GCC | met on trees, words, sort, sieve; **not met** on nbody (9% behind Clang) |
+| Run, against Blood | **not met** on trees (22%), words (21%), nbody (5%) |
+
+## 3. Where the time goes
+
+1. **The link compiles the whole program again.** `-c` writes a unit record; the link lexes, parses, analyzes, lowers, optimizes and generates code for everything. For FTLC's own sources that is 2.2 s: front end about 1.0 s on one thread, optimization and code generation about 0.9 s. For `mcpp` it is about 8 s of the 9 s an edit of one unit takes.
+2. **The code cache covers only the back half.** `--cache` reuses the machine code of unchanged functions (x86-64 only). It is consulted after inlining and argument propagation (`src/ir/pipeline.cpp`), so everything from lexing to those passes is redone. On the 200 modules it saves 10-15% of wall time and a third of CPU time.
+3. **The build flow repeats work.** `mcpp` scans every file, runs `-c` per unit (which checks the unit), then links, which does the front end again ([mcpp#1169](https://github.com/mcpp-community/mcpp/issues/1169)).
+4. **Single files are near the floor.** 26 ms for the five-workload program: lexing 2, parsing and analysis 13, code generation 9.
+
+## 4. Measured headroom (prototypes)
+
+Built with FTLC, pinned to one performance core, compared in turn under the same conditions. They are prototypes: fixed capacity or no erase, to show what the layout can do, not finished containers.
+
+**Hash maps, large table** (4 million random `u64` keys inserted, 8 million lookups; minimum of 9, loaded):
+
+| | seconds |
+|---|---|
+| `std::unordered_map`, Clang (libc++) | 1.548 |
+| `std::unordered_map`, FTLC today | 0.428 |
+| Blood `Map` | 0.340 |
+| SIMD index over nodes that never move | **0.249** |
+| SIMD flat table | **0.205** |
+
+**Hash maps, short string keys** (the words workload; minimum of 15, loaded):
+
+| | seconds |
+|---|---|
+| `std::unordered_map`, FTLC today | 0.588 |
+| Blood `Map` | 0.545 |
+| key of up to 16 bytes inline in the slot, value in a node that never moves | **0.375** |
+| key and value inline | **0.327** |
+
+A plain SIMD table that keeps the key out of line was no faster than today's map here (0.39 s against 0.37 s): with 44 thousand short keys the cost is hashing and comparing them, so the layout of the key matters, not the table alone. The loop without any table takes 0.08 s.
+
+**Small allocations** (trees): per-thread free lists in place of the current `malloc` take 0.322 s against 0.350 s idle (Blood 0.286), and 0.327 s against 0.458 s pinned on a loaded machine (Blood 0.320).
+
+**Profile-guided builds** (`--pgo-train`): no gain on nbody or words.
+
+## 5. Optimization techniques, by level of the machine
+
+| Level | Technique | Run / build | Evidence | Priority |
+|---|---|---|---|---|
+| Data caches | Open-addressing tables with SIMD control bytes; short keys inline; nodes in slabs ([Boost.Unordered](https://www.boost.org/doc/libs/1_85_0/libs/unordered/doc/html/unordered.html), [internals](http://bannalia.blogspot.com/2022/11/inside-boostunorderedflatmap.html), [index structures](https://martin.ankerl.com/2026/09/09/hash-map-index-structures/)) | run, build (compiler's own maps) | section 4 | 1 |
+| Allocation | Thread-local size classes, fast path inlined at the call site, sized deallocation, checks only in hardened builds | run, build | section 4 | 1 |
+| Data caches, TLB | Index-based and struct-of-arrays AST and IR, per-phase arenas, huge pages for the arenas (the system gives them on request only), releasing what checks build | build, memory | link of `mcpp` peaks at 6.5 GB; [AST layout study](https://repository.tudelft.nl/file/File_5748302e-41df-4214-b489-32eca09e39bf?preview=1) | 2 |
+| Threads | Parallel front end for independent units; parallel writing; schedule long jobs on performance cores first | build | front end is one thread today | 2 |
+| Incremental | Resident compiler with snapshots; content-keyed function cache earlier in the pipeline; patch the executable in place with padding, as Zig does ([devlog](https://ziglang.org/devlog/2026/): rebuilds of about 0.25 s after a 36 s first build) | build | section 3 | 1 |
+| Instruction fetch, branches | Function and block layout from profiles; hot/cold splitting; apply to the compiler binary ([BOLT](https://jnamaral.github.io/CDOL/papers/PanchenkoCGO19.pdf): about 15% on a PGO+LTO Clang) | build, run | FTLC's PGO on itself gave 1-3% at the link | 3 |
+| Vector units | SLP and loop vectorization (upstream 0.5.x), SIMD in string and lexing routines, vectorized partitioning for comparison sorts | run, build | nbody is 9% behind Clang | 2 |
+| Execution | Instruction selection and scheduling on hot loops; devirtualization and escape analysis using the whole program (stack allocation of objects that do not escape) | run | to be measured per kernel | 3 |
+| Operating system | Fewer processes (one invocation per target), forked snapshots, mapped output | build | 0.5 s against 1.7 s for G-200 | 1 |
+| Debug back end | Single-pass code generation ([TPDE](https://arxiv.org/pdf/2505.22610): 8-26x faster than LLVM `-O0`) | build | FTLC `-O0` is already about 20 ms per small file | not planned |
+
+Figures from the linked sources are theirs, not measured here. Section 9 covers hardware-specific work and GPUs.
+
+## 6. Build speed work
+
+| ID | Work | Effect aimed at |
+|---|---|---|
+| B1 | Build flow: one compiler invocation for all units of a target, or at least one batched scan, and `-c` that only records. Needs a toolchain capability in `mcpp` (mcpp#1169). Diagnostics stay those of per-unit checking, proven by the deleted-import tests. | modules build through `mcpp` near the one-command time (1.7 to about 0.5 s on G-200) |
+| B2 | Code cache on by default for links; skip the link when the token stream is unchanged and nothing depends on line numbers. | comment edits near zero |
+| B3 | Resident front end: the parsed program kept in a server as forked snapshots at unit boundaries (the mechanism of the shared checks). On a change, resume before the changed unit; a unit once edited moves to the end of the order, so its next edit reparses only it. Output must not depend on the parse order. | one-unit edit of `mcpp` from 12.7 s to about 1 s |
+| B4 | Code generation and linking that redo only what changed: per-function code kept in the server, the executable patched in place. | the remaining floor of B3 |
+| B5 | Parallel front end for units that do not depend on each other. Needs a thread-safe AST and interner. | clean builds and links of large projects |
+| B6 | Compiler's own data layout, maps and allocator (section 5), and a profile-guided, layout-optimized release build. | every build |
+
+B3 starts with a measurement: `--time` on the `mcpp` link gives what remains after the front end (lowering, whole-program passes, writing), which B4 has to remove.
+
+## 7. Run speed work
+
+Replace what is slow, rather than tune around it.
+
+| ID | Work | Aimed at |
+|---|---|---|
+| R1 | `std::unordered_map`, `set` and the `multi` forms: a SIMD-indexed open-addressing table over nodes in slabs, keys of up to 16 bytes inline in the slot, a multiply-mix hash. References stay valid across rehashing and the bucket interface is kept, so programs behave as before. | words to 0.7x of Blood, large tables to 0.75x |
+| R2 | A flat container that keeps values in the slots, as an explicit choice (`ftl::flat_map`-style name or a flag), not the default: a program that holds a reference across an insert would read freed memory. | words to 0.6x, large tables to 0.6x |
+| R3 | Allocator: thread-local size classes, inlined fast path, sized delete. | trees to parity, then below with R5 |
+| R4 | Vectorizer and value numbering: port upstream 0.5.x where kernels show a gain; compare the nbody loop with Clang's. | nbody to parity or better |
+| R5 | Whole-program optimizations no per-unit compiler has: devirtualization, stack allocation of non-escaping objects, layout of data whose address does not escape. | allocation-heavy and object-oriented kernels |
+| R6 | Strings, formatting, number conversion, comparison sorts: SIMD routines. | new kernels of M1 |
+
+The library work (R1-R3, R6) lives in `modules/opt/` and is wired into the runtime prelude by a narrow hook. Output then differs from upstream's, so for those parts the byte-identity gate S1 becomes a run-time comparison, as the implementation plan provides.
+
+## 8. Upstream changes
+
+Upstream released 0.5.0 and 0.5.1 on 2026-12-28 without release notes: 167 source files, +23k/-6k lines (vectorizer, value numbering, preprocessor and lexer, constant evaluation, arm64). This repository changed 199 files of `src/`, at least 74 of them the same. So changes are ported by area, never merged wholesale.
+
+1. For each release, build it as releases are built and run the benchmark against `main`.
+2. Port an area only if it measures faster beyond noise, or fixes a bug reproduced by a test.
+3. Do not take in: known or found bugs, reliance on declarations leaking across units, new global state across layers, headers where a module unit fits.
+4. One commit per port: upstream version, what, measured gain. It passes the tests, the module cases, self-hosting and the output gates.
+5. Record what was rejected and why, in `.agents/docs/upstream-ports.md`.
+
+## 9. Hardware
+
+**No CPU feature is written into the sources.**
+
+- `build.mcpp` chooses the target flags from the build's options: the release baseline (`haswell`, the default today, with its CPU check at start), or another `-march`, including `native` for a build used where it was built.
+- One module turns the target's predefined macros into `constexpr` values (vector width, cache line, ...). Other code branches on them with `if constexpr`. Preprocessor conditionals stay only there and where a type or intrinsic exists on one target alone.
+- What belongs to the machine that *runs* the compiler (core count, performance and efficiency cores, huge page support) is read at run time, never baked in.
+
+| Feature | Use | Evidence needed |
+|---|---|---|
+| Vector units | lexing, hashing, comparisons, table probing (R1), sort partitioning | per routine, on the benchmark |
+| Huge pages (`madvise`) | compiler arenas; the runtime's large allocations | TLB-bound phases: the `mcpp` link |
+| Performance and efficiency cores | longest jobs first; threads for short parallel loops only when they pay (a 6 us loop takes 1 ms today) | `--time` |
+| Code layout | profile-guided, function-ordered release build of the compiler | B6 |
+
+**GPU.** Not planned. This machine has an RTX 4080, so the question was measured rather than assumed:
+
+- Making a CUDA device usable takes 105-120 ms warm (250 ms cold, `cuInit` and a context); moving 1 MB to it and back takes 0.3 ms. FTLC compiles the five-kernel file in 14-20 ms in all, so a compiler process cannot start the device and gain. Only a resident server could pay that once.
+- Even then, what could run on it is small: in FTLC's link of itself (2.3 s), lexing with preprocessing is 6%, and preprocessing follows macro state token by token.
+- The two largest parts of compilation, preprocessing (macro state) and semantic analysis (lookup, templates, constant evaluation), are chains of dependencies, not data-parallel work. Optimization and code generation already run per function on all cores.
+- A research compiler, [Pareas](https://github.com/Snektron/pareas), runs a whole pipeline on a GPU, for a small imperative language; nothing comparable exists for C++.
+- Revisit if a resident server (M6) shows a large data-parallel phase, such as hashing thousands of files.
+
+## 10. Layout and coupling
+
+```
+modules/
+  cppiso/   C++ standard features (C++ Modules)      exists
+  accel/    build speed: deferred and shared checks  exists
+            cache/, resident/, batch/                new
+  opt/      run speed: containers, allocator, this repository's passes   new
+  sys/      exists
+tests/bench/  the benchmark
+```
+
+- `src/` follows upstream's layout. This repository's work lives under `modules/`; `src/` gets narrow hooks (an interface, a callback, an include) that call into it.
+- An exception needs a measured performance reason, written in the PR.
+- CI reports the lines of `src/` that differ from the ported upstream release, so that coupling is visible.
+
+## 11. Benchmark (`tests/bench/`)
+
+`tests/bench/run.py` (M1) writes the report; the incremental matrix of `tests/bench/incremental.cpp` stays.
+
+- **Programs.** K: kernels (the five above, plus large and string-keyed hash tables, virtual calls, formatting, a vectorizable pipeline, exceptions, template- and `constexpr`-heavy compiles). G: the generated project at 200 and 2000 modules, in headers, modules and Blood form. R: FTLC and `mcpp`.
+- **Scenarios.** Clean release and debug; nothing changed; comment; body in an implementation unit; body in an interface unit; private signature; exported signature; new unit; new import; a second project directory that shares the build system's cache.
+- **Measures.** Wall, CPU, peak memory, binary size, run time.
+- **Method.** Compilers in turn, order rotated; single-threaded runs pinned to one performance core; only samples with at least 90% idle count, others are marked; an edit changes the generated code, and incremental samples follow one change and its reversal; 5 rounds or more; minimum and median; an A/A copy; outputs must be identical.
+- **One command** writes the report. CI runs K and G-200 against upstream: it fails when a build fails or outputs differ, and reports the ratios.
+
+## 12. Milestones
+
+One PR per milestone, squashed into `main`.
+
+| ID | Content | Depends on | Acceptance | Size |
+|---|---|---|---|---|
+| M1 | Benchmark and controlled baseline | | one command writes the report; A/A within 3%; outputs identical | S |
+| M2 | Containers and allocator (R1-R3) | M1 | words and large tables at most 0.8x of Blood; trees at most Blood's; standard containers pass tests of reference stability, bucket interface and iterator rules | M |
+| M3 | Port from upstream 0.5.x | M1 | each port gains at least 3% somewhere and loses no case by more than 3% | M |
+| M4 | Build flow (B1) and the `mcpp` side | M1 | modules through `mcpp` at most 1.2x one command; FTLC's self-build through `mcpp` at most upstream's one command | M, plus `mcpp` |
+| M5 | Cache and early cutoff (B2) | M3 | a comment edit of `mcpp` that no line-dependent construct follows under 1 s | M |
+| M6 | Resident front end and incremental back end (B3, B4), measurement first | M5 | one-unit edit of `mcpp` at most half of Clang's time; bytes equal to a clean build | L |
+| M7 | Parallel front end, compiler's data layout and release build (B5, B6) | M3 | clean link of `mcpp` and FTLC at least 2x faster than today; peak memory halved | L |
+| M8 | Vectorization and whole-program optimizations (R4-R6) | M3 | run target of section 1 on all of K | L |
+
+## 13. Risks
+
+- A faster container changes iteration order. The standard does not promise it, but programs that rely on it change behavior.
+- The prototypes have no growth, erase or long keys; finished containers will be somewhat slower than section 4.
+- Upstream moves fast (0.4.28 to 0.5.1 in a day). "Faster than upstream" has to be re-proven for every release.
+- A resident front end holds gigabytes for large projects and must give the same bytes as a clean build.
+- The development machine is often loaded; acceptance runs need idle windows or a dedicated runner.
+
+## 14. Decisions
+
+| ID | Question | State |
+|---|---|---|
+| D1 | What counts as "faster than all"? | Decided: parity is the floor; targets in section 1. |
+| D2 | Large-project edits: resident front end, or per-unit code generation for development builds? | Decided: resident front end; it keeps cross-unit optimization. |
+| D3 | Upstream: port by area with measurements, instead of merging? | Decided: yes. |
+| D4 | May M4 change `mcpp` (whole-program toolchain capability)? | Decided: yes, developed in a local worktree of `mcpp`, reported through mcpp#1169. |
+| D5 | Keep per-unit checking at `-c` as the default under `mcpp`? | Decided: yes; `=fast` stays a choice. |
+| D6 | May the output differ from upstream's for run-speed work? | Decided with D1: yes, with run-time gates. |
+| D7 | Should the flat container (R2) become the default behind `std::unordered_map`? | Decided: no; it breaks programs that keep references. R1 already beats Blood in the prototype. |

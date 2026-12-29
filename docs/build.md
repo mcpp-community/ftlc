@@ -83,6 +83,27 @@ MCPP_TOOLCHAIN=llvm@23.1.6 MCPP_BIN_FTLC=$PWD/build/stage2 mcpp test --no-progra
 `FTLC_TEST_MCPP` builds their programs with an mcpp toolchain such as `path:$PWD/build/toolchain`, and
 `FTLC_BENCH=1` runs the benchmarks. `tests/cts/cppiso/known-failures` lists the module cases that do not pass yet.
 
+## Benchmark
+
+`tests/bench/run.py` compares FTLC with other compilers: it times their builds and their programs, checks that all of
+them print the same and writes `report.md` (with the raw samples beside it).
+
+```sh
+python3 tests/bench/run.py --config bench.json --out bench-report
+```
+
+The configuration names the compilers of the machine, so it stays out of the repository;
+`tests/bench/config.example.json` shows its form. Suites (`--suites`, all by default):
+
+- `kernels`: the programs of `tests/bench/kernels`, compile time and run time;
+- `single`: one source file, release and debug, clean and after an edit;
+- `project`: a generated project of `project_sizes` modules, as headers, as C++ modules built by mcpp and in Blood,
+  through the edits `tests/bench/gen.py` lists;
+- `real`: the projects under `real`, and each compiler of `self_build` compiling its own sources.
+
+A sample counts if the machine was at least 90% idle just before it, and the candidate is measured twice; read a
+difference only if it is larger than the one between those two columns.
+
 ## Self-hosting
 
 `tools/selfhost.sh` builds FTLC with mcpp and FTLC three times over and checks that stages 2 and 3 are the same
