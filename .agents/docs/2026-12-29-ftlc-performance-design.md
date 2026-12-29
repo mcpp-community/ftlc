@@ -220,6 +220,14 @@ M7, memory. The same link peaks at 7.2 GB. A Clang debug build of the compiler g
 
 - A link gives each later unit a copy of a header's statics. Variables in unnamed namespaces of the units' own files were copied too: 61,000 copies, arrays of up to 256 KB among them, none reachable by any unit. Only headers' statics are copied now, and the peak is 6.6 GB.
 
+M7, front end. A sampled profile of the same link showed three costs that grow faster than the program. Each is now bounded by what it needs, and the link's output is the same bytes:
+
+- Moving the current function's recorded calls past new temporaries scanned every call recorded, up to 70,000 of them: 97 million entries looked at in the first 16,384 moves, 145,000 now.
+- The link's end-of-unit fixpoint spelled the signature of every address-taken function again on each pass. Each function's is made once.
+- Each element of an initializer list put every temporary alive into a new hash map, though it uses at most a few: 8 million insertions in the first 4,096 elements. They are looked for from the newest.
+
+`parse + sema` of the link went from 4.58 to 4.15 s (best of 6 in turn, machine loaded), the whole link from 8.96 to 8.58 s.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.
@@ -232,6 +240,8 @@ Replace what is slow, rather than tune around it.
 | R4 | Vectorizer and value numbering: port upstream 0.5.x where kernels show a gain; compare the nbody loop with Clang's. | nbody to parity or better |
 | R5 | Whole-program optimizations no per-unit compiler has: devirtualization, stack allocation of non-escaping objects, layout of data whose address does not escape. | allocation-heavy and object-oriented kernels |
 | R6 | Strings, formatting, number conversion, comparison sorts: SIMD routines. | new kernels of M1 |
+
+R4, nbody (0.59 s against Clang's 0.53): Clang unrolls both loops over the 5 bodies and computes the square roots and divisions of 4 pairs in one `ymm` register. FTLC keeps the inner loop, whose body is over the unroller's limit for nests. Raising the limit alone is slower (0.72 s): the pair vectorizer then packs `y` and `z`, which the position update stored as `x, y` and `z`, so the loads wait for the stores. Parity needs vectorization across iterations, which FTLC does not have.
 
 The library work (R1-R3, R6) lives in `modules/opt/` and is wired into the runtime prelude by a narrow hook. Output then differs from upstream's, so for those parts the byte-identity gate S1 becomes a run-time comparison, as the implementation plan provides.
 

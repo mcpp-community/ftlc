@@ -1619,7 +1619,8 @@ bool Parser::build_fn_dispatchers() {
             for (usize a; (a = k.find(cv)) != String::npos;) k.erase(a, std::strlen(cv));
         return k;
     };
-    UnorderedMap<String, Vec<String>> by_bare;
+    // Built anew each time, as the signatures grow; each function's own is made once.
+    UnorderedMap<StringView, Vec<const String*>> by_bare;
     UnorderedMap<Type*, String> vt_keys;
     auto vt_key = [&](Type* vt) -> const String& {
         auto [it, fresh] = vt_keys.try_emplace(vt);
@@ -1628,8 +1629,11 @@ bool Parser::build_fn_dispatchers() {
     };
     if (unit_langs_)
         for (auto& [k, fs] : addr_taken_)
-            if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
-                by_bare[bare(visible_func_type(*f))].push_back(k);
+            if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end()) {
+                auto& [type, sig] = bare_sigs_[*f];
+                if (type != (*f)->ty) sig = bare(visible_func_type(*f)), type = (*f)->ty;
+                by_bare[sig].push_back(&k);
+            }
     changed |= build_fp_wide();
     bool cands_checked = false;
     auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
@@ -1703,9 +1707,9 @@ bool Parser::build_fn_dispatchers() {
                 info.c_key = bare(&c_view);
             }
             if (auto it = by_bare.find(info.c_key); it != by_bare.end())
-                for (const String& k : it->second)
-                    if (k != sk)
-                        for (Func* f : addr_taken_[k])
+                for (const String* k : it->second)
+                    if (*k != sk)
+                        for (Func* f : addr_taken_[*k])
                             if (!contains(merged, f)) merged.push_back(f);
             if (!merged.empty())
                 for (Func* f : addr_taken_[sk])

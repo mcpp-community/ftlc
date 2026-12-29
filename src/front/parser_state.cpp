@@ -59,10 +59,11 @@ Expr* Parser::build_before_later_temps(usize later, Vec<usize>& starts, const Fu
     later = min(max(later, temps_floor_), temps_.size());
     Vec<Var*> held(temps_.begin() + later, temps_.end());
     temps_.resize(later);
-    usize calls = exc_calls_.size();
+    // Only this function's calls move, and none of them comes before the first one it noted.
+    usize calls = exc_calls_.size(), from = fn_exc_from(calls);
     Expr* e = build();
     if (usize made = temps_.size() - later; made && !held.empty()) {
-        for (usize c = 0; c < min(calls, exc_calls_.size()); ++c) {
+        for (usize c = from; c < min(calls, exc_calls_.size()); ++c) {
             ExcCall& r = exc_calls_[c];
             if (r.fn != fn_) continue;
             if (r.temps > later) r.temps += made;
@@ -84,16 +85,28 @@ void Parser::calls_in(Expr* e, Vec<Expr*>& out) {
     for (Expr* x : e->cargs()) calls_in(x, out);
 }
 
+static void vars_used(const Expr* e, Vec<Var*>& out) {  // as first_temp walks them
+    if (!e) return;
+    if (e->kind == ExprKind::Var && e->var) out.push_back(e->var);
+    vars_used(e->a, out);
+    if (e->kind != ExprKind::Call) vars_used(e->b, out);
+    vars_used(e->third(), out);
+    for (const Expr* x : e->cargs()) vars_used(x, out);
+}
+
 void Parser::add_elem_cleanup(Expr* calls_of, usize mark, Expr* elem) {
     if (live_.size() <= mark) return;
     Vec<Expr*> calls;
     calls_in(calls_of, calls);
     usize first = SIZE_MAX;
     if (elem && !temps_.empty()) {
-        UnorderedMap<Var*, usize> at;
-        for (usize i = 0; i < temps_.size(); ++i) at[temps_[i]] = i;
-        first_temp(elem, at, first);
-        if (first == SIZE_MAX) first = temps_.size();
+        // The lowest of the temporaries `elem` uses, each where it was pushed last. An element's own are the newest,
+        // and an initializer list has as many elements as it has temporaries, so no index of them all is built here.
+        Vec<Var*> used;
+        vars_used(elem, used);
+        first = temps_.size();
+        for (usize i = temps_.size(); i-- > 0 && !used.empty();)
+            if (std::erase(used, temps_[i])) first = i;
     }
     for (Expr* c : calls) {
         Expr* slot = first && first != SIZE_MAX ? int_lit(0, int_type, c->loc) : nullptr;
