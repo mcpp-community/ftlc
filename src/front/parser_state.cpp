@@ -1027,7 +1027,9 @@ void Parser::declare_checked(u32 sym, EntryKind kind, void* p, i64 value, SrcLoc
                 if (auto [v, fresh] = tu_prev_consts_.try_emplace(sym, value); !fresh && v->second != value)
                     tu_distinct_typedefs_.insert(sym);
         } else if (kind == EntryKind::Var && !in_runtime() && (decl_internal_ || (cur_ns_ && nss_[cur_ns_].sym == 0))) {
-            header_statics_.push_back({sym, static_cast<Var*>(p)}), static_cast<Var*>(p)->header_static = 1;
+            static_cast<Var*>(p)->header_static = 1;
+            // Only a header's gets each later unit a copy: no other unit reaches one of the unit's own file.
+            if (!in_tu_main(at)) header_statics_.push_back({sym, static_cast<Var*>(p)});
             if (Var* o = !stack.empty() && stack.back().depth == 0 && stack.back().ns == cur_ns_
                         && stack.back().kind == EntryKind::Var ? static_cast<Var*>(stack.back().p) : nullptr;
                 o && o->header_static)

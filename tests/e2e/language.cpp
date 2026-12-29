@@ -184,6 +184,69 @@ std::string run_c_units() {
     return e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out;
 }
 
+// Each unit has its own statics, however the units are ordered: of a header that every unit reads again (mutable.h), of
+// one a link reads once for all of them (constant.h), and those in the unnamed namespaces of the units' own files.
+std::string run_header_statics(std::vector<std::string> units) {
+    const fs::path dir = temp_dir() / "header-statics";
+    fs::create_directories(dir);
+    std::ofstream(dir / "mutable.h") << R"(#pragma once
+static int plain;
+static int target;
+static int* pointer = &target;
+static int table[4] = {1, 2, 3, 4};
+static int* into_table = &table[2];
+)";
+    std::ofstream(dir / "constant.h") << R"(#pragma once
+constexpr int k = 5;
+constexpr char text[] = "abc";
+constexpr int q = 7;
+namespace { constexpr int hidden = 3; }
+template <const int& R> int* by_ref() { static int n; return &n; }
+)";
+    // The functions are declared in main.cpp, not in a header: one declared in a header counts as the header's code.
+    std::ofstream(dir / "seen.h") << "#pragma once\nstruct Seen { const int* k; const char* text; int* ref; const int* hidden; };\n";
+    const std::string head = "#include \"mutable.h\"\n#include \"constant.h\"\n#include \"seen.h\"\n";
+    std::ofstream(dir / "a.cpp") << head << R"(
+namespace { int local = 100; }
+int a() { plain = 1; *pointer = 10; *into_table = 30; return plain + target + table[2] + local++; }
+Seen a_seen() { return {&k, text, by_ref<q>(), &hidden}; }
+)";
+    std::ofstream(dir / "b.cpp") << head << R"(
+void b() { target = 5; *into_table = 8; }
+Seen b_seen() { return {nullptr, nullptr, by_ref<q>(), nullptr}; }
+)";
+    std::ofstream(dir / "c.cpp") << head << R"(
+namespace { long local = 200; }
+int c() {
+    int before = plain + target + table[2];
+    target = 3;
+    table[2] = 4;
+    return before * 100 + *pointer * 10 + *into_table + int(local++);
+}
+Seen c_seen() { return {&k, text, by_ref<q>(), &hidden}; }
+)";
+    std::ofstream(dir / "d.cpp") << head << "int d() { return *pointer + *into_table + plain; }\n";
+    std::ofstream(dir / "main.cpp") << "#include <cstdio>\n" << head << R"(
+Seen a_seen(), b_seen(), c_seen();
+int a(), c(), d();
+void b();
+int main() {
+    const int x = a();
+    b();
+    const int y = c();
+    const Seen s = a_seen(), t = b_seen(), u = c_seen();
+    std::printf("%d %d %d %d, shared %d %d %d %d %d %d\n", x, y, d(), target + plain + *pointer, s.k == u.k,
+                s.text == u.text, s.ref == t.ref, s.ref == u.ref, u.k == &k, s.hidden == u.hidden);
+}
+)";
+    std::vector<std::string> argv{e2e::program("ftlc"), "-std=c++23", "-O2"};
+    argv.append_range(units);
+    argv.append_range(std::array<std::string, 2>{"-o", "app"});
+    const auto built = e2e::run({.argv = argv, .cwd = dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+    expect(fatal(e2e::succeeded(built))) << built.err;
+    return e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out;
+}
+
 // A dependency scan names an embedded file without reading it, and finds the same module declarations; a build reads it.
 void check_embed() {
     const fs::path dir = temp_dir() / "embed";
@@ -481,6 +544,12 @@ E2E language{"language rules", [] {
         expect(eq(run("unwinding", unwinding), std::string(unwound)));
     };
     "many objects alive at once make linear code"_test = [] { check_many_objects(); };
+    "each unit's statics of a header are its own"_test = [] {
+        for (const auto& units : {std::vector<std::string>{"a.cpp", "b.cpp", "c.cpp", "d.cpp", "main.cpp"},
+                                  std::vector<std::string>{"main.cpp", "d.cpp", "c.cpp", "b.cpp", "a.cpp"},
+                                  std::vector<std::string>{"b.cpp", "d.cpp", "a.cpp", "main.cpp", "c.cpp"}})
+            expect(eq(run_header_statics(units), std::string("141 534 3 0, shared 0 0 0 0 0 0\n")));
+    };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));
     };
