@@ -26,7 +26,21 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from verify import BASELINE  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-ENV = dict(os.environ, FTLC_NOCACHE="1")
+
+
+def physical_cores():
+    """One for each core this process may use: what a release of this tree takes as its number of jobs."""
+    cpus = os.sched_getaffinity(0)
+    try:
+        return len({pathlib.Path(f"/sys/devices/system/cpu/cpu{c}/topology/thread_siblings_list").read_text()
+                    for c in cpus})
+    except OSError:
+        return len(cpus)
+
+
+# Both sides run with the same number of jobs: upstream counts fewer cores than there are where cores differ in their
+# threads, and more jobs take more memory.
+ENV = dict(os.environ, FTLC_NOCACHE="1", FTLC_JOBS=str(physical_cores()))
 WARN = "-Wall -Wextra -Wno-unused-parameter"
 
 
