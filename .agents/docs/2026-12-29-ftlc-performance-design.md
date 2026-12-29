@@ -220,6 +220,8 @@ M7, memory. The same link peaks at 7.2 GB. A Clang debug build of the compiler g
 
 - A link gives each later unit a copy of a header's statics. Variables in unnamed namespaces of the units' own files were copied too: 61,000 copies, arrays of up to 256 KB among them, none reachable by any unit. Only headers' statics are copied now, and the peak is 6.6 GB.
 
+M7, memory, measured again: the link peaks at 6.1 GB. Lowering starts with the AST in the arenas (2.3 GB, released when it ends) and 0.6 GB of other front-end objects. Lowering adds about 1.1 GB of IR and inlining another 1.1 GB (12 million instructions become 20 million), and code generation about 0.5 GB of heap. Halving the peak needs lowering and code generation that go function by function and release each tree and body as they go. Not started.
+
 M7, front end. A sampled profile of the same link showed three costs that grow faster than the program. Each is now bounded by what it needs, and the link's output is the same bytes:
 
 - Moving the current function's recorded calls past new temporaries scanned every call recorded, up to 70,000 of them: 97 million entries looked at in the first 16,384 moves, 145,000 now.
@@ -250,7 +252,30 @@ Replace what is slow, rather than tune around it.
 | R5 | Whole-program optimizations no per-unit compiler has: devirtualization, stack allocation of non-escaping objects, layout of data whose address does not escape. | allocation-heavy and object-oriented kernels |
 | R6 | Strings, formatting, number conversion, comparison sorts: SIMD routines. | new kernels of M1 |
 
-R4, nbody (0.59 s against Clang's 0.53): Clang unrolls both loops over the 5 bodies and computes the square roots and divisions of 4 pairs in one `ymm` register. FTLC keeps the inner loop, whose body is over the unroller's limit for nests. Raising the limit alone is slower (0.72 s): the pair vectorizer then packs `y` and `z`, which the position update stored as `x, y` and `z`, so the loads wait for the stores. Parity needs vectorization across iterations, which FTLC does not have.
+R4, first part. With the benchmark's flags, idle, nbody took 0.59 s against Clang's 0.54 and the streams pipeline 0.83 s against 0.76; every other run workload was level with the best or ahead of it (table below). Three causes and a limit:
+
+- A running maximum of `int` whose result is widened after the loop was computed in 64-bit lanes: the comparison with the running value counted as a reason to widen the accumulator. Only a test against a value the loop does not change counts now.
+- Unrolled by hand, nbody ran slower. Of `dx*dx + dy*dy + dz*dz` the pair vectorizer packed the `y` and `z` terms, whose loads cross the two stores of the position update. The two terms of the inner addition are tried first now.
+- In the unrolled block an address is written several times, and a store was paired only with the next one in address order. It is paired with the nearest store of the following 8 bytes.
+- The outer loop was 11 instructions over the unroller's nest limit (651 against 640). The limit is 768.
+
+Measured in turn with the build before it: nbody 0.59 to 0.56 s, level with Blood; the pipeline 0.81 to 0.73 s, ahead of Clang. What is left of nbody: Clang computes the square roots and divisions of 4 pairs in one `ymm` register, which needs vectorization across iterations.
+
+Run time before these changes, idle, minimum of 7 (seconds):
+
+| Workload | Clang | GCC | Blood | upstream 0.5.3 | FTLC |
+|---|---|---|---|---|---|
+| nbody | **0.538** | 0.596 | 0.559 | 0.590 | 0.589 |
+| trees | 1.251 | 0.819 | 0.278 | 0.352 | **0.271** |
+| words | 0.724 | 0.692 | 0.302 | 0.372 | **0.289** |
+| sort | 0.709 | 1.646 | 0.331 | **0.287** | 0.288 |
+| sieve | 0.630 | 0.621 | 0.609 | **0.576** | 0.577 |
+| large tables | 1.626 | 1.333 | | 0.483 | **0.452** |
+| long keys | 2.040 | 2.134 | | 1.493 | **1.337** |
+| virtual calls | 0.939 | 0.958 | | 0.818 | **0.817** |
+| exceptions | 1.155 | 0.526 | | **0.066** | **0.066** |
+| formatting | 0.580 | 0.633 | | **0.267** | **0.267** |
+| pipeline | **0.759** | 0.891 | | 0.824 | 0.826 |
 
 The library work (R1-R3, R6) lives in `modules/opt/` and is wired into the runtime prelude by a narrow hook. Output then differs from upstream's, so for those parts the byte-identity gate S1 becomes a run-time comparison, as the implementation plan provides.
 
