@@ -56,6 +56,15 @@ struct __ftl_cnode<K, V, false> {
   __ftl_cnode* prev;
   bool follows;
 };
+// Adds a key that is not there. Out of line, so that finding one that is stays small enough to be inlined into the
+// caller's loop; a free function, because the library's member functions do not keep a noinline.
+[[gnu::noinline]] template <bool mv, class T, class K, class Node>
+Node* __ftl_table_add(T* t, const K& k, unsigned long long c, Node* f, Node* hint) {
+  t->grow();
+  Node* nd = t->template newKey<mv>(k);
+  t->attach(nd, c, f, hint);
+  return nd;
+}
 template <class K, class V, class H = hash<K>, class E = equal_to<K>, bool M = false>
 struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode<K, V, __ftl_hcache<K, H>>, V> {
   using __ftl_relocatable = void;
@@ -255,10 +264,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     unsigned long long c = code(k);
     Node* f = findCode(k, c);
     if (f && !multi) return f;
-    grow();
-    Node* nd = newKey<mv>(k);
-    attach(nd, c, f, hint);
-    return nd;
+    return __ftl_table_add<mv>(this, k, c, f, hint);
   }
   Node* insertNode(Node* nd, bool multi, Node* hint = nullptr) {
     unsigned long long c = code(nd->kv.first);
