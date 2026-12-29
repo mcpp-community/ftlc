@@ -117,7 +117,7 @@ only declares, goes unreported.
 On Linux, `FTLC_RESIDENT=1` speeds up the link that follows an edit. A link that finds a file changed since the last
 link of the same command leaves a process behind, which holds what was parsed before that file. The next such link
 hands itself to it, and parses only from there on. The program is the same as a whole link writes; a change in an
-earlier file, a header of one, a flag or the environment, and any error, make the link run as a whole.
+earlier file, a header of one, a flag, an `FTLC_` variable or the compiler, and any error, make the link run as a whole.
 
 ```sh
 export FTLC_RESIDENT=1

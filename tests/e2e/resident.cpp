@@ -49,7 +49,7 @@ struct Tree {
         fs::remove_all(runtime, ignored);  // the resident processes see their sockets gone and exit
     }
 
-    e2e::outcome ftlc(std::vector<std::string> arguments, bool resident = false, std::string other = "") const {
+    e2e::outcome ftlc(std::vector<std::string> arguments, bool resident = false, std::string jobs = "") const {
         arguments.insert(arguments.begin(), e2e::program("ftlc"));
         std::vector<std::pair<std::string, std::optional<std::string>>> environment{
             {"FTLC_NOCACHE", cached ? std::nullopt : std::optional<std::string>("1")},
@@ -62,7 +62,9 @@ struct Tree {
             {"FTLC_RESIDENT", resident ? std::optional<std::string>("1") : std::nullopt},
             {"FTLC_RESIDENT_LOG", (dir / "log").string()},
             {"FTLC_RESIDENT_TIMEOUT", "30"},
-            {"OTHER", other}};
+            {"FTLC_JOBS", jobs.empty() ? std::nullopt : std::optional<std::string>(jobs)},
+            // A variable that changes from one command to the next, as a build tool's do.
+            {"BUILD_RUN", std::to_string(std::random_device{}())}};
         return e2e::run({.argv = std::move(arguments), .cwd = dir, .env = environment, .timeout = 120s});
     }
 
@@ -75,11 +77,11 @@ struct Tree {
         expect(fatal(e2e::succeeded(r))) << r.err;
     }
 
-    e2e::outcome link(std::string_view out, bool resident, std::string other = "") const {
+    e2e::outcome link(std::string_view out, bool resident, std::string jobs = "") const {
         std::vector<std::string> arguments{"-O2"};
         arguments.append_range(flags);
         arguments.append_range(std::array<std::string, 5>{"a.o", "b.o", "c.o", "-o", std::string(out)});
-        return ftlc(arguments, resident, other);
+        return ftlc(arguments, resident, jobs);
     }
 
     // The lines of the log that end so.
@@ -91,14 +93,14 @@ struct Tree {
     }
 
     // Rewrites a unit, links resident, and checks the program against a link of the same objects from nothing.
-    void edit(std::string_view unit, std::string_view text, std::string_view printed, std::string other = "") const {
+    void edit(std::string_view unit, std::string_view text, std::string_view printed, std::string jobs = "") const {
         write(dir / (std::string(unit) + ".cpp"), text);
         compile(unit);
-        check(printed, other);
+        check(printed, jobs);
     }
 
-    void check(std::string_view printed, std::string other = "") const {
-        const auto resident = link("app", true, other);
+    void check(std::string_view printed, std::string jobs = "") const {
+        const auto resident = link("app", true, jobs);
         expect(fatal(e2e::succeeded(resident))) << resident.err;
         const auto whole = link("whole", false);
         expect(fatal(e2e::succeeded(whole))) << whole.err;
@@ -179,7 +181,7 @@ E2E resident{"resident link", [] {
         tree.did("could not link: exits", 1);
     };
 
-    "a changed header, a changed flag and another environment are linked whole"_test = [] {
+    "a changed header, a changed flag and another FTLC variable are linked whole"_test = [] {
         const Tree tree("changes");
         tree.start();
         write(tree.dir / "s.h", "inline int scale() { return 30; }\n");
@@ -193,8 +195,8 @@ E2E resident{"resident link", [] {
         tree.did("a unit's flags changed", 1);
 
         tree.edit("c", "int c_value() { return 104; }\nconst char* c_name() { return \"c\"; }\n", "31 104 bee c\n");
-        tree.edit("c", "int c_value() { return 105; }\nconst char* c_name() { return \"c\"; }\n", "31 105 bee c\n", "other");
-        tree.did("another compiler or environment: exits", 1);
+        tree.edit("c", "int c_value() { return 105; }\nconst char* c_name() { return \"c\"; }\n", "31 105 bee c\n", "3");
+        tree.did("another compiler or FTLC variable: exits", 1);
     };
 
     "the link cache keeps what a resident process links"_test = [] {

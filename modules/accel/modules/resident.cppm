@@ -3,8 +3,8 @@
 
 // The resident link (FTLC_RESIDENT=1, Linux only). A link that finds a unit changed since the last link of the same
 // command forks as its parser reaches that unit: the child keeps what has been parsed and listens. The next such link
-// sends it the output's name and its standard streams, and a fork of it reads the program again, has the parser take
-// it over from that unit (resume_parse) and finishes the link. Whatever cannot be taken over, and any error there,
+// sends it the output's name, its environment and its standard streams, and a fork of it reads the program again, has
+// the parser take it over from that unit (resume_parse) and finishes the link. Whatever cannot be taken over, and any error there,
 // leaves the link to run as a whole, which makes a new resident process. One exits on its first failure, when another
 // takes its place, or after FTLC_RESIDENT_TIMEOUT seconds (600) without a link. FTLC_RESIDENT_LOG=<file> records
 // what they did.
@@ -23,7 +23,7 @@ namespace Ftl::Accel::Resident {
 
 struct State {
     String socket;  // empty: not a link a resident process takes
-    u64 stamp = 0;  // of the compiler and the environment: a process made under another one is of no use
+    u64 stamp = 0;  // of the compiler and its variables: a process made under other ones is of no use
     u64 settings = 0;  // of the units' flags, at the stop
     usize stop = 0;    // the number of units parsed before the stop
     bool resumed = false;
@@ -78,12 +78,10 @@ inline void open_link(int argc, char** argv, int (*link)(const char* output)) {
     }
     stamp.add_u64(u64(exe.st_size)).add_u64(u64(exe.st_mtim.tv_sec)).add_u64(u64(exe.st_mtim.tv_nsec))
         .add_u64(u64(exe.st_ino));
-    for (char** e = environ; *e; ++e) {
-        StringView v = *e;
-        // What a shell or a build tool changes from one command to the next.
-        if (v.starts_with("_=") || v.starts_with("OLDPWD=") || v.starts_with("SHLVL=")) continue;
-        stamp.field(v);
-    }
+    // FTLC reads its own variables once. The rest of the environment comes with each link: build tools change some
+    // of it from one command to the next.
+    for (char** e = environ; *e; ++e)
+        if (StringView v = *e; v.starts_with("FTLC_")) stamp.field(v);
     String socket = dir + "/" + command.finish().hex();
     if (socket.size() >= sizeof(sockaddr_un{}.sun_path)) return;
     state.socket = std::move(socket), state.stamp = stamp.finish().lo, state.link = link;
@@ -104,8 +102,10 @@ inline bool ask(const char* output) {
     sockaddr_un a = address();
     char reply = 1;
     if (connect(s, reinterpret_cast<const sockaddr*>(&a), sizeof a) == 0) {
+        // The stamp, the output's name and each variable, each text ended by a zero.
         String request(reinterpret_cast<const char*>(&state.stamp), 8);
-        request += output;
+        request.append(output, std::strlen(output) + 1);
+        for (char** e = environ; *e; ++e) request.append(*e, std::strlen(*e) + 1);
         const int streams[3] = {0, 1, 2};
         std::fflush(nullptr);
         if (Sys::send_descriptors(s, request.data(), request.size(), streams, 3))
@@ -118,28 +118,34 @@ inline bool ask(const char* output) {
 // Runs one link for a client in a fork of this process, under the signal handling `piped` of the link for a closed pipe.
 // False where this process is of no more use.
 inline bool answer(int client, int listener, const struct sigaction& piped) {
-    char request[8192];
+    static Vec<char> request(usize{1} << 20);  // a longer one does not fit the socket
     int streams[3] = {-1, -1, -1}, n = 0;
-    ssize_t size = Sys::receive_descriptors(client, request, sizeof request, streams, &n);
+    ssize_t size = Sys::receive_descriptors(client, request.data(), request.size(), streams, &n);
     auto close_streams = [&] {
         for (int k = 0; k < n; ++k) close(streams[k]);
     };
-    if (size < 8 || size == ssize_t(sizeof request) || n != 3) return close_streams(), true;
+    if (size <= 8 || usize(size) == request.size() || n != 3 || request[usize(size) - 1])
+        return close_streams(), true;
     u64 stamp;
-    std::memcpy(&stamp, request, 8);
+    std::memcpy(&stamp, request.data(), 8);
     if (stamp != state.stamp) {
-        log("another compiler or environment: exits");
+        log("another compiler or FTLC variable: exits");
         return close_streams(), false;  // closing the connection tells the client
     }
-    String output(request + 8, usize(size) - 8);
+    char* output = request.data() + 8;
     int said = Sys::memory_file("ftlc-resident");
     pid_t pid = said < 0 ? -1 : fork();
     if (pid == 0) {
         dup2(streams[0], 0), dup2(streams[1], 1), dup2(said, 2);
         close(client), close(listener), close(said), close_streams();
         sigaction(Sys::SigPipe, &piped, nullptr);
+        static Vec<char*> environment;
+        for (char* e = output + std::strlen(output) + 1; e < request.data() + size; e += std::strlen(e) + 1)
+            environment.push_back(e);
+        environment.push_back(nullptr);
+        environ = environment.data();
         state.resumed = true;
-        int status = state.link(output.c_str());
+        int status = state.link(output);
         std::fflush(nullptr);
         _exit(status);
     }
