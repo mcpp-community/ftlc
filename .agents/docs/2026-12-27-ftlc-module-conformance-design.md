@@ -290,7 +290,7 @@ Principle: acceleration does not change semantics, each item can be turned off o
 
 | Item | Content | Measured or expected |
 |---|---|---|
-| Huge page policy | "front-end runs always turn huge pages off" made a single `-c` 10% slower. Now both conditions must hold: 4 front ends already running (the slots are abstract socket names, released by the kernel when the process ends); free memory in blocks of 2 MB or more below 128 MB per CPU (read from `/proc/buddyinfo`). Otherwise as upstream | single 0.98–1.01; 32 concurrent 0.60 on the fragmented local machine |
+| Huge page policy | Huge pages speed a long compile and, when free memory is fragmented, cost a short one more than they save. Where free memory in blocks of 2 MB or more is below 128 MB per CPU (`/proc/buddyinfo`), the compiler starts without them (`PR_SET_THP_DISABLE`) and takes them back once its arenas pass 128 MB, for as long as 1 GB of such memory is free. Otherwise as upstream. Earlier rules: "front ends always without" (single `-c` 10% slower), "without beyond 4 running front ends" (the first four stalled in compaction like the others), "always without while fragmented" (single `-c` 8% and `-O3` 6% slower) | fragmented, against upstream: `unity.cpp -c` 1.04, `-O3` 1.00, 32 concurrent units of standard headers 0.49; 40 small compiles one after another still 1.08 |
 | Deferred checking (switch, off by default) | `-c` only preprocesses and records dependencies, the unit record and the BMI; checking happens at link time. `-fdefer-check`: the link checks each unit on its own (in parallel, sharing the parsing of imports, passes cached by the hash of the unit record), accepting and rejecting as `-c` does; `-fdefer-check=fast`: only the whole-program check | measurements in §7 of the plan |
 | Interface digest | decide whether importers rebuild by interface content rather than source bytes | less valuable after deferred checking; as needed |
 | Skip function bodies on import | do not parse non-inline, non-template bodies | benefit to be measured |
@@ -340,7 +340,7 @@ Thresholds and methods are in §1 of the plan.
 | Incomplete rollback silently looks up wrong | compare the name table after rollback; U0 first, switch to C-b if it fails |
 | The link is still a single serial front end, memory already 4 GB | not solved here; record the data |
 | Problems after K5 and K6, size unknown | take stock and report as soon as the link gets through |
-| The huge page check is Linux only; slots are counted per network namespace | keep huge pages (upstream behaviour) when the socket or `buddyinfo` is unavailable |
+| The huge page check is Linux only | keep huge pages (upstream behaviour) when `buddyinfo` is unavailable |
 | Header cleanup causes upstream conflicts | constants keep their names; run the header check after every merge |
 | Upstream changes and isolation touch the same parser code | merge at the start of a milestone; module code moves out of upstream files |
 

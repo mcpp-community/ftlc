@@ -24,6 +24,20 @@ namespace Ftl {
 
 thread_local Arena thread_arena;
 Arena& arena() { return thread_arena; }
+// Where free memory is fragmented the compiler does without huge pages: faulting them in costs a short compile more
+// than they save. A compile that turns out large is faster with them, so they come back for one whose arenas pass
+// `large_arenas`, for as long as `spare` bytes of the free memory are in pieces a huge page can take.
+constexpr usize large_arenas = usize{128} << 20;
+constexpr u64 spare = u64{1} << 30;
+std::atomic<bool> huge_pages_withheld{false};
+std::atomic<usize> arenas_mapped{0};
+u64 free_large_memory();
+void review_huge_pages(usize len) {
+#if defined(__linux__)
+    if (!huge_pages_withheld || (arenas_mapped += len) <= large_arenas) return;
+    prctl(Sys::PrSetThpDisable, free_large_memory() < spare, 0, 0, 0);
+#endif
+}
 char* map_aligned_chunks(usize n) {
     constexpr usize size = arena_chunk_size;
     usize len = n * size;
@@ -33,6 +47,7 @@ char* map_aligned_chunks(usize n) {
     if (aligned > at) munmap(m, aligned - at);
     munmap(reinterpret_cast<void*>(aligned + len), at + size - aligned);
     madvise(reinterpret_cast<void*>(aligned), len, Sys::MadvHugepage);
+    review_huge_pages(len);
     return reinterpret_cast<char*>(aligned);
 }
 void* map_chunk() {
@@ -86,17 +101,20 @@ void* chunk_prefetcher(void*) {
 void enable_arena_chunk_prefault() { prefetching = true; }
 void disable_huge_pages() {
 #if defined(__linux__)
+    huge_pages_withheld = true;
     prctl(Sys::PrSetThpDisable, 1, 0, 0, 0);
 #endif
 }
 
-// /proc/buddyinfo lists each zone's free blocks by order, a block being one page << order.
-bool huge_page_memory_is_scarce() {
+// The free memory in blocks of 2 MB or more. /proc/buddyinfo lists each zone's free blocks by order, a block being one
+// page << order. All of it, where that cannot be told.
+u64 free_large_memory() {
+    u64 free = ~u64{0};
 #if defined(__linux__)
     std::FILE* f = std::fopen("/proc/buddyinfo", "r");
-    if (!f) return false;
+    if (!f) return free;
     const u64 page = u64(sysconf(Sys::ScPageSize));
-    u64 free = 0;  // in blocks that hold a 2 MB page without compaction
+    free = 0;
     for (char line[512]; std::fgets(line, sizeof line, f);) {
         char* p = std::strstr(line, "zone");
         if (!p) continue;
@@ -111,7 +129,12 @@ bool huge_page_memory_is_scarce() {
         }
     }
     std::fclose(f);
-    return free < u64(sysconf(Sys::ScProcessorsOnline)) << 27;  // 128 MB per CPU
+#endif
+    return free;
+}
+bool huge_page_memory_is_scarce() {
+#if defined(__linux__)
+    return free_large_memory() < u64(sysconf(Sys::ScProcessorsOnline)) << 27;  // 128 MB per CPU
 #else
     return false;
 #endif
