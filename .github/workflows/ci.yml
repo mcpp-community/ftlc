@@ -39,6 +39,13 @@ jobs:
         run: |
           MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
           install -D "$(find target -type f -path '*/bin/ftlc' -not -path 'target/.build/*')" build/ci/seed
+      - name: An incremental build takes an edited prelude part
+        run: |
+          part=modules/opt/containers/unordered_table.hpp
+          echo 'inline constexpr int ftlc_rebuild_probe = 0;' >> $part
+          MCPP_TOOLCHAIN=llvm@23.1.6 mcpp build --release
+          git checkout -- $part
+          find target -name runtime_embed.cpp -exec grep -l ftlc_rebuild_probe {} + | grep -q .
       - name: Upstream and this tree, built as releases are
         run: |
           python3 tools/perf.py build build/ci/upstream --seed build/ci/seed --upstream
