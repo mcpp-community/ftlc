@@ -19,6 +19,11 @@ int main() {
     mcpp::include_dir(gen.c_str());
     mcpp::source((gen + "/runtime_embed.cpp").c_str());
     mcpp::source((gen + "/libimage_embed.cpp").c_str());
-    mcpp::rerun_if_changed_glob("src/**");
-    mcpp::rerun_if_changed_glob("modules/**");  // the prelude takes parts from modules/opt
+    // A glob is keyed by which files match it, not by what they hold, so each file the generators may read is also
+    // named by itself. The prelude takes parts from modules/opt.
+    for (const char* tree : {"src", "modules"}) {
+        mcpp::rerun_if_changed_glob((std::string(tree) + "/**").c_str());
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(root + "/" + tree))
+            if (entry.is_regular_file()) mcpp::rerun_if_changed(entry.path().c_str());
+    }
 }
