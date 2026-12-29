@@ -1,11 +1,15 @@
 # Checks of the C++ Modules line: LLVM and FTLC both build it, it emits what the merged upstream release emits, the
 # module tests pass, it reaches a fixed point on itself, every target still compiles, and it is not much slower.
 name: ci
+# A change to documentation alone is not checked: no test reads it, and GitHub pauses the workflows of a fork
+# that uses too much of Actions.
 on:
   pull_request:
     branches: [main]
+    paths-ignore: ['**.md', '.agents/**']
   push:
     branches: [main]
+    paths-ignore: ['**.md', '.agents/**']
   workflow_dispatch:
 permissions:
   contents: read
