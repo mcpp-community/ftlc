@@ -71,3 +71,13 @@ jobs:
           python3 tools/perf.py measure build/ci/upstream/ftlc build/ci/ftlc/ftlc --runs 5 --slack 0.13 || rc=$?
           test "$rc" != 1
           python3 tools/perf.py build-time build/ci/upstream build/ci/ftlc --seed build/ci/ftlc/ftlc --runs 5 --slack 0.05
+      # The times of a shared runner are only indicative: this fails when a build fails or two programs disagree.
+      - name: Benchmark programs
+        run: |
+          cat > build/ci/bench.json <<JSON
+          {"candidate": "ftlc", "idle_patience": 2,
+           "compilers": {"ftlc": {"cxx": "$PWD/build/ci/ftlc/ftlc"}, "upstream": {"cxx": "$PWD/build/ci/upstream/ftlc"}},
+           "mcpp": {"toolchains": {"ftlc": "path:$PWD/build/ci/toolchain"}}}
+          JSON
+          python3 tests/bench/run.py --config build/ci/bench.json --suites kernels,project --rounds 2 --out build/ci/bench
+          cat build/ci/bench/report.md >> "$GITHUB_STEP_SUMMARY"

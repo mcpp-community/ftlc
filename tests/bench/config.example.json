@@ -1,0 +1,24 @@
+{
+  "candidate": "ftlc",
+  "compilers": {
+    "clang": {"cxx": "/path/to/llvm/bin/clang++"},
+    "gcc": {"cxx": "/path/to/gcc/bin/g++", "flags": [], "link": ["-static"]},
+    "ftlc": {"cxx": "/path/to/this/ftlc"},
+    "upstream": {"cxx": "/path/to/upstream/ftlc"}
+  },
+  "blood": {"path": "/path/to/blood", "env": {"BLOOD_CC": "/path/to/llvm/bin/clang"}},
+  "mcpp": {
+    "path": "mcpp",
+    "env": {},
+    "toolchains": {"gcc": "gcc@16.1.0", "clang": "llvm@23.1.6", "ftlc": "path:/path/to/ftlc-toolchain"}
+  },
+  "self_build": {"ftlc": "/path/to/this/ftlc", "upstream": "/path/to/upstream/ftlc"},
+  "real": [
+    {"name": "mcpp", "dir": "/path/to/mcpp", "impl": "src/build/prepare/build_dir.cpp", "iface": "src/diag.cppm",
+     "compilers": ["gcc", "clang", "ftlc"]}
+  ],
+  "project_sizes": [200],
+  "real_rounds": 3,
+  "cpus": "0-15",
+  "run_cpu": 2
+}
