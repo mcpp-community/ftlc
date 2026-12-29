@@ -38,7 +38,7 @@ inline unsigned long long __ftl_zero_bytes(unsigned long long x) {
   return (x - 0x0101010101010101ULL) & ~x & 0x8080808080808080ULL;
 }
 inline constexpr unsigned long long __ftl_slot_bits = 0x0080808080808080ULL;
-inline constexpr unsigned long long __ftl_code_mul = 0x9e3779b97f4a7c15ULL;
+inline constexpr unsigned long long __ftl_code_mul = 0x9d0c6a52c20bd06fULL;
 inline unsigned char __ftl_utag(unsigned long long c) { return (unsigned char)(0x80 | (c >> 32 & 0x7f)); }
 
 // What follows is shared by the tables, so that a program holds a few copies of it and not one for every kind of table.
@@ -156,7 +156,8 @@ void* __ftl_table_find(const __ftl_uchunk* b, unsigned long nb, int sh, void* he
 }
 
 template <class K, class H> constexpr bool __ftl_hcache =
-    !(is_same_v<H, hash<K>> && (is_integral_v<K> || is_enum_v<K> || is_pointer_v<K>));
+    !(is_same_v<H, hash<K>> && (is_integral_v<K> || ((is_enum_v<K> || is_pointer_v<K>)
+                                                    && requires(const H& h, const K& k) { { h(k) } noexcept; })));
 // The shared routines read next, back and code by offset: they stay first.
 template <class K, class V, bool C>
 struct __ftl_cnode {
@@ -182,6 +183,7 @@ Node* __ftl_table_add(T* t, const K& k, unsigned long long c, Node* f, Node* hin
 }
 template <class K, class V, class H = hash<K>, class E = equal_to<K>, bool M = false>
 struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode<K, V, __ftl_hcache<K, H>>, V> {
+  using __ftl_lazy_members = void;
   using __ftl_relocatable = void;
   __ftl_no_unique_address H __h{};
   __ftl_no_unique_address E __e{};
@@ -332,6 +334,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     if (nb == 2 ? n >= tiny || ls : (unsigned long)n << ls >= nb) reindex(nb == 2 ? 16 : nb * 2);
   }
   template <bool mv> Node* newKey(const K& k) {
+    static_assert(!mv || is_move_constructible_v<K>, "this moves the key into the container, and the key type cannot be moved");
     Node* nd = (Node*)__ftl_node_make<Node>();
     __ftl_node_key<mv>(nd, __ftl_node_bytes<Node>, (void*)&nd->kv.first, k);
     return nd;
@@ -340,7 +343,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     Node* nd = (Node*)__ftl_node_make<Node>();
     __ftl_node_guard sg{(char*)nd, __ftl_node_bytes<Node>};
     if constexpr (S) new ((void*)&nd->kv.first) K(static_cast<A&&>(a)...);
-    else new ((void*)&nd->kv) pair<K, V>(static_cast<A&&>(a)...);
+    else new ((void*)&nd->kv) __ftl_kv_of<K, V, A&&...>(static_cast<A&&>(a)...);
     sg.p = nullptr;
     return nd;
   }
@@ -349,16 +352,22 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     p->kv.~pair();
     __ftl_node_free((char*)p, __ftl_node_bytes<Node>);
   }
+  // The hint of a multi container, if it is one of k's group.
+  Node* __near(Node* f, Node* hint, const K& k) const {
+    if constexpr (M) return f && hint && __eq(hint->kv.first, k) ? hint : nullptr;
+    else return nullptr;
+  }
   template <bool mv = false> Node* insert(const K& k, bool multi = false, Node* hint = nullptr) {
     unsigned long long c = code(k);
     Node* f = findCode(k, c);
     if (f && !multi) return f;
-    return __ftl_table_add<mv>(this, k, c, f, hint);
+    return __ftl_table_add<mv>(this, k, c, f, __near(f, hint, k));
   }
   Node* insertNode(Node* nd, bool multi, Node* hint = nullptr) {
     unsigned long long c = code(nd->kv.first);
     Node* f = findCode(nd->kv.first, c);
     if (f && !multi) return f;
+    hint = __near(f, hint, nd->kv.first);
     grow();
     attach(nd, c, f, hint);
     return nd;
@@ -412,7 +421,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   void attach(Node* nd, unsigned long long c, Node* f, Node* hint) {
     if constexpr (cache) nd->code = c;
     if constexpr (M) {
-      if (f) return linkBefore(nd, c, hint && __eq(hint->kv.first, nd->kv.first) ? hint->next : f);
+      if (f) return linkBefore(nd, c, hint ? hint->next : f, hint != nullptr);
     }
     nd->next = nullptr;
     nd->back = (unsigned long long)tail;
@@ -422,18 +431,19 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     if (nb != 2) __index_add(nd, c);
     n++;
   }
-  // Links nd before f, or at the end; used by the multi containers, which keep equal keys together.
-  void linkBefore(Node* nd, unsigned long long c, Node* f) {
+  // Links nd before f, or at the end; used by the multi containers, which keep equal keys together. `same` says that
+  // the node before has nd's key; without it, an f given is the first of the group of nd's key.
+  void linkBefore(Node* nd, unsigned long long c, Node* f, bool same) {
     nd->next = f;
     Node* before = f ? __prev(f) : tail;
     nd->back = (unsigned long long)before;
     (before ? before->next : head) = nd;
     if (f) __set_prev(f, nd);
     else tail = nd;
-    if (before && __eq(before->kv.first, nd->kv.first)) {
+    if (same) {
       nd->back |= 1;
     } else {
-      if (f && __eq(f->kv.first, nd->kv.first)) {  // nd becomes the first of f's group
+      if (f) {  // nd becomes the first of f's group
         f->back |= 1;
         if (nb != 2) __index_replace(f, nd, c);
       } else if (nb != 2) {
@@ -505,19 +515,59 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     head = tail = nullptr;
     n = 0;
   }
+  struct spares {
+    Node* p;
+    ~spares() {
+      for (Node* nx; p; p = nx) {
+        nx = p->next;
+        drop_node(p);
+      }
+    }
+  };
   void assign(const __ftl_otable& o) {
     if (this == &o) return;
     clear();
     if (o.n) reserve((unsigned long)o.n);
     for (Node* s = o.head; s; s = s->next) {
+      const bool same = M && tail && __eq(tail->kv.first, s->kv.first);
       Node* nd = (Node*)__ftl_node_make<Node>();
       __ftl_node_guard sg{(char*)nd, __ftl_node_bytes<Node>};
-      new ((void*)&nd->kv) pair<K, V>(s->kv);
+      new ((void*)&nd->kv) pair<K, V>(static_cast<const pair<K, V>&>(s->kv));
       sg.p = nullptr;
       unsigned long long c = o.codeOf(s);
       if constexpr (M) {
         if constexpr (cache) nd->code = c;
-        linkBefore(nd, c, nullptr);
+        linkBefore(nd, c, nullptr, same);
+      } else {
+        attach(nd, c, nullptr, nullptr);
+      }
+    }
+  }
+  void assign_reusing(const __ftl_otable& o) {
+    if (this == &o) return;
+    spares old{head};
+    if (n) {
+      wipe();
+      head = tail = nullptr;
+      n = 0;
+    }
+    if (o.n) reserve((unsigned long)o.n);
+    for (Node* s = o.head; s; s = s->next) {
+      const bool same = M && tail && __eq(tail->kv.first, s->kv.first);
+      Node* nd = old.p;
+      if (nd) {
+        old.p = nd->next;
+        nd->kv.~pair();
+      } else {
+        nd = (Node*)__ftl_node_make<Node>();
+      }
+      __ftl_node_guard sg{(char*)nd, __ftl_node_bytes<Node>};
+      new ((void*)&nd->kv) pair<K, V>(static_cast<const pair<K, V>&>(s->kv));
+      sg.p = nullptr;
+      unsigned long long c = o.codeOf(s);
+      if constexpr (M) {
+        if constexpr (cache) nd->code = c;
+        linkBefore(nd, c, nullptr, same);
       } else {
         attach(nd, c, nullptr, nullptr);
       }

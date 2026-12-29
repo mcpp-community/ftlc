@@ -181,13 +181,17 @@ The library work (R1-R3, R6) lives in `modules/opt/` and is wired into the runti
 
 ## 8. Upstream changes
 
-Upstream released 0.5.0 and 0.5.1 on 2026-12-28 without release notes: 167 source files, +23k/-6k lines (vectorizer, value numbering, preprocessor and lexer, constant evaluation, arm64). This repository changed 199 files of `src/`, at least 74 of them the same. So changes are ported by area, never merged wholesale.
+Upstream releases often and without release notes (0.5.0 to 0.5.3 within two days of 0.4.28: 193 files, +25k/-6k
+lines of vectorizer, value numbering, preprocessor and lexer, constant evaluation, arm64). This repository has its own
+layout and changes many of the same files.
 
-1. For each release, build it as releases are built and run the benchmark against `main`.
-2. Port an area only if it measures faster beyond noise, or fixes a bug reproduced by a test.
-3. Do not take in: known or found bugs, reliance on declarations leaking across units, new global state across layers, headers where a module unit fits.
-4. One commit per port: upstream version, what, measured gain. It passes the tests, the module cases, self-hosting and the output gates.
-5. Record what was rejected and why, in `.agents/docs/upstream-ports.md`.
+1. A release is ported as a whole, with each conflict resolved by hand: its changes cross areas and do not build area
+   by area. It is one commit.
+2. The port is judged by the benchmark against `main`: it gains beyond noise somewhere and loses no case by more than 3%.
+3. Do not take in: known or found bugs, reliance on declarations leaking across units, new global state across layers,
+   headers where a module unit fits.
+4. It passes the tests, the module cases, self-hosting and the output gates, whose baseline moves to the ported release.
+5. Record what was taken, adapted and rejected, with the measured effect, in `.agents/docs/upstream-ports.md`.
 
 ## 9. Hardware
 
@@ -246,7 +250,7 @@ One PR per milestone, squashed into `main`.
 |---|---|---|---|---|
 | M1 | Benchmark and controlled baseline | | one command writes the report; A/A within 3%; outputs identical | S |
 | M2 | Containers and allocator (R1-R3) | M1 | words and large tables at most 0.8x of Blood; trees at most Blood's; standard containers pass tests of reference stability, bucket interface and iterator rules | M |
-| M3 | Port from upstream 0.5.x | M1 | each port gains at least 3% somewhere and loses no case by more than 3% | M |
+| M3 | Port upstream 0.5.x | M1 | each port gains at least 3% somewhere and loses no case by more than 3% | M |
 | M4 | Build flow (B1) and the `mcpp` side | M1 | modules through `mcpp` at most 1.2x one command; FTLC's self-build through `mcpp` at most upstream's one command | M, plus `mcpp` |
 | M5 | Cache and early cutoff (B2) | M3 | a comment edit of `mcpp` that no line-dependent construct follows under 1 s | M |
 | M6 | Resident front end and incremental back end (B3, B4), measurement first | M5 | one-unit edit of `mcpp` at most half of Clang's time; bytes equal to a clean build | L |

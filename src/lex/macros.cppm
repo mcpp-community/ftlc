@@ -15,6 +15,9 @@ struct Macro {
     bool variadic = false;
     bool has_va_opt = false;
     bool has_paste = false;
+    bool has_hash = false;
+    bool plain = false;
+    u32 reused = 0;
     u32 serial = 0;
     Vec<u32> params;
     Vec<Token> body;
@@ -25,7 +28,7 @@ struct MacroTable {
     struct Source {
         const u8* end;
         u32 nsym, str_base, lazy_base, nstr, nlazy;
-        bool spellings;
+        bool spellings, trusted;
     };
     struct Lazy {
         const u8* at;

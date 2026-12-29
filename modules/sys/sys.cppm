@@ -160,6 +160,7 @@ export using ::sockaddr_un;
 export using ::socklen_t;
 export using ::poll;
 export using ::pollfd;
+export using ::nfds_t;
 #endif
 
 export using ::clock_gettime;
@@ -224,7 +225,7 @@ inline constexpr int ScPageSize = _SC_PAGESIZE, ScProcessorsOnline = _SC_NPROCES
 inline constexpr int ProtRead = PROT_READ, ProtWrite = PROT_WRITE, MapPrivate = MAP_PRIVATE,
                      MapAnonymous = MAP_ANONYMOUS;
 inline void* const MapFailed = MAP_FAILED;
-inline constexpr int MadvHugepage = MADV_HUGEPAGE;
+inline constexpr int MadvHugepage = MADV_HUGEPAGE, MadvNoHugepage = MADV_NOHUGEPAGE;
 
 inline constexpr auto RlimitAs = RLIMIT_AS, RlimitStack = RLIMIT_STACK;
 inline constexpr auto RlimInfinity = RLIM_INFINITY;
@@ -242,7 +243,7 @@ inline constexpr int SigBlock = SIG_BLOCK, SigSetMask = SIG_SETMASK, ClockRealti
 #endif
 #if defined(__linux__)
 inline constexpr int EAddrInUse = EADDRINUSE, AfUnix = AF_UNIX, SockDgram = SOCK_DGRAM, SockCloexec = SOCK_CLOEXEC,
-                     PrSetThpDisable = PR_SET_THP_DISABLE, SysPidfdOpen = SYS_pidfd_open;
+                     PrSetThpDisable = PR_SET_THP_DISABLE, PrGetThpDisable = PR_GET_THP_DISABLE, SysPidfdOpen = SYS_pidfd_open;
 inline constexpr short PollIn = POLLIN;
 #endif
 

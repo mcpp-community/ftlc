@@ -172,9 +172,10 @@ class FuncGen {
     void find_stackable(const Vec<i32>& cls) {
         Vec<u32> uses(usize(f_.next_id), 0);
         Vec<const Block*> user_block(usize(f_.next_id), nullptr);
+        auto* fg = this;
         auto read = [&](this auto& self, const Inst* i, const Block* b) -> void {
             for (const Inst* o : i->ops) {
-                if (is_folded(o)) {
+                if (fg->is_folded(o)) {
                     self(o, b);
                     continue;
                 }
@@ -772,20 +773,13 @@ class FuncGen {
         get(i->ops[1], t);
         u8 o = 0;
         switch (i->op) {
-            case Op::Add: o = Opc::I32Add; break;
-            case Op::Sub: o = Opc::I32Sub; break;
-            case Op::Mul: o = Opc::I32Mul; break;
-            case Op::SDiv: o = Opc::I32DivS; break;
-            case Op::UDiv: o = Opc::I32DivU; break;
-            case Op::SRem: o = Opc::I32RemS; break;
-            case Op::URem: o = Opc::I32RemU; break;
-            case Op::And: o = Opc::I32And; break;
-            case Op::Or: o = Opc::I32Or; break;
-            case Op::Xor: o = Opc::I32Xor; break;
-            case Op::Shl: o = Opc::I32Shl; break;
-            case Op::Shr: o = Opc::I32ShrU; break;
-            case Op::Sar: o = Opc::I32ShrS; break;
-            case Op::Rotl: o = Opc::I32Rotl; break;
+            case Op::Add:  o = Opc::I32Add;  break;  case Op::Sub:  o = Opc::I32Sub;  break;
+            case Op::Mul:  o = Opc::I32Mul;  break;  case Op::SDiv: o = Opc::I32DivS; break;
+            case Op::UDiv: o = Opc::I32DivU; break;  case Op::SRem: o = Opc::I32RemS; break;
+            case Op::URem: o = Opc::I32RemU; break;  case Op::And:  o = Opc::I32And;  break;
+            case Op::Or:   o = Opc::I32Or;   break;  case Op::Xor:  o = Opc::I32Xor;  break;
+            case Op::Shl:  o = Opc::I32Shl;  break;  case Op::Shr:  o = Opc::I32ShrU; break;
+            case Op::Sar:  o = Opc::I32ShrS; break;  case Op::Rotl: o = Opc::I32Rotl; break;
             default: fatal("internal: wasm: int_binary");
         }
         int_op(o, t);
@@ -1258,11 +1252,12 @@ class FuncGen {
                 if (k != n - 1) c(u64{0xff} << (8 * to)), int_op(Opc::I32And, t);
             }
         };
+        auto* fg = this;
         auto tree = [&](this auto& self, u32 lo, u32 count) -> void {
             if (count == 1) return term(lo);
             self(lo, count / 2);
             self(lo + count / 2, count / 2);
-            int_op(Opc::I32Or, t);
+            fg->int_op(Opc::I32Or, t);
         };
         tree(0, n);
         finish(i, t);
@@ -1319,20 +1314,9 @@ class FuncGen {
             case Op::Alloca:
             case Op::Arg:
             case Op::CallHi: return;
-            case Op::Add:
-            case Op::Sub:
-            case Op::Mul:
-            case Op::SDiv:
-            case Op::UDiv:
-            case Op::SRem:
-            case Op::URem:
-            case Op::And:
-            case Op::Or:
-            case Op::Xor:
-            case Op::Shl:
-            case Op::Sar:
-            case Op::Shr:
-            case Op::Rotl: return int_binary(i);
+            case Op::Add: case Op::Sub: case Op::Mul: case Op::SDiv: case Op::UDiv: case Op::SRem: case Op::URem:
+            case Op::And: case Op::Or:  case Op::Xor: case Op::Shl:  case Op::Sar:  case Op::Shr:  case Op::Rotl:
+                return int_binary(i);
             case Op::Load: return load(i);
             case Op::Store: return store(i);
             case Op::Neg: {
@@ -1505,7 +1489,7 @@ Sig sig_of(const Function& f) {
     if (f.reg_ret && f.sret_size == 0 && !f.undefined) {
         Ty wty[4];
         bool pair[4];
-        int n = IR::reg_words(f.ret_pieces, wty, pair);
+        int n = IR::reg_words(f.ret_pieces, wty, pair, IR::most_ret_words);
         for (int k = 0; k < n; ++k) s.results.push_back(val_type(wty[k]));
         return s;
     }

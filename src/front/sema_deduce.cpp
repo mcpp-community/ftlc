@@ -36,8 +36,8 @@ bool Parser::deduce_conv(TemplateDef* td, Type* to, Vec<TArg>& out, TBound& boun
 
 bool Parser::deduce_instance_args(TemplateDef* td, Type* fty, Vec<TArg>& out) {
     Deduction d(*this, td->params.size());
-    const Vec<Type*>& pp = td->pattern->params;
-    const Vec<Type*>& fp = fty->params;
+    const auto& pp = td->pattern->params;
+    const auto& fp = fty->params;
     for (usize i = 0; i < pp.size(); ++i) {
         Type *pt = pp[i], *at = fp[fp.size() - pp.size() + i];
         if (pt->kind == TypeKind::Ref && at->kind == TypeKind::Ref) pt = pointee(pt), at = pointee(at);
@@ -176,7 +176,7 @@ Type* Parser::ctad_inherited(TemplateDef* td, Vec<Expr*>& args, bool copy_init, 
         softly([&] {
             SavedState st = enter_template(td->ns);
             if (td->owner) enter_class_scope(td->owner), push_scope();
-            Vec<Pair<u32, TArg>> b;
+            ThinVec<PlainPair<u32, TArg>> b;
             for (usize j = 0; j < td->params.size(); ++j) {
                 Type* ph = tparam_type(j);
                 TArg a = td->params[j].is_type ? TArg{ph, 0} : TArg{nullptr, value_param(j)};
@@ -263,6 +263,15 @@ bool Parser::class_arg_mismatch(TemplateDef* td, const Vec<Expr*>& args) {
             if (!known) return true;
             auto other = [&](const BaseSpec& b) { return b.ty && !instance_in_hierarchy(b.ty, p->tmpl); };
             if (Deduction::has_literal(p) && std::ranges::all_of(at->sd->bases, other)) {
+                const auto& bs = at->sd->primary_args.empty() ? at->sd->bindings : at->sd->primary_args;
+                for (usize j = 0; j < bs.size() && j < p->params.size(); ++j) {
+                    const TArg& arg = bs[j].second;
+                    if (is_arg_pack(arg.ty) || Deduction::expansion(arg.ty)) break;
+                    const Type* q = p->params[j];
+                    if (!arg.ty && !arg.tt() && q && Deduction::is_value(q) && q->vph != 1 && q->vph != 2
+                        && q->count != arg.value)
+                        return true;
+                }
                 auto [it, fresh] = literal_mismatch_memo_.try_emplace({p, at}, false);
                 if (fresh || verify_memos()) {
                     bool m = literal_mismatch(*this, p, at);
@@ -328,7 +337,7 @@ Type* Parser::ctad_subst(Type* t, const Vec<TArg>& a) {
         Type* e = ctad_subst(t->base, a);
         return e ? instantiate_class(t->sd->tmpl, {{e, 0}}) : nullptr;
     }
-    if (t->kind != TypeKind::Dep || !t->tmpl || t->dep || !t->tmpl->is_class) return is_dependent(t) ? nullptr : t;
+    if (t->kind != TypeKind::Dep || !t->tmpl || t->dep() || !t->tmpl->is_class) return is_dependent(t) ? nullptr : t;
     Type* c = arena().make<Type>(*t);
     c->ptr_cache = c->unq = c->quals = nullptr;
     Vec<TArg> xs;

@@ -157,7 +157,7 @@ void Parser::guarded_statement(Vec<Stmt*>& out, bool contract) {
     }
     recover_jmp = outer;
     recover_starts_.pop_back();
-    bool nested = fn_ != st.fn || cur_class_ != st.cur_class || floor_ != st.floor;
+    bool nested = fn_ != st.fn_ || cur_class_ != st.cur_class_ || floor_ != st.floor_;
     undo_log.replay(n_undo);
     unhide_entries(n_hidden);
     unwind_views(n_views, n_scopes);
@@ -177,9 +177,9 @@ void Parser::guarded_statement(Vec<Stmt*>& out, bool contract) {
     restore(st);
     if (nested) diag_finish();
     if (contract) return;
-    usize end = skip_erroneous(st.pos, false);
-    if (end == st.pos && toks_[end].kind != Tok::Eof) ++end;
-    poison_decls(st.pos, end);
+    usize end = skip_erroneous(st.pos_, false);
+    if (end == st.pos_ && toks_[end].kind != Tok::Eof) ++end;
+    poison_decls(st.pos_, end);
     pos_ = end;
 }
 
@@ -208,7 +208,7 @@ void Parser::guarded_top_level() {
     recover_jmp = outer;
     recover_starts_.pop_back();
     if (poison_.size() > n_poison) poison_.resize(n_poison);
-    bool nested = fn_ != st.fn;
+    bool nested = fn_ != st.fn_;
     undo_log.replay(n_undo);
     unhide_entries(n_hidden);
     unwind_views(n_views, n_scopes);
@@ -231,9 +231,9 @@ void Parser::guarded_top_level() {
     force_global_ = sv_force;
     pack_types_ = sv_pack;
     if (nested) diag_finish();
-    usize end = skip_erroneous(st.pos, true);
-    if (end == st.pos && toks_[end].kind != Tok::Eof) ++end;
-    poison_decls(st.pos, end);
+    usize end = skip_erroneous(st.pos_, true);
+    if (end == st.pos_ && toks_[end].kind != Tok::Eof) ++end;
+    poison_decls(st.pos_, end);
     pos_ = end;
 }
 

@@ -6,6 +6,8 @@ export module ftlc.base:limits;
 
 export {
 inline constexpr __SIZE_TYPE__ SIZE_MAX = __SIZE_MAX__;
+inline constexpr __INT16_TYPE__ INT16_MAX = __INT16_MAX__;
+inline constexpr __INT16_TYPE__ INT16_MIN = -__INT16_MAX__ - 1;
 inline constexpr __INT32_TYPE__ INT32_MAX = __INT32_MAX__;
 inline constexpr __INT32_TYPE__ INT32_MIN = -__INT32_MAX__ - 1;
 inline constexpr __UINT32_TYPE__ UINT32_MAX = __UINT32_MAX__;

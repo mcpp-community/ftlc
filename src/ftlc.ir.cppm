@@ -12,6 +12,7 @@ export import :cfg;
 export import :facts;
 export import :flowgraph;
 export import :ir;
+export import :neon_vops;
 export import :passes;
 export import :structure;
 export import :util;

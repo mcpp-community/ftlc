@@ -23,7 +23,7 @@ template <class N> N* __ftl_nnew() {
 }
 template <class N> void __ftl_ndel(N* p) {
   if constexpr (alignof(N) <= 16) __ftl_node_free((char*)p, sizeof(N));
-  else free(p);
+  else ::free(p);
 }
 template <class N> struct __ftl_nguard {
   N* n;
@@ -293,7 +293,7 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
       if constexpr (__std) nm = (T**)__ftl_alloc(nc * (long)sizeof(T*));
       else nm = this->__new_map(nc);
       memcpy((void*)(nm + nb), (void*)__first_node, used * sizeof(T*));
-      if constexpr (__std) free(m);
+      if constexpr (__std) ::free(m);
       else this->__free_map();
       m = nm;
       mcap = nc;
@@ -401,6 +401,15 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
       for (; c > 0; --c) pop_front();
     }
   }
+  void __grow_front(long count) {
+    while (count > 0) {
+      if (__first_cur == __first_blk) __front_slot();
+      const long space = __first_cur - __first_blk;
+      const long chunk = count < space ? count : space;
+      __first_cur -= chunk;
+      count -= chunk;
+    }
+  }
   void __append(const T* p, long c) {
     if (!m) __remap();
     while (c > 0) {
@@ -482,8 +491,8 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
   ~deque() {
     clear();
     if constexpr (__std) {
-      if (m) free(*__first_node);
-      free(m);
+      if (m) ::free(*__first_node);
+      ::free(m);
     } else {
       if (m) this->__free_block(*__first_node);
       this->__free_map();
@@ -587,7 +596,7 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
       if constexpr (__std) new (p) T(static_cast<X&&>(a)...);
       else allocator_traits<A>::construct(__a, p, static_cast<X&&>(a)...);
     } catch (...) {
-      if constexpr (__std) free(*__first_node++);
+      if constexpr (__std) ::free(*__first_node++);
       else this->__free_block(*__first_node++);
       __first_cur = __first_blk = *__first_node;
       throw;
@@ -596,13 +605,13 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
     return *p;
   }
   void __back_block_done() {
-    if constexpr (__std) free(*__end_node--);
+    if constexpr (__std) ::free(*__end_node--);
     else this->__free_block(*__end_node--);
     __end_last = *__end_node + B - 1;
     __end_cur = __end_last;
   }
   void __front_block_done() {
-    if constexpr (__std) free(*__first_node++);
+    if constexpr (__std) ::free(*__first_node++);
     else this->__free_block(*__first_node++);
     __first_cur = __first_blk = *__first_node;
   }
@@ -662,7 +671,7 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
         else allocator_traits<A>::destroy(__a, i.cur);
       }
     for (T** b = __first_node + 1; b <= __end_node; b++) {
-      if constexpr (__std) free(*b);
+      if constexpr (__std) ::free(*b);
       else this->__free_block(*b);
     }
     __end_node = __first_node;
@@ -708,6 +717,11 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
   template <class R> void prepend_range(R&& r) {
     long k = 0;
     auto e = __ftl_re(r);
+    using It = decltype(__ftl_rb(r));
+    if constexpr (__std && __flat_fill && __bulk<It> && is_same_v<It, decltype(e)>) {
+      insert(begin(), __ftl_rb(r), e);
+      return;
+    }
     if constexpr (__safe<decltype(*__ftl_rb(r))>) for (auto i = __ftl_rb(r); i != e; ++i) emplace_front(*i), ++k;
     else this->__pushes(true, k, [&] { for (auto i = __ftl_rb(r); i != e; ++i) emplace_front(*i), ++k; });
     __rev(0, k);
@@ -783,10 +797,11 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
       T v(x);
       if (i < n / 2) {
         long c = 0;
-        if constexpr (__safe<const T&>) for (; c < cnt; c++) push_front(v);
+        if constexpr (__std && __flat_fill) __grow_front(cnt);
+        else if constexpr (__safe<const T&>) for (; c < cnt; c++) push_front(v);
         else this->__pushes(true, c, [&] { for (; c < cnt; c++) push_front(v); });
         if constexpr (__flat) {
-          if (i == 0) return begin();
+          if (i == 0 && !(__std && __flat_fill)) return begin();
           __shift(cnt, 0, i);
           std::fill_n(begin() + i, cnt, v);
         } else {
@@ -816,7 +831,8 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
       if (c <= 0) return begin() + i;
       if (i < n / 2) {
         long p = 0;
-        if constexpr (__safe<decltype(*f)>) for (It g = f; g != l; ++g, (void)++p) push_front(*g);
+        if constexpr (__std && __flat_fill && __bulk<It>) __grow_front(c);
+        else if constexpr (__safe<decltype(*f)>) for (It g = f; g != l; ++g, (void)++p) push_front(*g);
         else this->__pushes(true, p, [&] { for (It g = f; g != l; ++g, (void)++p) push_front(*g); });
         __shift(c, 0, i);
       } else {
@@ -848,15 +864,16 @@ class deque : public __ftl_seq_ops<deque<T, A>> {
   }
   iterator insert(const_iterator pos, initializer_list<T> il) { return insert(pos, il.begin(), il.end()); }
   template <class R> iterator insert_range(const_iterator pos, R&& r) {
+    auto e = __ftl_re(r);
+    using It = decltype(__ftl_rb(r));
+    if constexpr (__std && __flat_fill && __bulk<It> && is_same_v<It, decltype(e)>) return insert(pos, __ftl_rb(r), e);
     long i = pos - begin(), n = size(), k = 0;
     if (i < n / 2) {
-      auto e = __ftl_re(r);
       if constexpr (__safe<decltype(*__ftl_rb(r))>) for (auto i = __ftl_rb(r); i != e; ++i) emplace_front(*i), ++k;
       else this->__pushes(true, k, [&] { for (auto i = __ftl_rb(r); i != e; ++i) emplace_front(*i), ++k; });
       __rev(k, k + i);
       __rev(0, k + i);
     } else {
-      auto e = __ftl_re(r);
       if constexpr (__safe<decltype(*__ftl_rb(r))>) for (auto i = __ftl_rb(r); i != e; ++i) emplace_back(*i), ++k;
       else this->__pushes(false, k, [&] { for (auto i = __ftl_rb(r); i != e; ++i) emplace_back(*i), ++k; });
       if (i < n) {

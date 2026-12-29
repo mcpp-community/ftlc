@@ -20,7 +20,7 @@ import sys
 import tempfile
 import time
 
-BASELINE = "1786465"  # ftlc 0.4.28, as imported from upstream
+BASELINE = "48c7655"  # ftlc 0.5.3, the upstream release this tree is ported from
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DIFFERS = ROOT / "tools/verify-differs.txt"
 FLAGS = ["-std=c++23", "-O3", "-Wall", "-Wextra", "-Wno-unused-parameter"]
