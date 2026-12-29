@@ -1,0 +1,13 @@
+# Cases of verify.py compare whose bytes differ from the baseline on purpose. They must still behave the same.
+
+# The unordered containers (modules/opt/containers); the baseline compiler uses them.
+all_headers.cpp
+app.cpp
+containers.cpp
+sorts.cpp
+ftlc-self-compile
+
+# unique_ptr deletes through one function that sees only non-null pointers (src/rt/prelude/memory.hpp).
+aligned.cpp
+classes.cpp
+exceptions.cpp

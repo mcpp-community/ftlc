@@ -79,357 +79,6 @@ struct hash<T> {
 };
 //@section unordered_map unordered_set
 
-__attribute__((noinline)) inline void* __ftl_buckets(unsigned long cnt, void (*undo)(void*), void* arg) {
-  void* p = malloc(cnt * sizeof(void*));
-  if (!p) {
-    if (undo) undo(arg);
-    throw bad_alloc();
-  }
-  return __builtin_memset(p, 0, cnt * sizeof(void*));
-}
-template <class K, class H> constexpr bool __ftl_hcache =
-    !(is_same_v<H, hash<K>> && (is_integral_v<K> || is_enum_v<K> || is_pointer_v<K>));
-template <class K, class V, bool C>
-struct __ftl_cnode {
-  pair<K, V> kv;
-  __ftl_cnode* bn;
-  unsigned long code;
-  __ftl_cnode* next;
-  __ftl_cnode* prev;
-};
-template <class K, class V>
-struct __ftl_cnode<K, V, false> {
-  pair<K, V> kv;
-  __ftl_cnode* bn;
-  __ftl_cnode* next;
-  __ftl_cnode* prev;
-};
-template <class K, class V, class H = hash<K>, class E = equal_to<K>, bool M = false, bool IB = true>
-struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M, IB>, __ftl_cnode<K, V, __ftl_hcache<K, H>>, V> {
-  using __ftl_relocatable = void;
-  __ftl_no_unique_address H __h{};
-  __ftl_no_unique_address E __e{};
-  __ftl_otable() {}
-  __ftl_otable(const H& h, const E& e) : __h(h), __e(e) {}
-  static constexpr bool __plain_eq = is_same_v<E, equal_to<K>> && requires { typename E::__ftl_primary; };
-  bool __eq(const K& a, const K& b) const {
-    if constexpr (__plain_eq) return a == b;
-    else return __e(a, b);
-  }
-  static constexpr bool cache = __ftl_hcache<K, H>;
-  typedef __ftl_cnode<K, V, __ftl_hcache<K, H>> Node;
-  Node** b = nullptr;
-  unsigned long nb = 2;
-  int sh = 63;
-  int ls = 0;
-  long n = 0;
-  Node* head = nullptr;
-  Node* tail = nullptr;
-  __ftl_no_unique_address conditional_t<IB, Node* [2], __ftl_none> ib = {};
-  unsigned long code(const K& k) const { return __h(k) * 0x9e3779b97f4a7c15UL; }
-  unsigned long codeOf(const Node* p) const {
-    if constexpr (cache) return p->code;
-    else return code(p->kv.first);
-  }
-  static constexpr long tiny = 4;
-  Node* const* bk() const {
-    if constexpr (IB) return nb == 2 ? ib : b;
-    else {
-      static Node* const none[2] = {};
-      return nb == 2 ? none : b;
-    }
-  }
-  Node* findCode(const K& k, unsigned long c) const {
-    for (Node* p = bk()[c >> sh]; p; p = p->bn) {
-      if constexpr (cache) {
-        if (p->code == c && __eq(p->kv.first, k)) return p;
-      } else {
-        if (__eq(p->kv.first, k)) return p;
-      }
-    }
-    return nullptr;
-  }
-  Node* find(const K& k) const { return findCode(k, code(k)); }
-  unsigned long codeFrom(const Node* p) const {
-    if constexpr (cache && is_empty_v<H>) return p->code;
-    else return code(p->kv.first);
-  }
-  template <class Q> Node* findT(const Q& q) const {
-    unsigned long c = __h(q) * 0x9e3779b97f4a7c15UL;
-    Node* p = bk()[c >> sh];
-    for (; p; p = p->bn) {
-      if constexpr (cache) {
-        if (p->code == c && __e(p->kv.first, q)) break;
-      } else {
-        if (__e(p->kv.first, q)) break;
-      }
-    }
-    return p;
-  }
-  Node* findChars(const char* p, long len) const {
-#ifdef __FTL_STRICT_STD
-    unsigned long c = __ftl_hash_bytes(p, len) * 0x9e3779b97f4a7c15UL;
-#else
-    unsigned long c = __ftl_hash_str(p, len) * 0x9e3779b97f4a7c15UL;
-#endif
-    for (Node* q = bk()[c >> sh]; q; q = q->bn)
-      if (q->code == c && __ftl_str_eq_raw((__ftl_string*)(void*)&q->kv.first, p, len)) return q;
-    return nullptr;
-  }
-  template <class Q>
-  static constexpr bool __chars_probe = is_same_v<K, string> && is_same_v<H, hash<string>>
-      && is_same_v<E, equal_to<string>>
-      && (is_same_v<Q, const char*> || is_same_v<Q, char*> || is_same_v<Q, string_view>
-          || (is_array_v<Q> && is_same_v<remove_cv_t<remove_extent_t<Q>>, char> && extent_v<Q> > 23));
-  template <class Q> static long __probe_chars(const Q& q, const char*& p) {
-    if constexpr (is_same_v<Q, string_view>) return p = q.data(), (long)q.size();
-    else return p = q, (long)strlen(q);
-  }
-  template <class Q> Node* __findq(const Q& q) const {
-    if constexpr (requires { typename H::is_transparent; typename E::is_transparent; } && !is_same_v<Q, K>) {
-      return findT(q);
-    } else if constexpr (__chars_probe<Q>) {
-      const char* p;
-      long len = __probe_chars(q, p);
-      if (len > 22) return findChars(p, len);
-      return find(K(p, (unsigned long)len));
-    } else {
-      return find(K(q));
-    }
-  }
-  void place(Node* p, unsigned long c) {
-    Node** q = (Node**)bk() + (c >> sh);
-    p->bn = *q;
-    *q = p;
-  }
-  void unplace(Node* p, unsigned long c) {
-    Node** q = (Node**)bk() + (c >> sh);
-    while (*q != p) q = &(*q)->bn;
-    *q = p->bn;
-  }
-  void reindex(unsigned long cnt) {
-    Node** fresh = (Node**)__ftl_buckets(cnt, nullptr, nullptr);
-    if (nb != 2) free(b);
-    b = fresh;
-    nb = cnt;
-    sh = 64 - __builtin_ctzl(cnt);
-    for (Node* p = tail; p; p = p->prev) place(p, codeOf(p));
-  }
-  void __cap(unsigned long cnt, int s) const {
-    if (cnt > (1UL << 40) >> s) throw bad_alloc();
-  }
-  void reserve(unsigned long cnt) {
-    __cap(cnt, ls);
-    cnt <<= ls;
-    if (cnt > (nb == 2 ? (unsigned long)(ls ? 0 : tiny) : nb)) reindex(16UL << (cnt > 16 ? 60 - __builtin_clzl(cnt - 1) : 0));
-  }
-  void grow() {
-    if (nb == 2 ? n >= tiny || ls : (unsigned long)n << ls >= nb) reindex(nb == 2 ? 16 : nb * 2);
-  }
-  template <bool mv> Node* newKey(const K& k) {
-    Node* nd = (Node*)__ftl_node_make<Node>();
-    __ftl_node_key<mv>(nd, __ftl_node_bytes<Node>, (void*)&nd->kv.first, k);
-    return nd;
-  }
-  template <bool S, class... A> Node* make_node(A&&... a) {
-    Node* nd = (Node*)__ftl_node_make<Node>();
-    __ftl_node_guard sg{(char*)nd, __ftl_node_bytes<Node>};
-    if constexpr (S) new ((void*)&nd->kv.first) K(static_cast<A&&>(a)...);
-    else new ((void*)&nd->kv) pair<K, V>(static_cast<A&&>(a)...);
-    sg.p = nullptr;
-    return nd;
-  }
-  static void drop_made(void* p) { drop_node((Node*)p); }
-  static void drop_node(Node* p) {
-    p->kv.~pair();
-    __ftl_node_free((char*)p, __ftl_node_bytes<Node>);
-  }
-  template <bool mv = false> Node* insert(const K& k, bool multi = false, Node* hint = nullptr) {
-    unsigned long c = code(k);
-    Node* f = findCode(k, c);
-    if (f && !multi) return f;
-    grow();
-    Node* nd = newKey<mv>(k);
-    attach(nd, c, f, hint);
-    return nd;
-  }
-  Node* insertNode(Node* nd, bool multi, Node* hint = nullptr) {
-    unsigned long c = code(nd->kv.first);
-    Node* f = findCode(nd->kv.first, c);
-    if (f && !multi) return f;
-    grow();
-    attach(nd, c, f, hint);
-    return nd;
-  }
-  Node* insertMade(Node* nd, bool multi) {
-    if constexpr (__plain_eq && requires(const H& h, const K& k) {
-                    { h(k) } noexcept;
-                    { k == k } noexcept;
-                  }) {
-      unsigned long c = code(nd->kv.first);
-      Node* f = findCode(nd->kv.first, c);
-      if (f && !multi) return f;
-      insertMadeAt(nd, c, f);
-      return nd;
-    } else {
-      unsigned long c;
-      Node* f;
-      try {
-        c = code(nd->kv.first);
-        f = findCode(nd->kv.first, c);
-        if (!f || multi) grow();
-      } catch (...) {
-        drop_node(nd);
-        throw;
-      }
-      if (f && !multi) return f;
-      attach(nd, c, f, nullptr);
-      return nd;
-    }
-  }
-  void insertMadeAt(Node* nd, unsigned long c, Node* f) {
-    if constexpr (__builtin_ftl_exceptions()) {
-      if (nb == 2 ? n >= tiny || ls : (unsigned long)n << ls >= nb) {
-        unsigned long cnt = nb == 2 ? 16 : nb * 2;
-        Node** fresh = (Node**)__ftl_buckets(cnt, drop_made, nd);
-        if (nb != 2) free(b);
-        b = fresh;
-        nb = cnt;
-        sh = 64 - __builtin_ctzl(cnt);
-        for (Node* p = tail; p; p = p->prev) place(p, codeOf(p));
-      }
-    } else {
-      grow();
-    }
-    attach(nd, c, f, nullptr);
-  }
-  void insertNodeAt(Node* nd, unsigned long c, Node* f, Node* hint = nullptr) {
-    grow();
-    attach(nd, c, f, hint);
-  }
-  void attach(Node* nd, unsigned long c, Node* f, Node* hint) {
-    if constexpr (cache) nd->code = c;
-    if constexpr (M) {
-      if (f) return linkBefore(nd, c, hint && __eq(hint->kv.first, nd->kv.first) ? hint->next : f);
-    }
-    nd->next = nullptr;
-    nd->prev = tail;
-    if (tail) tail->next = nd;
-    else head = nd;
-    tail = nd;
-    place(nd, c);
-    n++;
-  }
-  void linkBefore(Node* nd, unsigned long c, Node* f) {
-    nd->next = f;
-    nd->prev = f ? f->prev : tail;
-    (nd->prev ? nd->prev->next : head) = nd;
-    (f ? f->prev : tail) = nd;
-    if (nd->prev && __eq(nd->prev->kv.first, nd->kv.first)) {
-      nd->bn = nd->prev->bn;
-      nd->prev->bn = nd;
-    } else {
-      place(nd, c);
-    }
-    n++;
-  }
-  void detach(Node* p) {
-    if (M && p->prev && p->prev->bn == p) p->prev->bn = p->bn;
-    else unplace(p, codeOf(p));
-    if (p->prev) p->prev->next = p->next;
-    else head = p->next;
-    if (p->next) p->next->prev = p->prev;
-    else tail = p->prev;
-    n--;
-  }
-  long erase(const K& k, bool multi = false) {
-    Node* p = find(k);
-    if (!p) return 0;
-    Node* e = multi ? groupEnd(p) : p->next;
-    long c = 0;
-    while (p != e) {
-      Node* nx = p->next;
-      this->erase_node(p);
-      c++;
-      p = nx;
-    }
-    return c;
-  }
-  Node* groupEnd(Node* p) const {
-    Node* e = p->next;
-    while (e && __eq(e->kv.first, p->kv.first)) e = e->next;
-    return e;
-  }
-  Node* first() const { return head; }
-  void freeNodes() {
-    for (Node* p = head; p;) {
-      Node* nx = p->next;
-      if constexpr (!(is_trivially_destructible_v<K> && is_trivially_destructible_v<V>)) p->kv.~pair();
-      __ftl_node_free((char*)p, __ftl_node_bytes<Node>);
-      p = nx;
-    }
-  }
-  void wipe() {
-    if constexpr (cache || is_integral_v<K> || requires { requires is_same_v<typename H::__ftl_primary, K>; }) {
-      if ((unsigned long)n < nb >> 6) {
-        for (Node* p = head; p; p = p->next) b[codeOf(p) >> sh] = nullptr;
-        return;
-      }
-    }
-    memset((void*)bk(), 0, nb * sizeof(Node*));
-  }
-  void clear() {
-    if (!n) return;
-    wipe();
-    freeNodes();
-    head = tail = nullptr;
-    n = 0;
-  }
-  void assign(const __ftl_otable& o) {
-    if (this == &o) return;
-    clear();
-    if (o.n) reserve((unsigned long)o.n);
-    for (Node* s = o.head; s; s = s->next) {
-      Node* nd = (Node*)__ftl_node_make<Node>();
-      __ftl_node_guard sg{(char*)nd, __ftl_node_bytes<Node>};
-      new ((void*)&nd->kv) pair<K, V>(s->kv);
-      sg.p = nullptr;
-      unsigned long c = o.codeOf(s);
-      if constexpr (M) {
-        if constexpr (cache) nd->code = c;
-        linkBefore(nd, c, nullptr);
-      } else {
-        attach(nd, c, nullptr, nullptr);
-      }
-    }
-  }
-  ~__ftl_otable() {
-    freeNodes();
-    if (nb != 2) free(b);
-  }
-  unsigned long bucket_count() const { return nb == 2 ? tiny : nb; }
-  unsigned long bucket(const K& k) const { return code(k) >> (nb == 2 ? 62 : sh); }
-  Node* skip(Node* p, unsigned long i) const {
-    if (nb == 2)
-      while (p && codeOf(p) >> 62 != i) p = p->bn;
-    return p;
-  }
-  unsigned long bucket_size(unsigned long i) const {
-    unsigned long cnt = 0;
-    for (Node* p = localFirst(i); p; p = localNext(p, i)) cnt++;
-    return cnt;
-  }
-  Node* localFirst(unsigned long i) const { return i < bucket_count() ? skip(bk()[nb == 2 ? i >> 1 : i], i) : nullptr; }
-  Node* localNext(Node* p, unsigned long i) const { return skip(p->bn, i); }
-  void rehash_req(unsigned long cnt) {
-    if (nb == 2 && cnt <= tiny && n <= tiny && !ls) return;
-    __cap(cnt, 0);
-    unsigned long c = 16;
-    while (c < cnt || c < (unsigned long)n << ls) c <<= 1;
-    if (c != nb) reindex(c);
-  }
-};
-
 template <class K, class V, class N, bool C = false>
 struct __ftl_umap_iter {
   N* p = nullptr;
@@ -620,7 +269,7 @@ template <class X> struct __ftl_gcc_hnode<X, false> {
   pair<iterator, bool> emplace() { auto r = this->__emplace_node(); return {r.position, r.inserted}; }                 \
   template <class A, class C> pair<iterator, bool> emplace(A&& a, C&& b) {                                             \
     if constexpr (is_same_v<remove_cvref_t<A>, K> && !requires { this->t.__link_new(nullptr, nullptr); }) {            \
-      unsigned long c = this->t.code(a);  \
+      unsigned long long c = this->t.code(a);  \
       if (auto* p = this->t.findCode(a, c)) return pair<iterator, bool>(this->mk(p), false);                           \
       auto* nd = this->t.template make_node<false>(static_cast<A&&>(a), static_cast<C&&>(b));                          \
       this->t.insertMadeAt(nd, c, nullptr);                                                                            \
@@ -694,7 +343,7 @@ template <class X> struct __ftl_gcc_hnode<X, false> {
   template <class... A> pair<iterator, bool> emplace(A&&... a) {                                                       \
     if constexpr (sizeof...(A) == 1 && (is_same_v<remove_cvref_t<A>, K> && ...)                                        \
                   && !requires { this->t.__link_new(nullptr, nullptr); }) {  \
-      unsigned long c = this->t.code(a...);                                                                            \
+      unsigned long long c = this->t.code(a...);                                                                            \
       if (auto* p = this->t.findCode(a..., c)) return pair<iterator, bool>(this->mk(p), false);                        \
       auto* nd = this->t.template make_node<true>(static_cast<A&&>(a)...);                                             \
       this->t.insertMadeAt(nd, c, nullptr);                                                                            \
@@ -859,17 +508,17 @@ class unordered_multimap<K, V, H, E, allocator<U>> : public __ftl_assoc<K, V, __
 };
 
 __FTL_USETCLS(unordered_multiset, true, __FTL_UMSET_API)
-template <class K, class V, class H, class E, bool M, class A> struct __ftl_aotable : __ftl_otable<K, V, H, E, M, false> {
-  typedef typename __ftl_otable<K, V, H, E, M, false>::Node Node;
+template <class K, class V, class H, class E, bool M, class A> struct __ftl_aotable : __ftl_otable<K, V, H, E, M> {
+  typedef typename __ftl_otable<K, V, H, E, M>::Node Node;
   typedef V mapped_type;
   static constexpr bool __m = M;
   using __NA = __ftl_rebind<A, Node>;
-  using __BA = __ftl_rebind<A, Node*>;
+  using __BA = __ftl_rebind<A, __ftl_uchunk>;
   using __VT = conditional_t<is_same_v<V, __ftl_none>, K, pair<const K, V>>;
   __ftl_no_unique_address __ftl_abox<__NA> __nbox;
   __NA& __na() const { return __nbox.get(); }
   __ftl_aotable() {}
-  __ftl_aotable(const H& h, const E& e) : __ftl_otable<K, V, H, E, M, false>(h, e) {}
+  __ftl_aotable(const H& h, const E& e) : __ftl_otable<K, V, H, E, M>(h, e) {}
   ~__ftl_aotable() {
     __release();
     __na().~__NA();
@@ -924,17 +573,17 @@ template <class K, class V, class H, class E, bool M, class A> struct __ftl_aota
   void __release() {
     clear();
     __BA r(__na());
-    if (this->nb != 2) allocator_traits<__BA>::__dealloc(r, this->b, this->nb);
+    if (this->nb != 2) allocator_traits<__BA>::__dealloc(r, this->b, this->nb >> 2);
     this->nb = 2, this->sh = 63, this->b = nullptr;
   }
   void reindex(unsigned long cnt) {
     __BA r(__na());
-    Node** nbk = allocator_traits<__BA>::__alloc(r, cnt);
-    if (this->nb != 2) allocator_traits<__BA>::__dealloc(r, this->b, this->nb);
-    __builtin_memset(this->b = nbk, 0, cnt * sizeof(Node*));
+    __ftl_uchunk* fresh = allocator_traits<__BA>::__alloc(r, cnt >> 2);
+    if (this->nb != 2) allocator_traits<__BA>::__dealloc(r, this->b, this->nb >> 2);
+    __builtin_memset((void*)(this->b = fresh), 0, (cnt >> 2) * sizeof(__ftl_uchunk));
     this->nb = cnt;
     this->sh = 64 - __builtin_ctzl(cnt);
-    for (Node* p = this->tail; p; p = p->prev) this->place(p, this->codeOf(p));
+    this->__index_all();
   }
   void reserve(unsigned long cnt) {
     this->__cap(cnt, this->ls);
@@ -952,19 +601,19 @@ template <class K, class V, class H, class E, bool M, class A> struct __ftl_aota
     if (c != this->nb) reindex(c);
   }
   Node* insertNode(Node* nd, bool multi, Node* hint = nullptr) {
-    unsigned long c = this->code(nd->kv.first);
+    unsigned long long c = this->code(nd->kv.first);
     Node* f = this->findCode(nd->kv.first, c);
     if (f && !multi) return f;
     grow();
     this->attach(nd, c, f, hint);
     return nd;
   }
-  void insertNodeAt(Node* nd, unsigned long c, Node* f, Node* hint = nullptr) {
+  void insertNodeAt(Node* nd, unsigned long long c, Node* f, Node* hint = nullptr) {
     grow();
     this->attach(nd, c, f, hint);
   }
   Node* __link_new(Node* nd, Node* hint) {
-    unsigned long c;
+    unsigned long long c;
     Node* f;
     try {
       c = this->code(nd->kv.first);
@@ -975,7 +624,7 @@ template <class K, class V, class H, class E, bool M, class A> struct __ftl_aota
     }
     return f && !M ? f : __link_coded(nd, c, f, hint);
   }
-  Node* __link_coded(Node* nd, unsigned long c, Node* f, Node* hint) {
+  Node* __link_coded(Node* nd, unsigned long long c, Node* f, Node* hint) {
     try {
       grow();
     } catch (...) {
@@ -991,9 +640,9 @@ template <class K, class V, class H, class E, bool M, class A> struct __ftl_aota
       Node* nd;
       if constexpr (Mv) nd = make_node<false>(static_cast<__VT&&>(*(__VT*)(void*)&s->kv));
       else nd = make_node<false>(*(const __VT*)(const void*)&s->kv);
-      unsigned long c = o.codeOf(s);
+      unsigned long long c = o.codeOf(s);
       if constexpr (M) {
-        if constexpr (__ftl_otable<K, V, H, E, M, false>::cache) nd->code = c;
+        if constexpr (__ftl_otable<K, V, H, E, M>::cache) nd->code = c;
         this->linkBefore(nd, c, nullptr);
       } else {
         this->attach(nd, c, nullptr, nullptr);
@@ -1102,7 +751,7 @@ template <class F> struct __ftl_ualloc : F {
   template <class Y> pair<iterator, bool> __put_alloc(Y&& v, Node* h) {
     using R = remove_cvref_t<Y>;
     if constexpr (!Core::__m && (is_same_v<R, K> || is_same_v<R, __ftl_vt> || is_same_v<R, pair<K, V>>)) {
-      unsigned long c = this->t.code(F::key_of(v));
+      unsigned long long c = this->t.code(F::key_of(v));
       if (Node* p = this->t.findCode(F::key_of(v), c)) return {this->mk(p), false};
       return {this->mk(this->t.__link_coded(this->t.template make_node<S>(static_cast<Y&&>(v)), c, nullptr, h)), true};
     }
@@ -1119,7 +768,7 @@ template <class F> struct __ftl_ualloc : F {
   }
   template <class R> void insert_range(R&& r) { __put_range(__ftl_rb(r), __ftl_re(r), false); }
   template <class Q, class... X> pair<Node*, bool> __try_node(Q&& k, X&&... a) {
-    unsigned long c = this->t.code(k);
+    unsigned long long c = this->t.code(k);
     if (Node* p = this->t.findCode(k, c)) return {p, false};
     Node* nd = this->t.template make_node<false>(piecewise_construct, forward_as_tuple(static_cast<Q&&>(k)),
                                                  forward_as_tuple(static_cast<X&&>(a)...));
