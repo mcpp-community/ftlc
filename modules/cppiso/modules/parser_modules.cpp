@@ -369,6 +369,51 @@ void Parser::check_exported_using(const Entry& e, u32 name, SrcLoc loc) {
             fragment_only_.erase(f);
 }
 
+void Parser::concept_made(ConceptDef* cd, SrcLoc loc) {
+    cd->local = !in_runtime() && (module_state_.attached() || (in_tu_main(loc) && !in_group_header(loc)));
+    cd->unit = u32(tu_count_);
+    cd->exported = exporting();
+    cd->home = module_state_.unit.empty() ? 0 : interner().intern(module_state_.unit);
+}
+
+// [basic.link]: what a named module declares, another module or the global module cannot declare again.
+// [module.interface]: a declaration may be exported only if the first one was.
+void Parser::check_module_redeclaration(const void* prior, u32 name, SrcLoc loc) {
+    if (in_runtime()) return;
+    const u32 owner = owner_of(prior);
+    if (owner != module_owner()
+        && (imported_.contains(prior)
+            || imported_names_.contains({u64(cur_ns_) << 32 | name, u64(reinterpret_cast<std::uintptr_t>(prior))})))
+        fatal(loc, "'{}' is declared by a module: it cannot be declared again outside that module", interner().name(name));
+    if (exporting() && !exported_.contains(prior))
+        fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
+}
+
+// A constraint that names a concept the unit cannot see is an error: leaving it out would change what is called.
+void Parser::check_hidden_concept(u32 sym, SrcLoc loc) {
+    if (is_concept_sym(sym) && !in_runtime()) fatal(loc, "unknown type name '{}'", interner().name(sym));
+}
+
+bool Parser::concept_visible(const ConceptDef* c, usize k) {
+    if (!c->local) return true;
+    // Whether a unit of `module`, which imports `reach`, has it from an import.
+    auto imported = [&](StringView module, const UnorderedSet<String>& reach) {
+        if (!c->home) return false;
+        StringView home = interner().name(c->home);
+        return (c->exported || home.substr(0, home.find(':')) == module) && reach.contains(String(home));
+    };
+    if (!k || k >= tu_start_) return c->unit == tu_count_ || imported(module_state_.name, imported_modules_);
+    auto after = std::upper_bound(module_spans_.begin(), module_spans_.end(), k,
+                                  [](usize at, const ModuleSpan& s) { return at < s.begin; });
+    if (after == module_spans_.begin() || k >= (after - 1)->end) return !c->home && c->expr_pos < k;
+    const ModuleSpan& span = *(after - 1);
+    if (c->unit == span.tu) return true;
+    const StringView within = StringView(span.unit).substr(0, span.unit.find(':'));
+    auto [reach, fresh] = unit_reach_.try_emplace(span.unit);
+    if (fresh) module_closure(span.unit, within, true, reach->second);
+    return imported(within, reach->second);
+}
+
 // The name goes into the table as if declared here, and on the lists that empty it again at the end of the unit.
 void Parser::import_name(const ModuleName& n) {
     auto& st = table_[n.sym];

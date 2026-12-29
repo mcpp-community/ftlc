@@ -1680,7 +1680,7 @@ void Parser::end_translation_unit() {
     }
     tu_enums_.clear();
     tu_unit_defs_built_ = false;
-    if (!module_state_.unit.empty()) module_spans_.push_back({tu_start_, pos_, module_state_.unit});
+    if (!module_state_.unit.empty()) module_spans_.push_back({tu_start_, pos_, module_state_.unit, tu_count_});
     module_state_.end_unit();
     imported_.clear();
     imported_names_.clear();
@@ -1848,9 +1848,12 @@ void Parser::unit_funcs_end() {
     const bool modules = !module_state_.unit.empty() || !imported_modules_.empty();
     overload_index_.clear();
     for (auto& [sym, f] : tu_main_funcs_) {
-        bool gone = (f->attrs & FnAttr::Internal) || (deleted_templates_ && deleted_specs_.contains(f));
+        // An explicit specialization goes with its template: an internal or a module's is this unit's alone.
+        const bool internal_spec = f->inst_of && internal_template(f->inst_of);
+        const bool own_spec = internal_spec || (f->inst_of && owner_of(f->inst_of));
+        bool gone = internal_spec || (f->attrs & FnAttr::Internal) || (deleted_templates_ && deleted_specs_.contains(f));
         if ((!gone && (tu_hdr_redeclared_.contains(f) || f->extern_c || f->c_linkage)) || f->cls || f->runtime
-            || f->inst_of || f->tmpl_inst)
+            || ((f->inst_of || f->tmpl_inst) && !own_spec))
             continue;
         auto& st = table_[sym];
         for (usize i = st.size(); i-- > 0;) {
@@ -2008,6 +2011,7 @@ bool Parser::link_earlier_unit_instance(Func* f) {
     String sig, fk;  // of `f`, made for the first candidate: a key is searched for among all its template's instances
     for (Func* g : named)
         if (g != f && g->name == f->name && g->inst_of && g->inst_of != f->inst_of && g->body && !g->runtime
+            && !internal_template(g->inst_of) && !internal_template(f->inst_of) && instance_owner(g) == instance_owner(f)
             && same_type(g->ty, f->ty)
             && Types::signature(g) == (sig.empty() ? sig = Types::signature(f) : sig)
             && key(g) == (fk.empty() ? fk = key(f) : fk)) {

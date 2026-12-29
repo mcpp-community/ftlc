@@ -147,8 +147,9 @@ bool Parser::member_hides_outer_name(const Entry* e, u32 sym) const {
 void Parser::check_placeholder_constraint(const DeclSpec& ds, Type* t) {
     if (!ds.constraint_at || !cxx() || in_runtime() || in_pattern_ || is_dependent(t)) return;
     usize c = past_qualifier_ids(ds.constraint_at);
-    auto cd = concept_defs_.find(toks_[c].sym);
-    if (cd == concept_defs_.end() || runtime_at(cd->second->expr_pos) || (cd->second->td && cd->second->td->runtime)) return;
+    const ConceptDef* cd = concept_named(toks_[c].sym, c);
+    if (!cd) check_hidden_concept(toks_[c].sym, toks_[c].loc());
+    if (!cd || runtime_at(cd->expr_pos) || (cd->td && cd->td->runtime)) return;
     usize resume = pos_;
     pos_ = ds.constraint_at;
     bool ok = true;
@@ -4644,6 +4645,7 @@ void Parser::using_declaration() {
                 if (!e && is_concept_sym(mapped)) {
                     ConceptDef* alias = arena().make<ConceptDef>(*concept_defs_[mapped]);
                     alias->ns = cur_ns_;
+                    concept_made(alias, peek().loc());
                     add_concept(sym, alias);
                     pos_ += k + 4;
                     if (list) using_declaration();
@@ -4735,13 +4737,17 @@ void Parser::using_declaration() {
         return;
     }
     if (!e && is_concept_sym(sym)) {
-        ConceptDef* c = concept_defs_[sym];
-        while (c->other && ns_effective(c->ns) != ns_effective(u32(q))) c = c->other;
-        if (ns_effective(c->ns) == ns_effective(cur_ns_)) return;
-        ConceptDef* alias = arena().make<ConceptDef>(*c);
-        alias->ns = cur_ns_;
-        add_concept(sym, alias);
-        return;
+        ConceptDef* c = nullptr;
+        for (ConceptDef* d = concept_defs_[sym]; d && (!c || ns_effective(c->ns) != ns_effective(u32(q))); d = d->other)
+            if (concept_visible(d, pos_ - 1)) c = d;
+        if (c) {
+            if (ns_effective(c->ns) == ns_effective(cur_ns_)) return;
+            ConceptDef* alias = arena().make<ConceptDef>(*c);
+            alias->ns = cur_ns_;
+            concept_made(alias, sym_loc);
+            add_concept(sym, alias);
+            return;
+        }
     }
     if (!e)
         fatal(sym_loc, "'{}{}' has not been declared", ns_prefix(u32(q)),
@@ -6013,9 +6019,10 @@ void Parser::top_level() {
             }
             if (accept(Tok::Assign)) {
                 if (std_alias(n, false) || ranges_alias(n)) return;
+                SrcLoc alias_at = toks_[pos_ - 2].loc();
                 int target = namespace_alias_target();
                 if (target >= 0)
-                    declare(n, EntryKind::Namespace, arena().make<u8>(), target, peek().loc());
+                    declare(n, EntryKind::Namespace, arena().make<u8>(), target, alias_at);
                 cur_ns_ = saved;
                 return;
             }
@@ -7317,7 +7324,7 @@ void Parser::check_global_redecl(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
 void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
     note_global(name);
-    if (exporting() || !fragment_only_.empty())
+    if (exporting() || !imported_names_.empty() || !fragment_only_.empty())
         if (const Entry* o = lookup(name); o && o->kind == EntryKind::Var && o->depth == 0 && o->ns == cur_ns_) {
             check_export_redeclaration(o->p, name, loc);
             declared_again(o->p);

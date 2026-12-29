@@ -228,6 +228,15 @@ M7, front end. A sampled profile of the same link showed three costs that grow f
 
 `parse + sema` of the link went from 4.58 to 4.15 s (best of 6 in turn, machine loaded), the whole link from 8.96 to 8.58 s.
 
+B3, what a resident front end can give. One release edit of one implementation unit through `mcpp`, machine loaded (load about 20):
+
+| | `mcpp` around `ninja` | compile the unit | link | total |
+|---|---|---|---|---|
+| FTLC | 1.2 s | 0.2 s | 12.8 s | 14.2 s |
+| Clang 23.1.6 | 1.2 s | 2.2 s | 0.5 s | 3.9 s |
+
+The gap is the whole-program link; `mcpp` costs both the same. The link parses 1,925 units in 4.0 s: `mcpp`'s own 581 take 1.5 s (mean 2.6 ms, largest 132 ms), and the 604 C units of the dependencies, parsed last, take 1.1 s. A server that resumes before an edited unit of `mcpp` would parse 2.7 s again on average (median 2.9 s), so it saves about a third of the parse; with the C units moved first, about 59%. The "about 1 s" of the table above needs the edited unit last, so output that does not depend on the parse order, which FTLC does not have. B3 is not started: by itself it would take such a release edit from about 11 s to about 8 s (idle, estimated), where Clang takes 3 s.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.
