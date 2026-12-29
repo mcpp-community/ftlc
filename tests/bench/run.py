@@ -146,6 +146,7 @@ class Run:
         self.cpu = str(config.get("run_cpu", 2))
         self.patience = config.get("idle_patience", 30)
         self.results, self.outputs, self.failures, self.versions = {}, {}, {}, {}
+        self.round = 0
         self.candidate = config["candidate"]
         self.cxx = {name: dict(cxx=c["cxx"], flags=c.get("flags", []), link=c.get("link", []))
                     for name, c in config["compilers"].items()}
@@ -180,7 +181,8 @@ class Run:
         return printed
 
     def check(self, table, case, who, printed):
-        self.outputs.setdefault((table, case), {}).setdefault(printed.strip(), set()).add(who)
+        # An edit's value changes with the round, so only one round's outputs are compared with each other.
+        self.outputs.setdefault((table, case, self.round), {}).setdefault(printed.strip(), set()).add(who)
 
     def program(self, exe, *arguments):
         return spawn(["taskset", "-c", self.cpu, str(exe), *map(str, arguments)], self.work, self.env)
@@ -448,10 +450,10 @@ class Run:
             lines.append("")
         lines += ["## Checks", ""]
         different = {key: found for key, found in self.outputs.items() if len(found) > 1}
-        lines.append(f"- Outputs: {len(self.outputs) - len(different)} cases printed one thing for every build"
+        lines.append(f"- Outputs: {len(self.outputs) - len(different)} comparisons found one output from every build"
                      + (f", **{len(different)} differ**:" if different else "."))
-        for (table, case), found in different.items():
-            lines.append(f"  - {table} / {case}: " + "; ".join(
+        for (table, case, r), found in different.items():
+            lines.append(f"  - {table} / {case}, round {r + 1}: " + "; ".join(
                 f"{', '.join(sorted(who))} printed `{text[:60]}`" for text, who in found.items()))
         if aa_worst:
             noisy = [a for a in aa_worst if a[0] > 0.03 and a[1] > 0.005]
@@ -489,6 +491,7 @@ def main():
     bad = False
     try:
         for r in range(args.rounds):
+            run.round = r
             steps = []
             if "kernels" in suites:
                 steps.append(("kernels", lambda: run.kernels(r)))
