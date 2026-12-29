@@ -1595,6 +1595,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool member_var_template_def(TemplateDef* td);
     TemplateDef* extern_var_template(const TemplateDef* td) const;
     bool earlier_unit_template(const TemplateDef* td) const;
+    bool internal_template(const TemplateDef* td) const;
     bool base_pack_pattern(Vec<Type*>& bases);
     Expr* var_template_ref(TemplateDef* td, SrcLoc loc);
     TemplateDef* member_var_template_ooc(TemplateDef* td, usize* init);
@@ -3239,7 +3240,9 @@ class Parser : TokenCursor, ParseState, SoftState {
             for (const TemplateDef* o : t->guides)
                 if (o->pos < tu_start_ && tu_first_difference(o->pos, g->pos, true) == SIZE_MAX) return;
         t->guides.push_back(g);
-        if (tu_main_lines_) unit_edit(UnitEdit::Guide, 0, t, reinterpret_cast<u64>(g), toks_[g->pos].loc());
+        // A module's guides for its own template stay: importers' instantiations reach them.
+        if (tu_main_lines_ && !(owner_of(t) && owner_of(t) == module_owner()))
+            unit_edit(UnitEdit::Guide, 0, t, reinterpret_cast<u64>(g), toks_[g->pos].loc());
     }
     Type* tu_same_class(u32 key, u32 name, SrcLoc loc);
     void c_nested_tags(Type* c, SrcLoc loc);
@@ -5948,6 +5951,13 @@ class Parser : TokenCursor, ParseState, SoftState {
     u32 owner_of(const void* p) const {
         auto it = attached_.find(p);
         return it == attached_.end() ? 0 : it->second;
+    }
+    // The module of a template instance: its template's, or that of the class it is a member of.
+    u32 instance_owner(const Func* f) const {
+        if (u32 m = owner_of(f->inst_of)) return m;
+        if (!f->cls) return 0;
+        if (u32 m = owner_of(f->cls)) return m;
+        return f->cls->sd && f->cls->sd->tmpl ? owner_of(f->cls->sd->tmpl) : 0;
     }
     static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
     // Of a namespace-scope declaration of what was declared before; callers at block scope do not ask.

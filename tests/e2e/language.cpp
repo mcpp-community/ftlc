@@ -247,6 +247,29 @@ int main() {
     return e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out;
 }
 
+// Each file's templates with internal linkage are its own, their explicit specializations too.
+std::string run_unit_templates(std::vector<std::string> units) {
+    const fs::path dir = temp_dir() / "unit-templates";
+    fs::create_directories(dir);
+    const auto unit = [](std::string_view name, int n) {
+        return std::format("template <class T> static int f() {{ return 0; }}\n"
+                           "template <> int f<int>() {{ return {0}; }}\n"
+                           "namespace {{ template <class T> int g() {{ return 0; }} template <> int g<int>() {{ return {0}; }} }}\n"
+                           "template <class T> static int h() {{ return {0}; }}\n"
+                           "int {1}() {{ return f<int>() * 100 + g<int>() * 10 + h<int>(); }}\n",
+                           n, name);
+    };
+    std::ofstream(dir / "a.cpp") << unit("a", 1);
+    std::ofstream(dir / "b.cpp") << unit("b", 2);
+    std::ofstream(dir / "main.cpp") << "#include <cstdio>\nint a(), b();\nint main() { std::printf(\"%d %d\\n\", a(), b()); }\n";
+    std::vector<std::string> argv{e2e::program("ftlc"), "-std=c++23"};
+    argv.append_range(units);
+    argv.append_range(std::array<std::string, 2>{"-o", "app"});
+    const auto built = e2e::run({.argv = argv, .cwd = dir, .env = {{"FTLC_NOCACHE", "1"}}, .timeout = 120s});
+    expect(fatal(e2e::succeeded(built))) << built.err;
+    return e2e::run({.argv = {(dir / "app").string()}, .cwd = dir, .timeout = 120s}).out;
+}
+
 // A dependency scan names an embedded file without reading it, and finds the same module declarations; a build reads it.
 void check_embed() {
     const fs::path dir = temp_dir() / "embed";
@@ -549,6 +572,11 @@ E2E language{"language rules", [] {
                                   std::vector<std::string>{"main.cpp", "d.cpp", "c.cpp", "b.cpp", "a.cpp"},
                                   std::vector<std::string>{"b.cpp", "d.cpp", "a.cpp", "main.cpp", "c.cpp"}})
             expect(eq(run_header_statics(units), std::string("141 534 3 0, shared 0 0 0 0 0 0\n")));
+    };
+    "each file's internal templates and specializations are its own"_test = [] {
+        for (const auto& units : {std::vector<std::string>{"a.cpp", "b.cpp", "main.cpp"},
+                                  std::vector<std::string>{"main.cpp", "b.cpp", "a.cpp"}})
+            expect(eq(run_unit_templates(units), std::string("111 222\n")));
     };
     "a function pointer across C units that name different structs alike"_test = [] {
         expect(eq(run_c_units(), std::string("342\n")));

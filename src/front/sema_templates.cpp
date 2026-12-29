@@ -2973,6 +2973,18 @@ TemplateDef* Parser::extern_var_template(const TemplateDef* td) const {
     return declared_extern(old) ? old : nullptr;
 }
 
+// Whether a template has internal linkage: a `static` member, or `static` among its own specifiers.
+bool Parser::internal_template(const TemplateDef* td) const {
+    if (td->is_static) return !td->owner;
+    if (td->owner || td->pos >= toks_.size()) return false;
+    for (usize k = td->pos; k < toks_.size(); ++k) {
+        Tok t = toks_[k].kind;
+        if (t == Tok::KwStatic) return true;
+        if (t == Tok::LParen || t == Tok::LBrace || t == Tok::Semi || t == Tok::Assign || t == Tok::Eof) break;
+    }
+    return false;
+}
+
 bool Parser::earlier_unit_template(const TemplateDef* td) const {
     if (!tu_main_lines_ || depth() != 0 || class_body_depth_ != 0) return false;
     const Entry* e = lookup(td->name);
@@ -4398,6 +4410,7 @@ Type* Parser::ctad_aggregate(TemplateDef* td, Vec<Expr*>& args_in, const CtadFix
 }
 
 Type* Parser::guide_type(TemplateDef* g, const Vec<TArg>& bound, bool params) {
+    InModule context(*this, g->pos, g->runtime);  // [basic.lookup]: the names where it was declared
     SavedState st = enter_template(g->ns);
     if (g->owner) enter_class_scope(g->owner), push_scope();
     bind_params(g->params, bound);
