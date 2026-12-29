@@ -20,4 +20,5 @@ int main() {
     mcpp::source((gen + "/runtime_embed.cpp").c_str());
     mcpp::source((gen + "/libimage_embed.cpp").c_str());
     mcpp::rerun_if_changed_glob("src/**");
+    mcpp::rerun_if_changed_glob("modules/**");  // the prelude takes parts from modules/opt
 }
