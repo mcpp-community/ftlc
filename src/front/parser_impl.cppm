@@ -289,6 +289,9 @@ struct ConceptDef {
     u32 ns = 0;
     u32 unit = 0;
     mutable u8 shape = 255;
+    bool local = false;  // only its own unit and importers see it; a header's and the library's are every unit's
+    bool exported = false;
+    u32 home = 0;  // the importable module unit declaring it, as a symbol
     ConceptDef* other = nullptr;
 };
 
@@ -1935,7 +1938,12 @@ class Parser : TokenCursor, ParseState, SoftState {
     bool is_concept_sym(u32 s) const { return s < concept_sym_.size() && concept_sym_[s]; }
     UnorderedMap<String, u8> concept_cache_;
     void add_concept(u32 sym, ConceptDef* cd);
-    ConceptDef* concept_named(u32 sym, usize k) const;
+    ConceptDef* concept_named(u32 sym, usize k);
+    // [basic.lookup]: whether the unit that wrote token k may name the concept.
+    void concept_made(ConceptDef* cd, SrcLoc loc);
+    bool concept_visible(const ConceptDef* c, usize k);
+    void check_hidden_concept(u32 sym, SrcLoc loc);
+    UnorderedMap<String, UnorderedSet<String>> unit_reach_;  // the units a finished module unit imports
     int closure_concept(const TemplateDef* td, const Vec<TArg>& args);
     static u8 cv_through(Type* t) { return u8(ref_cv(t) | unref(t)->cv); }
     int closure_accepts(Type* callee, ListRef<Type*> args, bool pred);
@@ -5942,12 +5950,11 @@ class Parser : TokenCursor, ParseState, SoftState {
         return it == attached_.end() ? 0 : it->second;
     }
     static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
-    // [module.interface]: a declaration of namespace scope may be exported only if the first one was (callers at
-    // block scope do not ask).
+    // Of a namespace-scope declaration of what was declared before; callers at block scope do not ask.
     void check_export_redeclaration(const void* prior, u32 name, SrcLoc loc) {
-        if (exporting() && !class_body_depth_ && owner_of(prior) && !exported_.contains(prior))
-            fatal(loc, "cannot export '{}': it was first declared without 'export'", interner().name(name));
+        if (!class_body_depth_ && owner_of(prior)) check_module_redeclaration(prior, name, loc);
     }
+    void check_module_redeclaration(const void* prior, u32 name, SrcLoc loc);
     void check_exported_using(const Entry& e, u32 name, SrcLoc loc);
     void check_exported_partial(SrcLoc loc) {  // [module.interface]
         if (module_state_.unbraced_export == i64(cur_ns_) && !class_body_depth_ && !in_runtime())
@@ -6046,6 +6053,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     struct ModuleSpan {
         usize begin, end;
         String unit;
+        usize tu;  // its number among the units
     };
     Vec<ModuleSpan> module_spans_;
     String context_unit_;  // the unit whose names InModule has put in place

@@ -1680,7 +1680,7 @@ void Parser::end_translation_unit() {
     }
     tu_enums_.clear();
     tu_unit_defs_built_ = false;
-    if (!module_state_.unit.empty()) module_spans_.push_back({tu_start_, pos_, module_state_.unit});
+    if (!module_state_.unit.empty()) module_spans_.push_back({tu_start_, pos_, module_state_.unit, tu_count_});
     module_state_.end_unit();
     imported_.clear();
     imported_names_.clear();

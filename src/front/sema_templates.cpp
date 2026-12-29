@@ -292,7 +292,8 @@ bool Parser::lt_compares(usize k, const TemplateDef* td) {
         for (const TParamDef& p : td->params)
             if (p.sym == sym) return !p.is_type && !p.is_template;
     const Entry* e = lookup(sym);
-    return e && (e->kind == EntryKind::Var || e->kind == EntryKind::EnumConst) && !concept_defs_.contains(sym);
+    return e && (e->kind == EntryKind::Var || e->kind == EntryKind::EnumConst)
+        && !(concept_defs_.contains(sym) && concept_named(sym, k - 1));
 }
 
 void Parser::skip_template_arg(const TemplateDef* td) {
@@ -415,8 +416,9 @@ TemplateDef* Parser::parse_template_header() {
                     : toks_[j].kind == Tok::Shr ? -2 : 0;
                 n += (d == 1 && toks_[j].kind == Tok::Comma) || (j == c + 2 && toks_[j].kind != Tok::Gt);
             }
-            if (const ConceptDef* cd = constraint_concept_at(p.constraint_pos, c); cd && n > cd->td->params.size()
-                && none_of(cd->td->params, &TParamDef::is_pack))
+            const ConceptDef* cd = constraint_concept_at(p.constraint_pos, c);
+            if (!cd) check_hidden_concept(toks_[c].sym, toks_[c].loc());
+            if (cd && n > cd->td->params.size() && none_of(cd->td->params, &TParamDef::is_pack))
                 fatal(toks_[c].loc(), "wrong number of template arguments (%zu, should be %zu)", n, cd->td->params.size());
             p.is_type = true;
             if (accept(Tok::Ellipsis)) p.is_pack = pack_types_ = true;
@@ -2132,7 +2134,7 @@ void Parser::template_decl(TemplateDef* pre) {
         td->name = csym;
         cd->expr_pos = pos_;
         cd->ns = cur_ns_;
-        cd->unit = u32(tu_count_);
+        concept_made(cd, toks_[pos_ - 2].loc());
         if (auto it = in_runtime() ? concept_defs_.end() : concept_defs_.find(csym); it != concept_defs_.end())
             for (const ConceptDef* c = it->second; c; c = c->other)
                 if (c->ns == cur_ns_ && c->unit == cd->unit && c->expr_pos >= user_start_
@@ -7384,16 +7386,17 @@ void Parser::add_concept(u32 sym, ConceptDef* cd) {
     u32 n = ns_effective(cd->ns);
     ConceptDef** link = &cd->other;
     for (ConceptDef* c = it->second; c; c = c->other)
-        if (ns_effective(c->ns) != n) *link = c, link = &c->other;
+        if (c->local || cd->local || ns_effective(c->ns) != n) *link = c, link = &c->other;
     *link = nullptr;
     it->second = cd;
 }
 
-ConceptDef* Parser::concept_named(u32 sym, usize k) const {
+ConceptDef* Parser::concept_named(u32 sym, usize k) {
     auto it = concept_defs_.find(sym);
     if (it == concept_defs_.end()) return nullptr;
     ConceptDef* cd = it->second;
-    if (!cd->other) [[likely]]
+    while (cd && !concept_visible(cd, k)) cd = cd->other;
+    if (!cd || !cd->other) [[likely]]
         return cd;
     usize s = k;
     auto ident = [&](usize i, u32 sym) { return toks_[i].kind == Tok::Ident && toks_[i].sym == sym; };
@@ -7421,13 +7424,13 @@ ConceptDef* Parser::concept_named(u32 sym, usize k) const {
     }
     if (q >= 0) {
         for (ConceptDef* c = cd; c; c = c->other)
-            if (ns_effective(c->ns) == ns_effective(u32(q))) return c;
+            if (ns_effective(c->ns) == ns_effective(u32(q)) && concept_visible(c, k)) return c;
         return cd;
     }
     ConceptDef* best = cd;
     int rank = INT32_MAX;
     for (ConceptDef* c = cd; c; c = c->other)
-        if (int r = ns_rank(c->ns); r >= 0 && r < rank) best = c, rank = r;
+        if (int r = ns_rank(c->ns); r >= 0 && r < rank && concept_visible(c, k)) best = c, rank = r;
     return best;
 }
 
@@ -7664,7 +7667,7 @@ bool Parser::eval_concept(ConceptDef* cd, Vec<TArg> args) {
 bool Parser::concept_id_at(usize k) {
     usize start = k;
     while (peek(k).kind == Tok::Ident && peek(k + 1).kind == Tok::ColonColon) k += 2;
-    if (peek(k).kind != Tok::Ident || !is_concept_sym(peek(k).sym)) return false;
+    if (peek(k).kind != Tok::Ident || !is_concept_sym(peek(k).sym) || !concept_named(peek(k).sym, pos_ + k)) return false;
     if (usize len; k >= start + 2) {
         if (const Entry* e = k == start + 2 ? lookup(peek(start).sym) : nullptr; e && e->kind == EntryKind::Type)
             return false;
@@ -7707,6 +7710,7 @@ bool Parser::type_constraint(TArg first) {
     if (ranges_sym) sym = ranges_sym;
     Vec<TArg> args{first};
     ConceptDef* cd = concept_named(sym, pos_ - 1);
+    if (!cd) check_hidden_concept(sym, toks_[pos_ - 1].loc());
     if (is(Tok::Lt)) {
         Vec<TArg> all = parse_template_arg_list(cd ? cd->td : nullptr, nullptr, &first);
         if (cd) args = std::move(all);
