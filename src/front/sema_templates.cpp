@@ -3035,6 +3035,7 @@ void Parser::type_key_to(Type* t, String& k) {
     }
     if (const EnumDef* d = t->is_enum ? enum_def(t) : nullptr; d && !d->key.empty()) {
         k += d->key;
+        if (u32 m = private_owner(t)) k += "@m", k += std::to_string(m);
         return;
     }
     switch (t->vkind()) {
@@ -3083,6 +3084,7 @@ void Parser::type_key_to(Type* t, String& k) {
                     sd->key_name = sd->name, sd->key_ns = sd->ns;
                 }
                 k += sd->key_text;
+                if (u32 m = private_owner(t)) k += "@m", k += std::to_string(m);
             }
             static const u32 anon_sym = interner().intern("__anon_struct");
             // A typedef names it as a tag would: units may each have their own definition of one name, and a call

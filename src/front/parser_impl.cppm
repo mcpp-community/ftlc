@@ -5959,6 +5959,13 @@ class Parser : TokenCursor, ParseState, SoftState {
         if (u32 m = owner_of(f->cls)) return m;
         return f->cls->sd && f->cls->sd->tmpl ? owner_of(f->cls->sd->tmpl) : 0;
     }
+    // The module whose own class or enumeration `t` is, one it does not export; 0 for what units may name alike.
+    u32 private_owner(const Type* t) const {
+        if (attached_.empty()) return 0;
+        auto own = [&](const void* p) { return !exported_.contains(p) ? owner_of(p) : 0; };
+        if (u32 m = own(t)) return m;
+        return t->is_struct() && t->sd && t->sd->tmpl ? own(t->sd->tmpl) : 0;
+    }
     static u64 hidden_var_key(u64 ns, u32 sym, u32 owner) { return u64(owner) << 52 | ns << 32 | sym; }
     // Of a namespace-scope declaration of what was declared before; callers at block scope do not ask.
     void check_export_redeclaration(const void* prior, u32 name, SrcLoc loc) {
