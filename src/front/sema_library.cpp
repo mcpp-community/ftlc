@@ -4348,12 +4348,13 @@ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
             next(), next(), next();
             site_used_ = true;
             SrcLoc at = use_site(loc);
-            if (which == 1) return int_lit(at.col, int_type, loc);
             if (which == 3) return str_literal(func_name(), loc);
             if (which == 4) return str_literal(pretty_name(fn_), loc);
             String shown;
-            u32 line = presumed_line_file(at, &shown);
-            return which == 0 ? int_lit(line, int_type, loc) : str_literal(shown, loc);
+            u32 line = presumed_line_file(at, &shown);  // which also tells that a column is read here
+            return which == 0 ? int_lit(line, int_type, loc)
+                : which == 1  ? int_lit(at.col, int_type, loc)
+                              : str_literal(shown, loc);
         }
     }
     if (cxx() && name == "__builtin_source_location" && peek(1).kind == Tok::LParen && peek(2).kind == Tok::RParen)

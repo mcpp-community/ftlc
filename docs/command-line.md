@@ -45,6 +45,13 @@ Diagnostics show in the order the command names the sources, and the exit status
 compiling at once takes its own memory. A command that writes other files (`-o` with `-c`, `-MD`, `--fix`,
 `--plugin-out`), reads standard input or names one object twice (`a/x.c b/x.c`) compiles one source at a time.
 
+A link of object files keeps its last two outputs, without `--cache` being asked for, and writes one again when the objects
+changed only where the program reads no position: in comments, and in indentation and empty lines after the last
+line that `__LINE__`, `std::source_location` or the like reads in that file. So a comment edit under a build system
+ends in a link of some milliseconds. With `-g`, `-fsanitize` or a diagnostic from the link, the objects have to be
+the same bytes. It does not apply to `-MD`, `-v` or `--plugin-out`. `FTLC_CACHE=0` or `--cache=off` turns it off,
+and `--cache=stats` shows what it holds.
+
 `-g` adds debug information. On x86-64 Linux at `-O0`, gdb stops at a function or a `file:line`, `bt` shows
 names and lines, and locals, arguments and class members print; library types such as `std::string` show their
 raw fields.

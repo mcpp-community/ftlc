@@ -341,7 +341,8 @@ constexpr Pair<const char*, const char*> help_topics[] = {
      "-static, -s\thave no effect: FTLC's programs are static\n"
      "-pie\tload the program at a random address (Linux)\n"
      "--cache\treuse the results of unchanged compiles\n"
-     "\t(FTLC_CACHE=1: always)\n"
+     "\t(FTLC_CACHE=1: always). A link of object files keeps its last\n"
+     "\toutputs without being asked (FTLC_CACHE=0: do not)\n"
      "--cache=off\tdo not use the cache (wins over FTLC_CACHE=1)\n"
      "--cache=stats\tshow where the cache is and how large\n"
      "--cache=clear\tempty the cache\n"
@@ -2907,6 +2908,10 @@ struct CacheSession {
     Ftl::Track::Recorder rec;
     Ftl::BuildCache::Result result;
     bool storable = true;
+    // Kept by default for a link of unit files: its output alone, and no speed path is given up for it.
+    bool link_only = false;
+    const Ftl::BuildCache::Config* config = nullptr;
+    Ftl::Accel::Positions used;
     void inputs_done() { Ftl::Track::recorder = nullptr; }
     void wrote(char kind, const String& path, String&& bytes) {
         if (kind == 'x') {
@@ -2920,6 +2925,22 @@ struct CacheSession {
     }
 };
 CacheSession* cache_session = nullptr;
+
+// A cache that was asked for records what this process reads, so the link does all of its work itself.
+bool cache_asked_for() { return cache_session && !cache_session->link_only; }
+
+// Once a link has written its output: compares its unit files by what was read of them (:accel.cutoff), and stores
+// a link that is kept by default here, as the process may end without returning.
+void close_link_cache(const Options& opt) {
+    CacheSession& s = *cache_session;
+    Ftl::Accel::positions = nullptr;
+    Ftl::Accel::cut_off(s.rec.entries, s.used, opt.link.debug || Ftl::sanitize.checks || !s.result.err.empty());
+    if (!s.link_only) return;
+    bool keep = s.storable && !s.rec.uncacheable;
+    // Two: what a change is undone to, and no more of files as large as a program.
+    if (keep) Ftl::BuildCache::store(*s.config, s.key, std::move(s.rec.entries), s.result, 2);
+    Ftl::BuildCache::count_outcome(*s.config, keep ? 1 : 2);
+}
 
 // What a link needs of the command line to remember the units it checked (-fdefer-check).
 struct CommandLine {
@@ -3641,6 +3662,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
             Plugin::write_outputs(dir, emitted, opt.plugin_trace, outputs);
             if (cache_session) {
                 cache_session->storable &= cache_session->result.err.size() == said;
+                if (cache_session->link_only) cache_session->storable &= emitted.empty();
                 cache_session->result.emitters = true;
                 cache_session->result.plugin_dir = dir;
                 for (const Plugin::Emitted& f : emitted)
@@ -3713,7 +3735,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         std::fprintf(stderr, "  %s%-18s %9.1f us%s\n", B, "total", total, R);
     }
     diag_summary();
-    if (skip_teardown && !cache_session && !std::getenv("FTLC_PROFILE")) {
+    if (cache_session && units) close_link_cache(opt);
+    if (skip_teardown && !cache_asked_for() && !std::getenv("FTLC_PROFILE")) {
         std::fflush(nullptr);
         _exit(0);
     }
@@ -3722,12 +3745,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
 
 int compile_main(Options& opt);
 
-int replay(const Ftl::BuildCache::Result& r) {
+// `output`: where to write, for a link kept under another directory than this command names.
+int replay(const Ftl::BuildCache::Result& r, const String* output = nullptr) {
     using namespace Ftl;
     std::fwrite(r.err.data(), 1, r.err.size(), stderr);
+    auto written_to = [&](const BuildCache::Output& o) -> const String& { return output ? *output : o.path; };
     for (const BuildCache::Output& o : r.outputs) {
         if (o.kind != 'x') continue;
-        Ftl::write_output_file(o.path.c_str(), {StringView(o.bytes)}, true);
+        Ftl::write_output_file(written_to(o).c_str(), {StringView(o.bytes)}, true);
     }
     if (r.emitters) {
         Vec<Plugin::Emitted> files;
@@ -3739,11 +3764,12 @@ int replay(const Ftl::BuildCache::Result& r) {
                 files.push_back({pl, o.path, o.bytes, {}});
             }
         Vec<String> written;
-        Plugin::write_outputs(r.plugin_dir, files, false, written);
+        Plugin::write_outputs(output ? *output + ".out" : r.plugin_dir, files, false, written);
         if (diag_errors()) {
             for (const BuildCache::Output& o : r.outputs) {
                 struct stat st;
-                if (o.kind == 'x' && lstat(o.path.c_str(), &st) == 0 && Ftl::S_ISREG(st.st_mode)) unlink(o.path.c_str());
+                if (o.kind == 'x' && lstat(written_to(o).c_str(), &st) == 0 && Ftl::S_ISREG(st.st_mode))
+                    unlink(written_to(o).c_str());
             }
             diag_finish();
         }
@@ -3767,8 +3793,22 @@ StringView uncached_variable() {
     return {};
 }
 
-bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
-               Ftl::Hash128& pack) {
+// Whether the output of this command is kept though no cache was asked for: a link of unit files, which does the
+// same on a second run unless one of them changed.
+bool kept_by_default(const Options& opt, int argc, char** argv, int cache_flag) {
+    if (cache_flag >= 0 || std::getenv("FTLC_CACHE")) return false;
+    if (opt.compile_only || opt.assembly || opt.preprocess || opt.syntax_only || opt.deps || !opt.plugin_out.empty())
+        return false;
+    if (opt.inputs.empty() || opt.output == "-" || opt.output.starts_with("/dev/")) return false;
+    for (const char* in : opt.inputs)
+        if (!is_object_path(in)) return false;
+    for (int i = 1; i < argc; ++i)
+        if (StringView(argv[i]) == "-v") return false;  // what it prints is not kept
+    return true;
+}
+
+bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, bool link_only,
+               Ftl::Hash128& key, Ftl::Hash128& pack) {
     if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
         || opt.time_json || opt.plugin_trace || !opt.facts.empty()
         || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
@@ -3786,7 +3826,7 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
     String cwd = Ftl::current_dir();
     if (cwd.empty()) return false;
     Ftl::Hasher h;
-    h.field("ftlc build cache 1").field(id).field(Ftl::target_name()).field(cwd);
+    h.field(link_only ? "ftlc link cache 1" : "ftlc build cache 1").field(id).field(Ftl::target_name()).field(cwd);
     h.add_u64(Ftl::diag_color());
     for (const Ftl::Plugin::Plugin* p : Ftl::Plugin::all()) h.field(p->name);
     Ftl::Hasher p;
@@ -3799,6 +3839,12 @@ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache:
             continue;
         }
         if (a.starts_with("-j") && a.size() > 2) continue;
+        if (link_only && a == "-o" && i + 1 < argc) {
+            // A build system may name a directory of the run's own, so only the file's name counts.
+            StringView to = argv[++i];
+            h.field(a).field(to.substr(to.rfind('/') + 1));
+            continue;
+        }
         h.field(a);
         if (a == "-o" && i + 1 < argc) h.field(argv[++i]);
         else if (!a.starts_with("-o") && !a.starts_with(link_want_flag)) p.field(a);
@@ -4112,7 +4158,7 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
         if (checked.load(key, summary) && (!members || take_summary(k, "ftlc-unit 1\n" + summary))) continue;
         todo.push_back({k, key, std::move(imports)});
     }
-    if (!members && !cache_session && !Ftl::Accel::off() && todo.size() > 1) check_shared(opt, units, decls, provider, todo, checked);
+    if (!members && !cache_asked_for() && !Ftl::Accel::off() && todo.size() > 1) check_shared(opt, units, decls, provider, todo, checked);
     if (todo.empty()) return true;
     String dir = Ftl::temp_root() + "/ftlc-link-XXXXXX";
     if (!mkdtemp(dir.data())) Ftl::fatal("cannot create a temporary directory: %s", std::strerror(Ftl::Sys::error()));
@@ -4198,34 +4244,46 @@ int main_on_large_stack(int argc, char** argv) {
     if (wp.source_dep_target && opt.deps && opt.input)
         opt.dep_target = make_quote(source_stem(opt.input) + ".o");
     BuildCache::Config cache_cfg = BuildCache::config(cache_flag);
+    bool link_only = !cache_cfg.enabled && kept_by_default(opt, argc, argv, cache_flag);
+    if (link_only) cache_cfg = BuildCache::config(1);
     Hash128 key, pack_key;
-    if (cache_cfg.enabled && cache_key(opt, argc, argv, cache_cfg, key, pack_key)) {
+    if (cache_cfg.enabled && cache_key(opt, argc, argv, cache_cfg, link_only, key, pack_key)) {
         static CacheSession session;
         session.key = key;
+        session.link_only = link_only;
+        session.config = &cache_cfg;
         BuildCache::Result hit;
         if (BuildCache::lookup(cache_cfg, session.key, hit)) {
             BuildCache::count_outcome(cache_cfg, 0);
-            return replay(hit);
+            return replay(hit, link_only ? &opt.output : nullptr);
         }
         cache_session = &session;
-        String pack_path = BuildCache::entry_path(cache_cfg, 'p', pack_key);
-        if (Ftl::read_regular_file(pack_path, session.pack)
-            && !BuildCache::decode_pack(session.pack, session.funcs.old)) {
-            session.funcs.old.clear();
-            unlink(pack_path.c_str());
-        } else if (!session.pack.empty()) {
-            BuildCache::touch(pack_path);
+        String pack_path = link_only ? String() : BuildCache::entry_path(cache_cfg, 'p', pack_key);
+        if (!link_only) {
+            if (Ftl::read_regular_file(pack_path, session.pack)
+                && !BuildCache::decode_pack(session.pack, session.funcs.old)) {
+                session.funcs.old.clear();
+                unlink(pack_path.c_str());
+            } else if (!session.pack.empty()) {
+                BuildCache::touch(pack_path);
+            }
+            session.funcs.salt = BuildCache::build_id(cache_cfg);
+            const char* verify = std::getenv("FTLC_CACHE_VERIFY");
+            session.funcs.verify = verify && *verify && std::strcmp(verify, "0") != 0;
+            Backend::func_code_cache = &session.funcs;
         }
-        session.funcs.salt = BuildCache::build_id(cache_cfg);
-        const char* verify = std::getenv("FTLC_CACHE_VERIFY");
-        session.funcs.verify = verify && *verify && std::strcmp(verify, "0") != 0;
-        Backend::func_code_cache = &session.funcs;
         Track::recorder = &session.rec;
+        Accel::positions = &session.used;
         diag_capture(&session.result.err);
         int status = compile_main(opt);
         diag_capture(nullptr);
         Track::recorder = nullptr;
+        Accel::positions = nullptr;
         Backend::func_code_cache = nullptr;
+        if (link_only) {  // stored once the output was written
+            if (status) BuildCache::count_outcome(cache_cfg, 2);
+            return status;
+        }
         if (status == 0 && !session.funcs.fresh.empty()) {
             if (session.funcs.misses.load() || session.funcs.old.empty())
                 BuildCache::put_atomic(pack_path, BuildCache::encode_pack(session.funcs.fresh));
@@ -4565,7 +4623,7 @@ int compile_main(Options& opt) {
     Ftl::Accel::Checked checked = Ftl::Accel::checked_units(command_line.cache_flag, command_line.argc, command_line.argv);
     // The link picks members of libraries by what their checks find, and the cache is filled from what this process
     // records. Otherwise the checks run beside the link, on half the jobs while it is working: more slow it down.
-    bool beside = !Ftl::Accel::off() && !cache_session && !opt.assembly && !opt.syntax_only
+    bool beside = !Ftl::Accel::off() && !cache_asked_for() && !opt.assembly && !opt.syntax_only
         && none_of(units, &Unit::member)
         && any_of(units, [](const Unit& u) { return u.unchecked == Ftl::Accel::check_at_link; });
     usize jobs = usize(Ftl::jobs());

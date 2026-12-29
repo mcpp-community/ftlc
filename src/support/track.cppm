@@ -11,7 +11,8 @@ export extern "C++" {
 
 namespace Ftl::Track {
 
-enum Kind : char { Read = 'R', Probe = 'P', Canon = 'C', Dir = 'D' };
+// Unit: unit records compared by what a link reads of them (:accel.cutoff).
+enum Kind : char { Read = 'R', Probe = 'P', Canon = 'C', Dir = 'D', Unit = 'U' };
 
 struct Entry {
     Kind kind;

@@ -28,6 +28,7 @@ struct ViewMaker {
         if (diag_line_file(at.line, &file, &line)) {
             r.file = file ? StringView(file) : StringView();
             r.line = line;
+            if (file) Accel::position_used(file, line);  // a plugin may write it into the program
         } else {
             r.line = at.line;
         }

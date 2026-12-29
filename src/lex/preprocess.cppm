@@ -802,6 +802,12 @@ inline void header_gated_macros(I&& included, T&& text, F&& fn, N&& intm) {
         intm("__PDP_ENDIAN", 3412);
         intm("__BYTE_ORDER", 1234);
     }
+#if !defined(FTL_OS_WINDOWS)
+    // POSIX has these as macros, and code asks with #ifndef before it writes its own. They are functions here.
+    if (included("sys/stat.h"))
+        fn("S_ISREG(m) S_ISREG(m)\nS_ISDIR(m) S_ISDIR(m)\nS_ISCHR(m) S_ISCHR(m)\nS_ISBLK(m) S_ISBLK(m)\n"
+           "S_ISFIFO(m) S_ISFIFO(m)\nS_ISLNK(m) S_ISLNK(m)\nS_ISSOCK(m) S_ISSOCK(m)\n");
+#endif
     if (included("linux/version.h")) {
         fn("KERNEL_VERSION(a, b, c) (((a) << 16) + ((b) << 8) + ((c) > 255 ? 255 : (c)))\n");
         intm("LINUX_VERSION_CODE", 395276);
@@ -3553,6 +3559,9 @@ struct Preprocessor {
             u32 at = use_line(t);
             const LineState* st = line_states.empty() ? nullptr : line_state(map_file(at));
             l.ival = logical_line(at) + (st ? st->delta : 0);
+            const StringView in = map_file(at);
+            const char* df = diag_file();
+            Ftl::Accel::position_used(!in.empty() ? in.data() : df ? df : "", u32(logical_line(at)));
             dst->push_back(l);
             return true;
         }

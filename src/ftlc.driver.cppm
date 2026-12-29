@@ -6,6 +6,7 @@ export module ftlc.driver;
 
 export import ftlc.codegen;
 export import ftlc.cppiso.modules;
+export import :accel.cutoff;
 export import :accel.defer;
 export import :asm_listing;
 export import :cache;
