@@ -43,6 +43,7 @@ struct LinkFlags {
     bool hardened = false;
     bool common = false;
     bool frame_pointer = false;
+    bool pie = false;
 };
 
 struct Options {

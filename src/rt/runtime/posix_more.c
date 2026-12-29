@@ -681,11 +681,14 @@ sem_t* sem_open(const char* name, int flags, ...) {
     va_end(ap);
     if (v > 0x7fffffffu) return errno = 22, (sem_t*)0;
     char tmp[] = "/dev/shm/sem.XXXXXX";
-    if ((fd = __ftl_mktemp(tmp, 0, 0x80000)) < 0) return 0;
+    int se = errno;
+    if (__ftl_mktemp(tmp, 2, 0) < 0) return 0;
+    errno = se;
+    if ((fd = open(tmp, 02000302, mode & 0777)) < 0) return 0;
     sem_t init;
     memset(&init, 0, sizeof init);
     init.__val = (int)v;
-    int ok = write(fd, &init, sizeof init) == (long)sizeof init && fchmod(fd, mode & 0777) == 0;
+    int ok = write(fd, &init, sizeof init) == (long)sizeof init;
     ok = ok && linkat(-100, tmp, -100, path, 0) == 0;
     int e = errno;
     unlink(tmp);
@@ -1052,7 +1055,7 @@ long __ftl_find_swar(const char* h, const char* p, long n, long from, long last)
       long j = i + __builtin_ctzl(m) / 8, k = 0;
       while (k < n && h[j + k] == p[k]) k++;
       if (k == n) return j;
-      if ((work += k) > 256 * (j - from) + 1048576) return __ftl_find_linear(h, p, n, j + 1, last);
+      if ((work += k) > 256 * (j - from) + 1048576 && j < last) return __ftl_find_linear(h, p, n, j + 1, last);
     }
   }
   for (; i <= last; i++) {

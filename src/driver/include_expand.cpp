@@ -25,7 +25,18 @@ long read_or_fail(int fd, char* to, usize n, const char* path) {
     }
 }
 
-String read_file(const char* path) {
+bool read_blocks(int fd, char* to, usize n) {
+    constexpr usize block = usize{1} << 20;
+    Atomic<bool> short_read{false};
+    Ftl::parallel_for(Ftl::iota_order((n + block - 1) / block), n / 8 * Ftl::work_ns, [&](u32 k) {
+        usize o = usize{k} * block, e = min(n, o + block);
+        for (long r; o < e && (r = pread(fd, to + o, e - o, static_cast<off_t>(o))) > 0;) o += usize(r);
+        if (o < e) short_read = true;
+    });
+    return !short_read;
+}
+
+String read_file(const char* path, StringView head) {
     bool std_in = path[0] == '-' && !path[1];
     int fd = std_in ? 0 : open(path, Ftl::Sys::ORdOnly);
     if (fd < 0) Ftl::fatal("cannot open '%s': %s", path, std::strerror(Ftl::Sys::error()));
@@ -36,32 +47,27 @@ String read_file(const char* path) {
     long start = std_in ? lseek(fd, 0, Ftl::Sys::SeekCur) : 0;
     long size = stat_ok && Ftl::S_ISREG(st.st_mode) && start >= 0 ? st.st_size - start : -1;
     usize n = 0;
+    if (i64{size} > i64{1} << 31) Ftl::fatal("'%s' is larger than 2 GiB", path);
     if (size > 0) {
-        usize want = usize(size);
-        s.reserve(want);
-        Ftl::prefault(s.data(), want);
-        s.resize_and_overwrite(want, [](char*, usize m) { return m; });
-        constexpr usize block = usize{1} << 20;
-        if (!std_in && want >= 4 * block && Ftl::jobs() > 1) {
-            usize nb = (want + block - 1) / block;
-            Vec<u32> order = Ftl::iota_order(nb);
-            Atomic<bool> short_read{false};
-            Ftl::parallel_for(order, want / 8 * Ftl::work_ns, [&](u32 k) {
-                usize o = usize{k} * block, e = min(want, o + block);
-                for (long r; o < e && (r = pread(fd, s.data() + o, e - o, static_cast<off_t>(o))) > 0;)
-                    o += usize(r);
-                if (o < e) short_read = true;
-            });
-            if (!short_read) n = want;
+        usize want = usize(size), h = head.size();
+        s.reserve(h + want + 16384);
+        Ftl::prefault(s.data(), h + want);
+        s.resize_and_overwrite(h + want, [](char*, usize m) { return m; });
+        std::memcpy(s.data(), head.data(), h);
+        char* to = s.data() + h;
+        if (!std_in && want >= usize{4} << 20 && Ftl::jobs() > 1) {
+            if (read_blocks(fd, to, want)) n = want;
             lseek(fd, static_cast<off_t>(n), Ftl::Sys::SeekSet);
         }
-        for (long k; n < s.size() && (k = read_or_fail(fd, s.data() + n, s.size() - n, path)) > 0;) n += usize(k);
-        s.resize(n);
+        for (long k; n < want && (k = read_or_fail(fd, to + n, want - n, path)) > 0;) n += usize(k);
+        s.resize(h + n);
+    } else {
+        s = head;
     }
-    if (size <= 0 || s.size() < usize(size)) read_rest(fd, s, size, path);
+    if (size <= 0 || n < usize(size)) read_rest(fd, s, size > 0 ? size + long(head.size()) : size, path);
     if (!std_in) close(fd);
     if (std_in) Ftl::Track::uncacheable("the input is standard input");
-    else Ftl::Track::read(path, s);
+    else Ftl::Track::read(path, StringView(s).substr(head.size()));
     return s;
 }
 
@@ -71,36 +77,52 @@ usize bom_size(const char* p, usize n) {
         : 0;
 }
 
-String read_source(const char* path) {
-    String s = read_file(path);
-    if (usize b = bom_size(s.data(), s.size())) s.erase(0, b);
-    if (s.size() >= 2 && s[0] == '#' && s[1] == '!')
-        for (usize i = 0; i < s.size() && s[i] != '\n'; ++i) s[i] = ' ';
+String read_source(const char* path, StringView head) {
+    String s = read_file(path, head);
+    const usize h = head.size();
+    if (usize b = bom_size(s.data() + h, s.size() - h)) s.erase(h, b);
+    if (s.size() >= h + 2 && s[h] == '#' && s[h + 1] == '!')
+        for (usize i = h; i < s.size() && s[i] != '\n'; ++i) s[i] = ' ';
     return s;
 }
 
-StringView read_included_file(const char* path, String& owned) {
-    if (int fd = open(path, Ftl::Sys::ORdOnly | Ftl::Sys::ONonblock | Ftl::Sys::OCloexec); fd >= 0) {
-        struct stat st;
-        bool known = fstat(fd, &st) == 0;
-        if (known && !Ftl::S_ISREG(st.st_mode) && !Ftl::S_ISCHR(st.st_mode)) {
-            close(fd);
-            Ftl::fatal("cannot include '%s': not a regular file", path);
-        }
-        if (known && Ftl::S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (1 << 20)) {
-            usize want = usize(st.st_size), n = 0;
-            char* buf = static_cast<char*>(Ftl::arena().alloc(want, 1));
-            for (long k; n < want && (k = read(fd, buf + n, want - n)) > 0;) n += usize(k);
-            close(fd);
-            if (n == want) {
-                Ftl::Track::read(path, StringView(buf, n));
-                usize b = bom_size(buf, n);
-                return StringView(buf + b, n - b);
-            }
-        } else {
-            close(fd);
-        }
+template <class F>
+bool read_small_file(const char* path, F&& space) {
+    int fd = open(path, Ftl::Sys::ORdOnly | Ftl::Sys::ONonblock | Ftl::Sys::OCloexec);
+    if (fd < 0) return false;
+    struct stat st;
+    bool known = fstat(fd, &st) == 0;
+    if (known && !Ftl::S_ISREG(st.st_mode) && !Ftl::S_ISCHR(st.st_mode)) {
+        close(fd);
+        Ftl::fatal("cannot include '%s': not a regular file", path);
     }
+    usize want = known && Ftl::S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (1 << 20) ? usize(st.st_size) : 0, n = 0;
+    if (want) {
+        char* buf = space(want);
+        for (long k; n < want && (k = read(fd, buf + n, want - n)) > 0;) n += usize(k);
+        if (n == want) Ftl::Track::read(path, StringView(buf, n));
+    }
+    close(fd);
+    return want && n == want;
+}
+
+bool read_whole(const char* path, char* to, usize n) {
+    int fd = open(path, Ftl::Sys::ORdOnly | Ftl::Sys::ONonblock | Ftl::Sys::OCloexec);
+    if (fd < 0) return false;
+    usize got = n >= usize{4} << 20 && Ftl::jobs() > 1 && read_blocks(fd, to, n) ? n : 0;
+    for (long k; got < n && (k = read(fd, to + got, n - got)) > 0;) got += usize(k);
+    close(fd);
+    return got == n;
+}
+
+StringView read_included_file(const char* path, String& owned) {
+    StringView got;
+    if (read_small_file(path, [&](usize n) {
+            char* buf = static_cast<char*>(Ftl::arena().alloc(n, 1));
+            got = StringView(buf, n);
+            return buf;
+        }))
+        return got.substr(bom_size(got.data(), got.size()));
     owned = read_source(path);
     return owned;
 }
@@ -122,10 +144,11 @@ String canonical_path(const String& path) {
     return s;
 }
 
-String file_id(const String& path) {
+String file_id(const String& path, usize* size) {
     Ftl::Track::probe(path);
     struct stat st;
     if (stat(path.c_str(), &st) != 0 || Ftl::S_ISDIR(st.st_mode)) return "";
+    if (size && Ftl::S_ISREG(st.st_mode) && st.st_size > 0 && st.st_size < (i64{1} << 31)) *size = usize(st.st_size);
     return std::to_string(st.st_dev) + ':' + std::to_string(st.st_ino);
 }
 bool file_exists(const String& path) { return !file_id(path).empty(); }

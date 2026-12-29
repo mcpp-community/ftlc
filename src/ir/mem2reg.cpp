@@ -24,14 +24,16 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
     if (allocas.empty()) return false;
     compute_rpo(f);
     usize n = usize(f.next_id);
-    Vec<i32> slot_of(n, -1);
+    Scratch<Vec<i32>> slot_of;
+    slot_of.assign(n, -1);
     struct Slot {
         Ty mem = Ty::None, val = Ty::None;
         u8 ok = 1, punned = 0, wide8 = 0;
         i8 load_signed = -1;
-        i32 promo = -1;
+        i32 promo = -1, last_store = -1;
     };
-    Vec<Slot> sl(allocas.size());
+    Scratch<Vec<Slot>> sl;
+    sl.assign(allocas.size(), {});
     auto pun_int = [](Ty mem) { return mem == Ty::F32 ? Ty::I32 : mem == Ty::F64 ? Ty::I64 : mem; };
     auto punnable = [](Ty mem, Ty ty) {
         return ((mem == Ty::I32 || mem == Ty::I64) && ty == mem)
@@ -40,7 +42,6 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
     for (usize k = 0; k < allocas.size(); ++k) slot_of[allocas[k]->id] = i32(k);
     BlockMap<u8> accessed(f);
     Scratch<Vec<Pair<i32, Block*>>> stores;
-    Vec<i32> last_store(allocas.size(), -1);
     for (Inst* i : insts_of(f)) {
         Inst* const* iops = i->ops.data();
         for (usize k = 0, nk = i->ops.size(); k < nk; ++k) {
@@ -50,8 +51,8 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
             bool fine = false;
             if ((i->op == Op::Load || i->op == Op::Store) && k == 0) {
                 accessed[i->block] = 1;
-                if (i->op == Op::Store && last_store[s] != i->block->id) {
-                    last_store[s] = i->block->id;
+                if (i->op == Op::Store && sl[s].last_store != i->block->id) {
+                    sl[s].last_store = i->block->id;
                     stores.push_back({s, i->block});
                 }
                 lifetime_seen |= i->lifetime;
@@ -118,9 +119,9 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
     std::fill(df_last.begin(), df_last.end(), 0);
     frontier_walk([&](Block* r, Block* b) { df[--df_at[r->id]] = b; });
     Vec<Vec<Inst*>> phi_at(nb);
-    Vec<Block*> phi_blocks;
-    Vec<u32> def_at(usize(np) + 1, 0);
-    Scratch<Vec<Block*>> def_blocks, work;
+    Scratch<Vec<u32>> def_at;
+    def_at.assign(usize(np) + 1, 0);
+    Scratch<Vec<Block*>> def_blocks, work, phi_blocks;
     {
         for (auto [s, b] : stores)
             if (sl[s].promo >= 0) ++def_at[usize(sl[s].promo)];
@@ -131,27 +132,30 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
             if (sl[s].promo >= 0) def_blocks[--def_at[usize(sl[s].promo)]] = b;
         }
     }
-    Vec<i32> has_phi(nb, -1);
-    Vec<i32> in_work(nb, -1);
+    struct Placed {
+        i32 phi = -1, work = -1;
+    };
+    Scratch<Vec<Placed>> placed;
+    placed.assign(nb, {});
     for (usize k = 0; k < allocas.size(); ++k) {
         i32 p = sl[k].promo;
         if (p < 0) continue;
         work.assign(def_blocks.begin() + def_at[p], def_blocks.begin() + def_at[p + 1]);
-        for (Block* b : work) in_work[b->id] = p;
+        for (Block* b : work) placed[b->id].work = p;
         while (!work.empty()) {
             Block* b = take_back(work);
             for (u32 e = df_at[b->id]; e < df_at[b->id + 1]; ++e) {
                 Block* d = df[e];
-                if (has_phi[d->id] == p) continue;
-                has_phi[d->id] = p;
+                if (placed[d->id].phi == p) continue;
+                placed[d->id].phi = p;
                 Inst* phi = f.new_inst(Op::Phi, sl[k].val);
                 phi->imm = p;
                 phi->block = d;
                 phi->ops.assign(d->preds.size(), nullptr);
                 if (phi_at[d->id].empty()) phi_blocks.push_back(d);
                 phi_at[d->id].push_back(phi);
-                if (in_work[d->id] != p) {
-                    in_work[d->id] = p;
+                if (placed[d->id].work != p) {
+                    placed[d->id].work = p;
                     work.push_back(d);
                 }
             }
@@ -162,7 +166,8 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
         b->edit_insts([&](Vec<Inst*>& v) { v.insert(v.begin(), phis.begin(), phis.end()); });
     }
     Replacer rep(f);
-    Vec<Inst*> undef(usize(np), nullptr);
+    Scratch<Vec<Inst*>> undef, cur;
+    undef.assign(usize(np), nullptr);
     auto promo_of = [&](const Inst* a) { return slot_of[a->id] < 0 ? -1 : sl[slot_of[a->id]].promo; };
     Block* entry = f.blocks[0];
     {
@@ -174,8 +179,8 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
             }
         entry->edit_insts([&](Vec<Inst*>& v) { v.insert(v.begin(), undef.begin(), undef.end()); });
     }
-    Vec<Inst*> cur = undef;
-    Vec<Pair<Inst*, Inst*>> inserts;
+    cur.assign(undef.begin(), undef.end());
+    Scratch<Vec<Pair<Inst*, Inst*>>> inserts;
     auto convert = [&](Inst* at, Op op, Ty ty, Inst* x, Inst* y = nullptr) {
         Inst* c = f.new_inst(op, ty);
         if (x) c->ops = {x};
@@ -189,7 +194,7 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
         usize child;
         usize pushed;
     };
-    Vec<Frame> st;
+    Scratch<Vec<Frame>> st;
     st.reserve(f.blocks.size());
     Scratch<Vec<Pair<i32, Inst*>>> pushed;
     auto define = [&](i32 p, Inst* v) {
@@ -251,14 +256,30 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
                             if (x->op >= Op::SExt8 && x->op <= Op::ZExt16)
                                 return leaves(x->op <= Op::ZExt8, x->op == Op::SExt8 || x->op == Op::SExt16);
                             bool narrow_mem = x->mem == Ty::I8 || x->mem == Ty::I16;
-                            if (x->op == Op::Arg || x->op == Op::Call)
+                            if (x->op == Op::Arg || x->op == Op::Call || x->op == Op::Load)
                                 return !narrow_mem || leaves(x->mem == Ty::I8, x->mem_signed);
-                            if (x->op == Op::Load) return narrow_mem && leaves(x->mem == Ty::I8, x->mem_signed);
-                            if (x->op == Op::Mul) return true;
-                            if (x->op != Op::Phi && x->op != Op::Select) return false;
+                            if (x->ty != Ty::I32 && x->ty != Ty::I64) return true;
+                            if (is_compare(x->op)) return false;
+                            auto at = [&](usize j) { return rep.resolve(x->ops[j]); };
+                            bool two = x->ops.size() == 2 && x->ops[0] && x->ops[1];
+                            i64 w = x->ty == Ty::I32 ? 32 : 64, k = two && at(1)->is_const() ? at(1)->imm : -1;
+                            if (x->op == Op::Shr && k > 0 && k < w) return i64((u64{1} << (w - k)) - 1) > hi;
+                            if (x->op == Op::Sar && k > 0 && k < w)
+                                return -i64(u64{1} << (w - 1 - k)) < lo || i64((u64{1} << (w - 1 - k)) - 1) > hi;
+                            if (x->op == Op::URem && k > 0) return k - 1 > hi;
+                            if (x->op == Op::And && k >= 0 && k <= hi) return false;
                             if (depth == 0) return true;
-                            for (usize k = x->op == Op::Select ? 1 : 0; k < x->ops.size(); ++k)
-                                if (x->ops[k] && self(self, rep.resolve(x->ops[k]), depth - 1)) return true;
+                            if (two && x->op == Op::And && lo == 0)
+                                return self(self, at(0), depth - 1) && self(self, at(1), depth - 1);
+                            if (two && (x->op == Op::And || x->op == Op::Or || x->op == Op::Xor))
+                                return self(self, at(0), depth - 1) || self(self, at(1), depth - 1);
+                            if (!x->ops.empty() && x->ops[0]
+                                && (x->op == Op::Trunc || x->op == Op::SExt || (x->op == Op::ZExt && lo == 0)
+                                    || (x->op == Op::Not && lo < 0)))
+                                return self(self, at(0), depth - 1);
+                            if (x->op != Op::Phi && x->op != Op::Select) return true;
+                            for (usize j = x->op == Op::Select ? 1 : 0; j < x->ops.size(); ++j)
+                                if (x->ops[j] && self(self, rep.resolve(x->ops[j]), depth - 1)) return true;
                             return false;
                         };
                         if (other_way(other_way, v, 3)) v = convert(i, same, v->ty, v);
@@ -284,8 +305,7 @@ static bool promote_allocas_impl(Function& f, bool& lifetime_seen, const Vec<Ins
     enter(entry);
     while (!st.empty()) {
         Frame& fr = st.back();
-        if (fr.child < fr.b->dom_children.size()) {
-            Block* c = fr.b->dom_children[fr.child++];
+        if (Block* c = fr.b->next_dom_child(fr.child)) {
             enter(c);
             continue;
         }
