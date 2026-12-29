@@ -79,7 +79,10 @@ struct ChunkPrefetch {
     bool started = false;
 };
 ChunkPrefetch& chunk_prefetch() {
-    static ChunkPrefetch* c = new ChunkPrefetch;
+    // Never destroyed: the thread that fills it runs until the program ends. Not `new`: where the allocator is the one
+    // below, it asks for a chunk, which asks here again, inside this initialization.
+    alignas(ChunkPrefetch) static unsigned char storage[sizeof(ChunkPrefetch)];
+    static ChunkPrefetch* c = ::new (static_cast<void*>(storage)) ChunkPrefetch;
     return *c;
 }
 int job_request = 0, job_count = 0;
