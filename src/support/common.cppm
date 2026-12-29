@@ -179,6 +179,9 @@ template <class T, class... Ts>
 void write_output_file(const char* path, std::initializer_list<StringView> parts, bool executable);
 String current_dir();
 extern String* output_copy;
+// Where set, the order of string literals in an executable: by (*string_order)[number], then those past its end by
+// number. Null: by number. A resumed link sets it (:accel.resident).
+extern const Vec<u32>* string_order;
 bool read_regular_file(const String& path, String& out, int open_flags = 0, bool any_kind = false);
 bool read_fd(int fd, String& out, bool any_kind = false);
 int write_file_atomically(const String& path, StringView bytes, bool make_dirs = false);
@@ -429,6 +432,7 @@ class Interner {
     }
     u32 add_trial(StringView s, u64 h);
     bool in_base(u32 id) const { return id < nbase_ || !nbase_; }
+    const char* base_blob() const { return base_blob_; }
 
    private:
     static constexpr u64 tag_bits = ~u64{0} << 32;

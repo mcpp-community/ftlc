@@ -680,6 +680,7 @@ void append_shown_name(String& out, StringView name) {
 }
 
 String* output_copy = nullptr;
+const Vec<u32>* string_order = nullptr;
 bool read_regular_file(const String& path, String& out, int open_flags, bool any_kind) {
     int fd = ::open(path.c_str(), Sys::ORdOnly | Sys::OCloexec | open_flags);
     if (fd < 0) return false;

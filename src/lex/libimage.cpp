@@ -2015,12 +2015,14 @@ bool load_library_image(
     LexResult& lx, LibraryLoad& load, bool trusted
 ) {
     if (!data || size < 16 || std::memcmp(data, magic, 8) != 0) return false;
-    if (interner().size() != 0) return false;
+    if (interner().size() != 0 && !interner().base_blob()) return false;
     Reader r{static_cast<const u8*>(data) + 8, static_cast<const u8*>(data) + size};
     if (r.read_u64() != source_hash()) return false;
     u32 first_ident = r.read_u32();
     u32 nsym = r.read_u32();
     StringView blob = r.str();
+    // Loaded again where it already underlies the names (a resident link lexes twice), the image's names are those.
+    if (interner().size() != 0 && interner().base_blob() != blob.data()) return false;
     if (!r.need((usize(nsym) + 1) * 4)) return false;
     const u8* starts = r.p;
     r.p = starts + (usize(nsym) + 1) * 4;
@@ -2161,7 +2163,7 @@ bool load_library_image(
     }
     load.strings_seen = lx.strings.size();
     auto chars = [](const u8* p) { return reinterpret_cast<const char*>(p); };
-    interner().set_base(blob, chars(starts), chars(slots), nsym, nslots);
+    if (interner().size() == 0) interner().set_base(blob, chars(starts), chars(slots), nsym, nslots);
     set_first_non_keyword_sym(first_ident);
     support_at = sup_at, support_end = r.end, support_nsym = nsym;
     return true;

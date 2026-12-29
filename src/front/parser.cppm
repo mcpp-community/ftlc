@@ -13,6 +13,9 @@ export extern "C++" {
 namespace Ftl {
 
 Program parse(LexResult& lx, usize user_start, bool cxx);
+// Takes the parser stopped at a unit's end on with another lex of the same program, in which only the units it has not
+// parsed may differ. Null where it did, with the program in `prog`; else why it cannot.
+const char* resume_parse(LexResult& lx, usize user_start, bool cxx, Program& prog);
 
 struct ParseSetup {
     const Vec<u8>* main_lines = nullptr;
@@ -26,6 +29,8 @@ struct ParseSetup {
     const UnorderedMap<String, String>* missing_interfaces = nullptr;  // modules -c found no BMI for, and where
     usize c_lib_begin = 0, c_lib_end = 0;
     bool main_optional = false;
+    // Set for a resident link: asked after each unit, with the number parsed. A process forked there may resume.
+    void (*unit_done)(usize units) = nullptr;
     // For a parse that leaves units out: asked at the first token of each unit whether to parse it, and before a unit
     // ends whether the program ends there instead. Units are counted in the order they are parsed. Null: every unit.
     bool (*parse_unit)(void* data, usize unit) = nullptr;

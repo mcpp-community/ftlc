@@ -259,8 +259,14 @@ void write_executable(const char* path, LinkImage& img, IR::Module& m) {
     }
     Vec<u64> str_addr(m.strings.size(), 0), glob_addr(m.globals.size(), 0);
     UnorderedMap<StringView, u64> pooled;
-    for (usize i = 0; i < m.strings.size(); ++i) {
-        if (!str_live[i]) continue;
+    Vec<u32> by_order;
+    for (usize i = 0; i < m.strings.size(); ++i)
+        if (str_live[i]) by_order.push_back(u32(i));
+    if (const Vec<u32>* order = string_order) [[unlikely]] {
+        auto key = [order](u32 i) { return i < order->size() ? u64{(*order)[i]} : u64{i} + (u64{1} << 32); };
+        std::ranges::stable_sort(by_order, {}, key);
+    }
+    for (u32 i : by_order) {
         auto [it, fresh] = pooled.emplace(StringView(m.strings[i]), ro_addr + ro.size());
         str_addr[i] = it->second;
         if (!fresh) continue;

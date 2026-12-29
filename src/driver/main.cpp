@@ -2318,11 +2318,14 @@ void select_members(Vec<Unit>& units) {
     units.resize(w);
 }
 
+// What the link has seen of the files it read, which a resident link sees anew.
+static UnorderedMap<String, u64> unit_file_hashes;
+static UnorderedMap<String, String> missing_interfaces;
+
 void check_unit_files(const Unit& u, const String& what) {
-    static UnorderedMap<String, u64> hashes;
     for (const String& h : u.headers) {
         String file = h.substr(h.find(' ') + 1);
-        auto [it, fresh] = hashes.try_emplace(file, 0);
+        auto [it, fresh] = unit_file_hashes.try_emplace(file, 0);
         if (fresh && !file_exists(file))
             Ftl::fatal("'%s' was compiled with '%s', which is gone: compile it again", what.c_str(), file.c_str());
         if (fresh) it->second = Ftl::fnv1a(read_file(file.c_str()));
@@ -2344,9 +2347,8 @@ void load_imports(const Ftl::ModuleMapper& mapper, const Ftl::ModuleDecls& decls
         if (Ftl::is_std_module(name) || !seen.insert(name).second) continue;
         String path = mapper.path(name), data;
         if (!Ftl::read_regular_file(path, data)) {
-            static UnorderedMap<String, String> missing;
-            missing.emplace(name, path);
-            Ftl::parse_setup.missing_interfaces = &missing;
+            missing_interfaces.emplace(name, path);
+            Ftl::parse_setup.missing_interfaces = &missing_interfaces;
             continue;
         }
         Unit u;
@@ -3001,6 +3003,32 @@ static Ftl::Accel::SharedCheck* shared_check = nullptr;
 // comes from.
 static const Unit* shared_first = nullptr;
 
+// A link's units as a resident link compares them: each one's text, and all their flags. `library` is what of the
+// library is loaded for them.
+static void before_resident_parse(const Vec<Unit>& units, const PreludeSelection& library) {
+    using namespace Ftl;
+    Vec<u64> texts;
+    Hasher flags;
+    flags.add_u64(library.all);
+    for (StringView h : library.headers) flags.field(h);
+    for (const Unit& u : units) {
+        texts.push_back(Hasher().field(u.src).field(u.predefs).finish().lo);
+        flags.field(u.path).field(u.shown).field(u.target);  // the rest of the record is what the text says
+        for (const Vec<String>* list : {&u.include_dirs, &u.after_dirs, &u.warning_flags}) {
+            flags.add_u64(list->size());
+            for (const String& s : *list) flags.field(s);
+        }
+        for (const auto& [from, to] : u.macro_prefix_map) flags.field(from).field(to);
+        for (const LinkFlagField& f : link_flag_fields) flags.add_u64(u.link.*f.flag);
+        for (u64 v : {u.isa, u64(u.c_stdc_version), u64(u.opt_level), u64(u.quote_count), u64(u.system_from),
+                      u64(u.contracts), u64(u.x87_long_double), u64(u.c_before_c23), u64(u.gnu89_inline), u64(u.zmm),
+                      u64(u.cxx), u64(u.strict_std), u64(u.cxx26), u64(u.no_warnings), u64(u.fresh), u64(u.member),
+                      u64(u.modules), u64(u.imported), u64(u.interface_view), u64(u.summarized)})
+            flags.add_u64(v);
+    }
+    Accel::Resident::before_parse(texts, flags.finish().lo);
+}
+
 int compile(Options& opt, Vec<Unit>* units, const char* object) {
     using namespace Ftl;
     bool check_later = object && units && opt.defer_check && !opt.syntax_only && !opt.summary_only && Accel::can_defer
@@ -3108,6 +3136,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                 if (u.imported) quiet.push_back(u.shown.empty() ? u.path : u.shown);
             Ftl::diag_set_quiet_files(std::move(quiet));
         }
+        if (Accel::Resident::active()) plan.line_room = 4096;
         every_header = !pull_units(*units, plan, main_lines);
         if (shared_check && every_header) return 1;  // each alone may know which headers it asks for
         bool may = any_of(plan.units, [](const auto& u) { return u.intrinsics; });
@@ -3439,7 +3468,14 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
         parse_setup.unit_data = shared_check;
         parse_setup.units = order.size();
     }
-    Program prog = parse(lx, user_start, cxx);
+    const bool linking = units && !object && !shared_check;  // not one unit's check
+    if (linking && Accel::Resident::active() && none_of(*units, &Unit::unchecked)) before_resident_parse(*units, sel);
+    Program prog;
+    if (linking && Accel::Resident::resumed()) [[unlikely]] {
+        if (const char* why = resume_parse(lx, user_start, cxx, prog)) Accel::Resident::give_up(why);
+    } else {
+        prog = parse(lx, user_start, cxx);
+    }
     if (opt.test_crash == 1) raise(Sys::SigSegv);
     if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
     Vec<Token>().swap(lx.tokens);
@@ -3790,7 +3826,8 @@ StringView uncached_variable() {
     static constexpr StringView same_output[] = {"FTLC_CACHE=", "FTLC_CACHE_DIR=", "FTLC_CACHE_SIZE=",
         "FTLC_CACHE_VERIFY=", "FTLC_NOCACHE=", "FTLC_JOBS=", "FTLC_UNIT_JOBS=", "FTLC_MIN_PARALLEL_WORK=",
         "FTLC_VERIFY_IR=", "FTLC_RUN_CACHE_MAX=", "FTLC_DIFF_TIMEOUT=", "FTLC_REQUIRE_LEVEL=",
-        "FTLC_LINK_AGAIN=", "FTLC_ACCEL="};
+        "FTLC_LINK_AGAIN=", "FTLC_ACCEL=", "FTLC_RESIDENT=", "FTLC_RESIDENT_LOG=",
+        "FTLC_RESIDENT_TIMEOUT="};
     for (char** e = environ; *e; ++e) {
         StringView v(*e);
         if (v.starts_with("FTLC_") && none_of(same_output, [&](StringView a) { return v.starts_with(a); }))
@@ -4208,53 +4245,35 @@ static bool check_unchecked(const Options& opt, Vec<Unit>& units, const Ftl::Acc
     return ok;
 }
 
-int main_on_large_stack(int argc, char** argv) {
+// A link of compiled objects that writes a file: what a resident link (:accel.resident) takes.
+static bool resident_takes(const Options& opt, int argc, char** argv) {
+    if (opt.compile_only || opt.assembly || opt.preprocess || opt.syntax_only || opt.deps || opt.emit_ir) return false;
+    if (opt.plugin_trace || !opt.plugin_out.empty() || !opt.facts.empty() || !opt.pgo_train.empty()) return false;
+    if (opt.pgo != Options::Pgo::None || opt.fix != Ftl::FixMode::Off) return false;
+    if (opt.inputs.empty() || opt.output == "-" || opt.output.starts_with("/dev/")) return false;
+    for (const char* in : opt.inputs)
+        if (!is_object_path(in)) return false;
+    for (int i = 1; i < argc; ++i)
+        if (StringView(argv[i]) == "-v") return false;
+    return true;
+}
+
+// The command and the state a compile starts from, kept for a resident link.
+struct LinkStart {
+    Options opt;
+    Ftl::LexOptions lex;
+};
+static const LinkStart* link_start = nullptr;
+
+// The compile or link the command asks for, taken from the cache where that has it.
+static int compile_cached(Options& opt, int argc, char** argv, int cache_flag) {
     using namespace Ftl;
-    auto [rsp_argc, rsp_argv] = expand_response_files(argc, argv);
-    argc = rsp_argc, argv = rsp_argv;
-    if (argc >= 2 && std::strcmp(argv[1], "help") == 0) help(argc > 2 ? argv[2] : nullptr);
-    if (argc >= 2 && std::strcmp(argv[1], "run") == 0) return Run::main(argc, argv, 2, false);
-    if (argc >= 2 && std::strcmp(argv[1], "upgrade") == 0)
-        return argc > 2 && (!std::strcmp(argv[2], "--help") || !std::strcmp(argv[2], "-h")) ? Upgrade::help()
-                                                                                         : Upgrade::main(argc, argv);
-    for (int i = 1; i < argc; ++i) {
-        if (std::strcmp(argv[i], "--diff-opt") == 0) return Run::main(argc, argv, 1, true);
-        if (argv[i][0] != '-') break;
-        if (takes_value(argv[i])) ++i;
-    }
-    int cache_flag = -1;
-    for (int i = 1; i < argc; ++i) {
-        StringView a(argv[i]);
-        if (a == "--cache" || a == "--cache=on") cache_flag = 1;
-        else if (a == "--cache=off") cache_flag = 0;
-        else if (a == "--cache=stats" || a == "--cache=clear")
-            return BuildCache::stats_or_clear_command(BuildCache::config(cache_flag, true), a.substr(8),
-                                                     uncached_variable());
-        else if (a.starts_with("--cache=")) option_error("'%s': expected on, off, stats or clear", argv[i]);
-        else if (takes_value(a)) ++i;
-    }
-    command_line = {argc, argv, cache_flag};
-    WpArgs wp = expand_wp_options(argc, argv);
-    Options opt = parse_args(wp.argc, wp.argv);
-    // Where free memory is fragmented, the kernel stalls a fault to compact it for a huge page, and mostly fails:
-    // that costs a link or a parallel build far more than the pages save, so the compiler does without them then.
-    // Where it is not, huge pages cost nothing extra and they stay.
-    if (!Ftl::Accel::off() && Ftl::huge_page_memory_is_scarce()) Ftl::disable_huge_pages();
-#if defined(__ftl_windows__)
-    if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
-        && opt.output.find('.', opt.output.rfind('/') + 1) == String::npos && !opt.output.starts_with("/dev/")
-        && opt.output != "NUL")
-        opt.output += ".exe";
-#endif
-    catch_crashes(opt.inputs);
-    if (wp.source_dep_target && opt.deps && opt.input)
-        opt.dep_target = make_quote(source_stem(opt.input) + ".o");
     BuildCache::Config cache_cfg = BuildCache::config(cache_flag);
     bool link_only = !cache_cfg.enabled && kept_by_default(opt, argc, argv, cache_flag);
     if (link_only) cache_cfg = BuildCache::config(1);
     Hash128 key, pack_key;
     if (cache_cfg.enabled && cache_key(opt, argc, argv, cache_cfg, link_only, key, pack_key)) {
-        static CacheSession session;
+        CacheSession& session = *new CacheSession;  // one for each compile: a resident process makes another
         session.key = key;
         session.link_only = link_only;
         session.config = &cache_cfg;
@@ -4263,6 +4282,7 @@ int main_on_large_stack(int argc, char** argv) {
             BuildCache::count_outcome(cache_cfg, 0);
             return replay(hit, link_only ? &opt.output : nullptr);
         }
+        if (Accel::Resident::ask(opt.output.c_str())) return 0;  // the resident process keeps what it links
         cache_session = &session;
         String pack_path = link_only ? String() : BuildCache::entry_path(cache_cfg, 'p', pack_key);
         if (!link_only) {
@@ -4305,7 +4325,70 @@ int main_on_large_stack(int argc, char** argv) {
         }
         return status;
     }
+    if (Accel::Resident::ask(opt.output.c_str())) return 0;
     return compile_main(opt);
+}
+
+// In a resident process: the same link, started as it was, writing `output`.
+static int link_again(const char* output) {
+    using namespace Ftl;
+    diag_capture(nullptr);
+    Track::recorder = nullptr, Accel::positions = nullptr, Backend::func_code_cache = nullptr;
+    parse_setup = {};
+    lex_options = link_start->lex;
+    unit_file_hashes.clear(), missing_interfaces.clear();
+    cache_session = nullptr;
+    Options opt = link_start->opt;
+    opt.output = output;
+    return compile_cached(opt, command_line.argc, command_line.argv, command_line.cache_flag);
+}
+
+int main_on_large_stack(int argc, char** argv) {
+    using namespace Ftl;
+    auto [rsp_argc, rsp_argv] = expand_response_files(argc, argv);
+    argc = rsp_argc, argv = rsp_argv;
+    if (argc >= 2 && std::strcmp(argv[1], "help") == 0) help(argc > 2 ? argv[2] : nullptr);
+    if (argc >= 2 && std::strcmp(argv[1], "run") == 0) return Run::main(argc, argv, 2, false);
+    if (argc >= 2 && std::strcmp(argv[1], "upgrade") == 0)
+        return argc > 2 && (!std::strcmp(argv[2], "--help") || !std::strcmp(argv[2], "-h")) ? Upgrade::help()
+                                                                                         : Upgrade::main(argc, argv);
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--diff-opt") == 0) return Run::main(argc, argv, 1, true);
+        if (argv[i][0] != '-') break;
+        if (takes_value(argv[i])) ++i;
+    }
+    int cache_flag = -1;
+    for (int i = 1; i < argc; ++i) {
+        StringView a(argv[i]);
+        if (a == "--cache" || a == "--cache=on") cache_flag = 1;
+        else if (a == "--cache=off") cache_flag = 0;
+        else if (a == "--cache=stats" || a == "--cache=clear")
+            return BuildCache::stats_or_clear_command(BuildCache::config(cache_flag, true), a.substr(8),
+                                                     uncached_variable());
+        else if (a.starts_with("--cache=")) option_error("'%s': expected on, off, stats or clear", argv[i]);
+        else if (takes_value(a)) ++i;
+    }
+    command_line = {argc, argv, cache_flag};
+    WpArgs wp = expand_wp_options(argc, argv);
+    Options opt = parse_args(wp.argc, wp.argv);
+    // Where free memory is fragmented, the kernel stalls a fault to compact it for a huge page, and mostly fails:
+    // that costs a link or a parallel build far more than the pages save, so the compiler does without them then.
+    // Where it is not, huge pages cost nothing extra and they stay.
+    if (!Ftl::Accel::off() && Ftl::huge_page_memory_is_scarce()) Ftl::disable_huge_pages();
+#if defined(__ftl_windows__)
+    if (opt.output_set && !opt.compile_only && !opt.assembly && !opt.preprocess && !opt.syntax_only
+        && opt.output.find('.', opt.output.rfind('/') + 1) == String::npos && !opt.output.starts_with("/dev/")
+        && opt.output != "NUL")
+        opt.output += ".exe";
+#endif
+    catch_crashes(opt.inputs);
+    if (wp.source_dep_target && opt.deps && opt.input)
+        opt.dep_target = make_quote(source_stem(opt.input) + ".o");
+    if (resident_takes(opt, argc, argv)) {
+        Accel::Resident::open_link(argc, argv, &link_again);
+        if (Accel::Resident::active()) link_start = new LinkStart{opt, lex_options};
+    }
+    return compile_cached(opt, argc, argv, cache_flag);
 }
 
 #if defined(__linux__)

@@ -112,6 +112,21 @@ file happens to supply, such as a declaration whose `#include` this file lacks o
 only declares, goes unreported.
 `FTLC_ACCEL=off` turns deferred checks off; the program built is the same either way.
 
+### Resident link
+
+On Linux, `FTLC_RESIDENT=1` speeds up the link that follows an edit. A link that finds a file changed since the last
+link of the same command leaves a process behind, which holds what was parsed before that file. The next such link
+hands itself to it, and parses only from there on. The program is the same as a whole link writes; a change in an
+earlier file, a header of one, a flag or the environment, and any error, make the link run as a whole.
+
+```sh
+export FTLC_RESIDENT=1
+```
+
+The process keeps the parsed program in memory (0.8 GB for the compiler itself). It exits after
+`FTLC_RESIDENT_TIMEOUT` seconds (600) without a link. `FTLC_RESIDENT_LOG=<file>` records what it did and why a link
+ran as a whole.
+
 ## Warnings and diagnostics
 
 ```sh
