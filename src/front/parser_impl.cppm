@@ -3501,6 +3501,7 @@ class Parser : TokenCursor, ParseState, SoftState {
     }
     usize fid_unit_start_ = 0;
     UnorderedMap<String, Vec<Func*>> addr_taken_;
+    UnorderedMap<Func*, Pair<Type*, String>> bare_sigs_;  // without cv-qualifiers, for the type the function then had
     StringSet fp_open_;
     StringSet fp_raw_;
     bool fp_to_data_ = false;

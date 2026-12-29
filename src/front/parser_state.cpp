@@ -59,10 +59,11 @@ Expr* Parser::build_before_later_temps(usize later, Vec<usize>& starts, const Fu
     later = min(max(later, temps_floor_), temps_.size());
     Vec<Var*> held(temps_.begin() + later, temps_.end());
     temps_.resize(later);
-    usize calls = exc_calls_.size();
+    // Only this function's calls move, and none of them comes before the first one it noted.
+    usize calls = exc_calls_.size(), from = fn_exc_from(calls);
     Expr* e = build();
     if (usize made = temps_.size() - later; made && !held.empty()) {
-        for (usize c = 0; c < min(calls, exc_calls_.size()); ++c) {
+        for (usize c = from; c < min(calls, exc_calls_.size()); ++c) {
             ExcCall& r = exc_calls_[c];
             if (r.fn != fn_) continue;
             if (r.temps > later) r.temps += made;
