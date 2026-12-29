@@ -45,16 +45,14 @@ template <class K, class V, bool C>
 struct __ftl_cnode {
   pair<K, V> kv;
   __ftl_cnode* next;
-  __ftl_cnode* prev;
+  unsigned long long back;  // the node before; bit 0 says its key is equal, so that the index does not hold this one
   unsigned long long code;
-  bool follows;  // the element before has an equal key, so the index does not hold this one
 };
 template <class K, class V>
 struct __ftl_cnode<K, V, false> {
   pair<K, V> kv;
   __ftl_cnode* next;
-  __ftl_cnode* prev;
-  bool follows;
+  unsigned long long back;
 };
 // Adds a key that is not there. Out of line, so that finding one that is stays small enough to be inlined into the
 // caller's loop; a free function, because the library's member functions do not keep a noinline.
@@ -96,6 +94,11 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     if constexpr (cache && is_empty_v<H>) return p->code;
     else return code(p->kv.first);
   }
+  // The link back. Only the multi containers set its low bit; one kind of node serves them and the others, as node
+  // handles move between the two.
+  static Node* __prev(const Node* p) { return (Node*)(M ? p->back & ~1ULL : p->back); }
+  static bool __follows(const Node* p) { return M && (p->back & 1); }
+  static void __set_prev(Node* p, Node* q) { p->back = (unsigned long long)q | (M ? p->back & 1 : 0); }
   static unsigned char __tag(unsigned long long c) { return (unsigned char)(0x80 | (c >> 32 & 0x7f)); }
 
   // The first of a group of equal keys, of code c, that `is` accepts.
@@ -211,7 +214,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     unsigned long long codes[ahead];
     unsigned long at = 0;
     for (Node* p = head; p; p = p->next) {
-      if (M && p->follows) continue;
+      if (__follows(p)) continue;
       unsigned long long c = codeOf(p);
       __builtin_prefetch(b + (c >> (sh + 2)), 1);
       if (at >= ahead) __index_add(pending[at % ahead], codes[at % ahead]);
@@ -325,9 +328,8 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     if constexpr (M) {
       if (f) return linkBefore(nd, c, hint && __eq(hint->kv.first, nd->kv.first) ? hint->next : f);
     }
-    nd->follows = false;
     nd->next = nullptr;
-    nd->prev = tail;
+    nd->back = (unsigned long long)tail;
     if (tail) tail->next = nd;
     else head = nd;
     tail = nd;
@@ -337,13 +339,16 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   // Links nd before f, or at the end; used by the multi containers, which keep equal keys together.
   void linkBefore(Node* nd, unsigned long long c, Node* f) {
     nd->next = f;
-    nd->prev = f ? f->prev : tail;
-    (nd->prev ? nd->prev->next : head) = nd;
-    (f ? f->prev : tail) = nd;
-    nd->follows = nd->prev && __eq(nd->prev->kv.first, nd->kv.first);
-    if (!nd->follows) {
+    Node* before = f ? __prev(f) : tail;
+    nd->back = (unsigned long long)before;
+    (before ? before->next : head) = nd;
+    if (f) __set_prev(f, nd);
+    else tail = nd;
+    if (before && __eq(before->kv.first, nd->kv.first)) {
+      nd->back |= 1;
+    } else {
       if (f && __eq(f->kv.first, nd->kv.first)) {  // nd becomes the first of f's group
-        f->follows = true;
+        f->back |= 1;
         if (nb != 2) __index_replace(f, nd, c);
       } else if (nb != 2) {
         __index_add(nd, c);
@@ -352,19 +357,20 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     n++;
   }
   void detach(Node* p) {
-    if (!(M && p->follows)) {
+    if (!__follows(p)) {
       Node* next = p->next;
-      if (M && next && next->follows) {
-        next->follows = false;
+      if (M && next && __follows(next)) {
+        next->back &= ~1ULL;
         if (nb != 2) __index_replace(p, next, codeOf(p));
       } else if (nb != 2) {
         __index_remove(p, codeOf(p));
       }
     }
-    if (p->prev) p->prev->next = p->next;
+    Node* before = __prev(p);
+    if (before) before->next = p->next;
     else head = p->next;
-    if (p->next) p->next->prev = p->prev;
-    else tail = p->prev;
+    if (p->next) __set_prev(p->next, before);
+    else tail = before;
     n--;
   }
   long erase(const K& k, bool multi = false) {
@@ -400,7 +406,7 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
     if constexpr (cache || is_integral_v<K> || requires { requires is_same_v<typename H::__ftl_primary, K>; }) {
       if ((unsigned long)n * 4 < nb >> 2) {  // few elements in a large table: undo them one by one
         for (Node* p = head; p; p = p->next)
-          if (!(M && p->follows)) __index_remove(p, codeOf(p));
+          if (!__follows(p)) __index_remove(p, codeOf(p));
         return;
       }
     }
@@ -470,8 +476,8 @@ struct __ftl_otable : __ftl_value_maker<__ftl_otable<K, V, H, E, M>, __ftl_cnode
   }
   Node* localNext(Node* p, unsigned long i) const {
     if (nb == 2) return __tiny_from(p->next, i);
-    if (M && p->next && p->next->follows) return p->next;
-    while (M && p->follows) p = p->prev;
+    if (M && p->next && __follows(p->next)) return p->next;
+    while (__follows(p)) p = __prev(p);
     return __leader_in(i, p);
   }
   void rehash_req(unsigned long cnt) {
