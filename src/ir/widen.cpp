@@ -359,7 +359,16 @@ class Widener {
             Inst* v = take_back(work);
             all_users(v, [&](Inst* u) {
                 if (!u->block || usize(u->block->id) >= nb || !mark[u->block->id]) return true;
-                if (u->op == Op::SExt || sext_exact_compare(u->op)) return !(found = true);
+                if (u->op == Op::SExt) return !(found = true);
+                if (sext_exact_compare(u->op)) {
+                    // A test against a bound gains from widening; against a value the loop makes (a running
+                    // maximum), it only takes the accumulator to twice the width.
+                    const Inst* o = u->ops[u->ops[0] == v];
+                    if (o->is_const() || o->op == Op::Arg || !o->block || usize(o->block->id) >= nb
+                        || !mark[o->block->id])
+                        return !(found = true);
+                    return true;
+                }
                 if ((u->op == Op::Phi || widenable(u)) && usize(u->id) < n0_
                     && !contains(seen, u))
                     seen.push_back(u), work.push_back(u);

@@ -477,7 +477,7 @@ class FullUnroller {
     static constexpr usize max_kept_insts = 200;
     static constexpr usize max_shift_insts = 256;
     static constexpr usize max_inner_insts = 256;
-    static constexpr usize max_nest_insts = 640;
+    static constexpr usize max_nest_insts = 768;
     static constexpr usize max_raw_insts = 800;
     static constexpr usize max_asked_insts = 4096;
     static constexpr usize max_side_exit_insts = 96;
