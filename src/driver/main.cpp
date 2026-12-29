@@ -2251,6 +2251,12 @@ static u64 scan_work(const Vec<Unit>& units) {
     return work;
 }
 
+// A program has one optimization level, the highest of its units'. `std` and `std.compat` are FTLC's own and do not
+// count: a build tool may compile them with flags of its own (mcpp: -O2 in a debug build).
+int raised_level(int level, const Unit& u) {
+    return u.opt_level > level && !Ftl::is_std_module(unit_modules(u).name) ? u.opt_level : level;
+}
+
 // Units reordered so that each follows the interface units it imports; others keep their order.
 void order_by_imports(Vec<Unit>& units) {
     if (none_of(units, &Unit::modules)) return;
@@ -3084,7 +3090,7 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
                            name(u), name(*first_c));
             unit_langs.push_back(u.cxx), unit_common.push_back(u.link.common), unit_contracts.push_back(u.contracts);
             cxx |= u.cxx;
-            opt.opt_level = max(opt.opt_level, u.opt_level);
+            opt.opt_level = raised_level(opt.opt_level, u);
             u.scan = scan_text(u.src, false);
             opt.isa |= pragma_program_isa(u.src, u.isa, u.scan.pragmas);
             if (u.strict_std) Ftl::lex_options.strict_std = true, opt.strict_std = true;
@@ -4600,7 +4606,7 @@ int compile_main(Options& opt) {
         }
         if (opt.level_default) {
             int objects = -1;
-            for (const Unit& u : units) objects = u.fresh ? objects : max(objects, u.opt_level);
+            for (const Unit& u : units) objects = u.fresh ? objects : raised_level(objects, u);
             if (objects >= 0) {
                 opt.opt_level = objects;
                 for (Unit& u : units) u.opt_level = u.fresh ? objects : u.opt_level;

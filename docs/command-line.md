@@ -26,6 +26,9 @@ ftlc -MD -MF dep.d main.c   # make dependencies (also -MMD -MT -MP)
 An object file (`-c`) and an archive of them hold the source text, absolute paths and the `-D` definitions:
 treat them as source; only `ftlc` can link them. To share a program without its source, ship the linked executable.
 
+A program is optimized as one: a link takes the highest `-O` level of its objects and of its own command. The objects
+of `std` and `std.compat`, which are FTLC's own, do not count.
+
 ## Speed
 
 ```sh

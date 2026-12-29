@@ -146,6 +146,22 @@ E2E interfaces{"compiled interfaces", [] {
         expect(tree.interface() == first) << "the interface changed:\n" << tree.interface();
         expect(eq(tree.program(), std::string("101 4 4\n"))) << "with the importer's object from before";
     };
+    "the objects of std do not set the program's optimization level"_test = [] {
+        const Tree tree("interface-std-level");
+        write(tree.dir / "std.cppm", "export module std;\n");
+        write(tree.dir / "level.cpp", "import std;\nint main() {\n#ifdef __OPTIMIZE__\n    std::puts(\"optimized\");\n"
+                                      "#else\n    std::puts(\"not optimized\");\n#endif\n}\n");
+        expect(fatal(e2e::succeeded(tree.ftlc({"-std=c++23", "-fmodules", "-O2", "-x", "c++", "-c", "std.cppm", "-o", "std.o"}))));
+        expect(fatal(e2e::succeeded(tree.ftlc({"-std=c++23", "-fmodules", "-O0", "-c", "level.cpp", "-o", "level.o"}))));
+        const auto level = [&](std::vector<std::string> link) {
+            link.insert(link.end(), {"level.o", "std.o", "-o", "level"});
+            const auto r = tree.ftlc(std::move(link));
+            expect(fatal(e2e::succeeded(r))) << r.err;
+            return tree.run({(tree.dir / "level").string()}).out;
+        };
+        expect(eq(level({}), std::string("not optimized\n")));
+        expect(eq(level({"-O2"}), std::string("optimized\n"))) << "the link's own -O still counts";
+    };
     "a changed declaration changes it and stops the link"_test = [] {
         const Tree tree("interface-declarations");
         const std::string first = tree.interface();
