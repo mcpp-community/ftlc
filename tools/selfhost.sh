@@ -18,7 +18,8 @@ export FTLC_NOCACHE=1
 build() {
     rm -rf "$out"/tree/target "$out"/tree/tools/*/target
     (cd "$out/tree" && MCPP_TOOLCHAIN=$1 mcpp build --release --cache off)
-    cp "$(find "$out/tree/target" -type f -path '*/bin/ftlc')" "$out/$2"
+    # mcpp 2026.12.29 keeps a second copy under target/.build.
+    cp "$(find "$out/tree/target" -type f -path '*/bin/ftlc' -not -path '*/target/.build/*')" "$out/$2"
 }
 
 if [ -z "$seed" ]; then
