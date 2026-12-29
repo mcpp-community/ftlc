@@ -176,6 +176,33 @@ Measured idle, `mcpp` 2026.12.22.3 (1627 unit files) built through `mcpp`, one c
 
 What remains of an edit is `mcpp`'s planning and the one compile. `mcpp` 2026.12.29.1 does not build with FTLC yet: the bundled C library lacks `pselect`, which its in-process `ninja` calls.
 
+B3 measured (M6). The measurement found two faults in the link that cost more than a resident server would have saved on a debug build:
+
+- `mcpp` compiles `std.cc` and `std.compat.cc` with `-O2` in every profile. A link takes the highest level of its objects, so a debug build was optimized as a whole. Objects of `std` and `std.compat` no longer count.
+- A presumed line walked back through every `#line` before it. Debug information asks for one per row, and `mcpp`'s generated sources each start with a `#line`. The marks are now searched file by file (`modules/accel/modules/line_marks.cppm`); the executable is the same bytes.
+
+Idle, `mcpp` 2026.12.22.3, one link, seconds:
+
+| | lex + preprocess | parse + analysis | lowering | optimize + codegen | write | total |
+|---|---|---|---|---|---|---|
+| debug, before | 0.44 | 3.39 | 0.21 | 2.97 | 3.06 | 10.1 |
+| debug, `std` does not count | 0.42 | 3.29 | 0.20 | 0.42 | 2.50 | 6.8 |
+| debug, and marks searched | 0.42 | 3.25 | 0.20 | 0.42 | 0.13 | 4.4 |
+| release | 0.43 | 3.33 | 0.19 | 3.09 | 0.07 | 7.1 |
+
+One implementation unit edited (a function added), debug profile, built through `mcpp`, three runs, seconds:
+
+| before | `std` does not count | and marks searched | Clang 23.1.6 |
+|---|---|---|---|
+| 11.0, 11.1, 11.1 | 8.0, 10.6, 8.1 | 6.0, 6.0, 5.9 | 3.4, 3.4, 3.3 |
+
+What this means for M6's acceptance (half of Clang's time):
+
+- `mcpp` alone takes 0.75 s when nothing changed.
+- Release: a resident front end removes about 3.8 s of the link and leaves about 3.2 s of back end. Half of Clang's 1.9 s cannot be reached without reusing generated code (B4) and a cheaper `mcpp` run.
+- Debug: what a resident front end leaves of the link is about 0.8 s, so about 1.8 s per edit is within reach, against a target of 1.7 s.
+- Either way the server must give the bytes of a clean build. Moving an edited unit to the end of the order, as B3 says, needs output that does not depend on the order, which FTLC does not have today. Keeping the order means parsing again everything after the edited unit.
+
 ## 7. Run speed work
 
 Replace what is slow, rather than tune around it.
